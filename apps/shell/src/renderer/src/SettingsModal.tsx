@@ -483,7 +483,7 @@ function AiModelPane({ t }: { t: TFunc }) {
   const [saved, setSaved] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; error?: string } | null>(null)
-  /** 审校服务的连接测试状态，独立于模型服务商的 testResult */
+  /** Connection-test state of the proofreading service, kept independent of the model provider's testResult */
   const [proofreadTesting, setProofreadTesting] = useState(false)
   const [proofreadTestResult, setProofreadTestResult] = useState<{
     ok: boolean

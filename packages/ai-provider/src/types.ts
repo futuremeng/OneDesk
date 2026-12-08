@@ -285,7 +285,7 @@ export interface AiSettings {
   search?: AiSearchSettings | undefined
   /**
    * External proofread service (a gec/detect-compatible endpoint, e.g. a
-   * self-hosted LangFixer). When baseUrl is set the 审校 pass posts there
+   * self-hosted LangFixer). When baseUrl is set the proofreading pass posts there
    * instead of the generic LLM chat; absent or blank keeps the LLM path.
    * deepScan (level-2 detection, LLM deep-check on unsure sentences) and
    * aiRecheck (unconditional per-paragraph LLM pass) both default to true:

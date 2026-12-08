@@ -48,9 +48,10 @@ describe('collectDocFonts', () => {
 describe('checkMissingFonts', () => {
   it('reports a missing font with its first available substitute', () => {
     stubCanvas(['STSong', 'STKaiti', 'STFangsong'])
-    // fresh module per stub: the 2d context is cached module-wide; 仿宋_GB2312
-    // is 仿宋 class for Word (fangsong-family step 2026-12-08), so the reported
-    // substitute is the machine's 仿宋 face and not an unrelated 宋体 family
+    // fresh module per stub: the 2d context is cached module-wide; FangSong_GB2312
+    // is a FangSong-class face for Word (fangsong-family step 2026-12-08), so
+    // the reported substitute is the machine's FangSong face and not an
+    // unrelated Song-style family
     expect(checkMissingFonts(['\u4eff\u5b8b_GB2312'])).toEqual([
       { name: '\u4eff\u5b8b_GB2312', substitute: 'STFangsong' },
     ])

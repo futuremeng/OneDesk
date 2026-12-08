@@ -848,9 +848,9 @@ describe('cssFontFamily', () => {
       "'\u4eff\u5b8b_GB2312','\u4eff\u5b8b','STFangsong','FangSong','Noto Serif CJK SC',serif",
     )
     setDocFontTable([])
-    // 公文 pickers set 仿宋GB2312 / 方正仿宋简体 without a table row; the
-    // fangsong-family step lays them out in 仿宋 instead of the generic
-    // Han -> SimSun 宋体 fallback (report 2026-12-08)
+    // Official-document pickers set FangSong_GB2312 or FZ FangSong without a
+    // table row; the fangsong-family step lays them out in a FangSong-style
+    // family instead of the generic Han -> SimSun fallback (report 2026-12-08)
     expect(cssFontFamily('仿宋GB2312')).toBe(
       "'仿宋GB2312','FangSong','STFangsong','Noto Serif CJK SC',serif",
     )
@@ -892,6 +892,14 @@ describe('cssFontFamily', () => {
     expect(cssFontFamily('等线')).toBe(
       "'\u7b49\u7ebf','DengXian OD','DengXian','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif",
     )
+  })
+
+  it('an installed 小标宋 leads its own chain (probe 2026-08-13: SimSun metrics)', () => {
+    stubInstalled(['方正小标宋简体', 'SimSun', 'Noto Serif CJK SC'])
+    // the 1.3029 probe pins XiaoBiaoSong to SimSun metrics, so rendering the installed
+    // face moves no line even where Word-for-Mac would not match the name
+    expect(cssFontFamily('方正小标宋简体')).toMatch(/^'方正小标宋简体',/)
+    expect(lineHeightFactor('方正小标宋简体')).toBe(1.3)
   })
 
   it('a Latin name without a fontTable entry draws Cambria (probe 2026-10-22)', () => {

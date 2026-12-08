@@ -171,12 +171,19 @@ function substituteFontFamily(font: string): string | null {
   const latin = slot ? latinSlotHead(slot) : []
   // Chromium would draw an installed face Word skips (hangul name with altName
   // Batang, a macOS face under its localized name) or, for a CSS generic
-  // keyword used as a font name, the platform UI face: the head must not lead
+  // keyword used as a font name, the platform UI face: the head must not lead.
+  // Exception: FZ XiaoBiaoSong probes as SimSun metrics (1.3029, 2026-08-13),
+  // so an installed XiaoBiaoSong may lead its own chain without moving a line — a
+  // Mac localized name must not hide a face the user did install
   const headLeads =
     !isBundledFont(head) &&
     !GENERIC_FAMILIES.has(nfkc.toLowerCase()) &&
     !krBatangAltNamed(head) &&
-    !(CJK_NAMED_RE.test(nfkc) && isFontAvailable(head))
+    !(
+      CJK_NAMED_RE.test(nfkc) &&
+      isFontAvailable(head) &&
+      !/\u5c0f\u6807\u5b8b|xiaobiaosong/.test(nfkc)
+    )
   const lead = cssChain(...(headLeads ? [head] : []), ...latin)
   const target = cssFontFamily(face.family)
   // hangul under a SimSun-substituted name is Batang (probe 2026-09-06); the
