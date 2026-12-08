@@ -43,7 +43,6 @@ runInNewContext(readFileSync(resolve(import.meta.dirname, '../electron-builder.c
         ? assocJson
         : require(id),
 })
-const config = configModule.exports
 
 describe('packaged file associations', () => {
   // The OS can only offer OneDesk in "Open With" (mac CFBundleDocumentTypes,
@@ -199,7 +198,7 @@ describe('buildRegImportScript', () => {
     expect(script).toContain(
       '[HKEY_CURRENT_USER\\Software\\Classes\\Word Document.docx\\shell\\open\\command]',
     )
-    expect(script).toContain(`@="\\\"${EXE.replace(/\\/g, '\\\\')}\\\" \\\"%1\\\""`)
+    expect(script).toContain(`@="\\"${EXE.replace(/\\/g, '\\\\')}\\" \\"%1\\""`)
     expect(script).not.toContain('HKEY_LOCAL_MACHINE')
   })
 

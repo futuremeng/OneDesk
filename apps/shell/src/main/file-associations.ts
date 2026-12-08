@@ -69,7 +69,6 @@ export function buildRegImportScript(
   const lines = ['Windows Registry Editor Version 5.00', '']
   for (const entry of entries) {
     const prog = progIdOf(entry)
-    const classKey = prog.replace(/\./g, '\\.')
     lines.push(`[HKEY_CURRENT_USER\\Software\\Classes\\.${entry.ext}]`)
     lines.push(`@=${regValue(prog)}`)
     lines.push('')
