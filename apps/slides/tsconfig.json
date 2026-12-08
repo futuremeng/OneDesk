@@ -11,9 +11,13 @@
       "@onedesk/pptx-engine/table-grid": ["../../packages/pptx-engine/src/table-grid.ts"],
       "@onedesk/pptx-engine/identity": ["../../packages/pptx-engine/src/identity.ts"],
       "@onedesk/pptx-engine/named-action": ["../../packages/pptx-engine/src/named-action.ts"],
+      "@onedesk/pptx-engine/transition-kinds": [
+        "../../packages/pptx-engine/src/transition-kinds.ts"
+      ],
       "@onedesk/pptx-engine/background-promote": [
         "../../packages/pptx-engine/src/background-promote.ts"
       ],
+      "@onedesk/pptx-engine/chart-subkind": ["../../packages/pptx-engine/src/chart-subkind.ts"],
       "@onedesk/pptx-ops": ["../../packages/pptx-ops/src/index.ts"],
       "@onedesk/pptx-ops/op-docs": ["../../packages/pptx-ops/src/op-docs.ts"],
       "@onedesk/pptx-ops/font-size": ["../../packages/pptx-ops/src/font-size.ts"],
@@ -22,6 +26,14 @@
       "@onedesk/pipelines/slides/layout-audit": [
         "../../packages/pipelines/src/slides/layout-audit.ts"
       ],
+      "@onedesk/pipelines/slides/design-parts": [
+        "../../packages/pipelines/src/slides/design-parts.ts"
+      ],
+      "@onedesk/pipelines/slides/prompts": ["../../packages/pipelines/src/slides/prompts.ts"],
+      "@onedesk/pipelines/slides/deck-style": [
+        "../../packages/pipelines/src/slides/deck-style.ts"
+      ],
+      "@onedesk/pipelines/slides/outline": ["../../packages/pipelines/src/slides/outline.ts"],
       "@onedesk/docx-engine/metafile": ["../../packages/docx-engine/src/metafile.ts"],
       "@onedesk/docx-engine/math": ["../../packages/docx-engine/src/math.ts"],
       "@onedesk/electron-utils": ["../../packages/electron-utils/src/index.ts"]

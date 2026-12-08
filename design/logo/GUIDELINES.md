@@ -56,6 +56,6 @@
 ## 与旧资产的关系
 
 - 旧黑色圆角容器血缘保留；互扣双矩形（链环感）退役。
-- 旧字标为「GenOffice」（品牌迁移遗漏），本次一并更正为 OneDesk。
+- 旧字标为「OneDesk」（品牌迁移遗漏），本次一并更正为 OneDesk。
 - 文件关联图标（`file-*.svg` → docx.xlsx… .icns/.ico）为各文件类型自己的
   mini mark，不含 OneDesk 图形，无需再生成。

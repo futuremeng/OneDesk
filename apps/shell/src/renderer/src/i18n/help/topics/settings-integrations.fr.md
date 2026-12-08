@@ -22,6 +22,7 @@ Clair / Sombre / Suivre le système. Suivre le système suit l’apparence de l�
 - **Position de la barre latérale IA** (à gauche ou à droite), **Taille du texte du panneau IA** et **Correction orthographique dans le chat IA**.
 - **Ouvrir le panneau IA dans les nouveaux documents** — désactivé, un nouveau document démarre avec le panneau replié, à un clic de là.
 - **Enregistrer automatiquement tous les documents** active l'enregistrement automatique par défaut dans tous les éditeurs ; vous pouvez toujours le désactiver pour une fenêtre.
+- **Dossiers exclus** — les fichiers de ces dossiers sont exclus des récents, de la recherche et de la restauration de session.
 - **Emplacement d'enregistrement** avec un bouton **Modifier** et **Application par défaut pour les documents Office** pour attribuer .docx / .xlsx / .pptx à OneDesk.
 
 ## Médias IA et recherche
@@ -49,7 +50,7 @@ Les paramètres peuvent enregistrer OneDesk comme gestionnaire de .docx / .xlsx 
 
 - Le point de connexion (paramètres ou liste des projets cloud) utilise un flux par **code d’appareil** : OneDesk affiche un code et ouvre la connexion dans le navigateur ; la suite est automatique une fois terminée.
 - La connexion sert uniquement à : la liste des projets cloud et aux modèles hébergés de OneDesk. Sans elle, toutes les fonctions locales et les modèles personnalisés continuent de fonctionner.
-- La déconnexion se fait en un clic dans les paramètres.
+- La déconnexion demande d'abord une confirmation, puis déconnecte toutes les fonctions IA liées au compte OneDesk (projets cloud et modèles hébergés) ; les fonctions locales continuent de fonctionner.
 
 ## Intégration MCP (pour les utilisateurs avancés / clients IA)
 

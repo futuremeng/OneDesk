@@ -98,9 +98,9 @@ const BIDI_KEEP = new Set(['bidi-override', 'isolate-override', 'plaintext', 'em
 /** Review / content-control badges drawn by the editor, not document text. */
 const CHROME_PSEUDO_CONTENT = /attr\(\s*data-(?:ppr-change-label|sdt-alias)\s*\)/
 
-// Internal chain aliases: '* GO' faces, 'OneDesk *' and the legacy
-// 'GenOffice *' name still present in documents authored before the rename.
-const INTERNAL_FONTS = /,\s*"(?:[A-Za-z ]+ (?:OD|GO)|(?:OneDesk|GenOffice) [A-Za-z ]+)"/g
+// Internal chain aliases: '* OD' faces, 'OneDesk *' and the legacy
+// 'OneDesk *' name still present in documents authored before the rename.
+const INTERNAL_FONTS = /,\s*"(?:[A-Za-z ]+ (?:OD|GO)|(?:OneDesk|OneDesk) [A-Za-z ]+)"/g
 
 /** tab leaders are an absolutely positioned glyph run clipped to the tab
  *  advance on screen; inline styles cannot clip a pseudo, so export a border */
@@ -293,6 +293,12 @@ function styleDecls(cs: CSSStyleDeclaration, o: StyleOpts): string[] {
     o.tag === 'th' ||
     display === 'inline-block' ||
     o.positioned
+  if (o.tag === 'img') {
+    // the part of the picture its file shows, or layers standing in for the src
+    const viewBox = cs.getPropertyValue('object-view-box')
+    if (viewBox && viewBox !== 'none') out.push(`object-view-box:${viewBox}`)
+    if (cs.objectFit === 'none') out.push('object-fit:none', `object-position:${cs.objectPosition}`)
+  }
   if (o.tag !== 'img') {
     if ((sized || o.authoredWidth) && cs.width && cs.width !== 'auto') out.push(`width:${cs.width}`)
     if ((o.tag === 'svg' || o.authoredHeight) && cs.height && cs.height !== 'auto') {

@@ -811,12 +811,12 @@ suite by Mainfunc, Inc. The fork keeps the upstream licensing model unchanged:
   copyright notices in [NOTICE](NOTICE) are preserved as the license requires.
 - The one exception is the `ee/` directory, which upstream reserves for
   enterprise modules under the
-  [GenOffice Enterprise License](ee/LICENSE). That reservation is an
+  [OneDesk Enterprise License](ee/LICENSE). That reservation is an
   upstream requirement, not a OneDesk one: the fork keeps the original
   license text verbatim (byte-for-byte identical to upstream) and does not
   relicense `ee/` under Apache-2.0.
 
-The GenOffice and Genspark names and logos are trademarks of Mainfunc, Inc.
+The OneDesk and OneDesk names and logos are trademarks of Mainfunc, Inc.
 The Apache-2.0 license does not grant permission to use them (see section 6).
 As upstream requires of forks, OneDesk uses its own branding and is not
 affiliated with Mainfunc, Inc.

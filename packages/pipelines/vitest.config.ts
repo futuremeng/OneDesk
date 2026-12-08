@@ -13,6 +13,7 @@ export default defineConfig({
         here,
         '../pptx-engine/src/background-promote.ts',
       ),
+      '@onedesk/pptx-engine/chart-subkind': resolve(here, '../pptx-engine/src/chart-subkind.ts'),
       '@onedesk/pptx-engine/custgeom': resolve(here, '../pptx-engine/src/custgeom.ts'),
       '@onedesk/pptx-engine': resolve(here, '../pptx-engine/src/index.ts'),
       '@onedesk/pptx-render/preset-geometry': resolve(

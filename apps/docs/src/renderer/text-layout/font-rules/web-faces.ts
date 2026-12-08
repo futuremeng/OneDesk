@@ -34,7 +34,7 @@ export function unloadedBundledPrimary(chain: string): string | null {
  */
 export function isWebFace(family: string): boolean {
   return (
-    isBundledFont(family) || / (?:OD|GO)$/.test(family) || /^(?:OneDesk|GenOffice) /.test(family)
+    isBundledFont(family) || / (?:OD|GO)$/.test(family) || /^(?:OneDesk|OneDesk) /.test(family)
   )
 }
 

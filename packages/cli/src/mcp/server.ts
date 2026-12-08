@@ -24,7 +24,7 @@ const ABOUT =
   'OneDesk: create, read, convert, edit and render Office documents locally (docx, xlsx, pptx, pdf, md, html, csv). The app need not be running; render, convert-to-pdf and create_pdf start a hidden OneDesk process for a few seconds.'
 const WORKFLOW = [
   'Editing: read the file with the *_read tool, write the ops with the op reference from guide (or the onedesk://guide/* resources), then *_apply. A rejected op names its index and reason; fix that op and resend the whole batch.',
-  'A new presentation: a short deck (up to about 5 slides, or concrete content without a design brief) is one create_pptx call with ops or a spec, then slides_render. Longer or design-sensitive decks a person will present: deck_start (style sheet + outline), deck_page once per page in order, deck_build, then slides_render to look and slides_audit for geometry, deck_replace to fix a page. Edits to an existing deck: slides_read + slides_apply, keeping its design.',
+  'A new presentation: a short deck (up to about 5 slides, or concrete content without a design brief) is one create_pptx call with ops or a spec, then slides_render. Longer or design-sensitive decks a person will present: deck_start (deck style + outline), deck_page once per page in order, deck_build, then slides_render to look and slides_audit for geometry, deck_replace to fix a page. Edits to an existing deck: slides_read + slides_apply, keeping its design.',
 ]
 
 /** What the client shows the model about this server before any tool is called. */
@@ -69,7 +69,7 @@ const GUIDES: { uri: string; name: string; argv: string[]; description: string }
     uri: 'onedesk://guide/slides/design',
     name: 'Deck design guide',
     argv: ['guide', 'slides', 'design'],
-    description: 'the staged deck workflow: style sheet, outline, one page at a time, build, QC',
+    description: 'the staged deck workflow: deck style, outline, one page at a time, build, QC',
   },
   {
     uri: 'onedesk://guide/slides/spec',

@@ -22,6 +22,7 @@ Claro / Escuro / Seguir o Sistema. O modo Seguir o Sistema acompanha a aparênci
 - **Posição da barra lateral de IA** (esquerda ou direita), **Tamanho do texto do painel de IA** e **Verificação ortográfica no chat de IA**.
 - **Abrir o painel de IA em novos documentos** — desativado, um novo documento começa com o painel recolhido, a um clique de distância.
 - **Salvar automaticamente todos os documentos** ativa a gravação automática por padrão em todos os editores; continua a poder desativá-la para uma janela.
+- **Pastas excluídas** — os arquivos nessas pastas ficam fora de recentes, pesquisa e restauração de sessão.
 - **Local de salvamento** com o botão **Alterar** e **App padrão para documentos do Office** para reservar .docx / .xlsx / .pptx ao OneDesk.
 
 ## Mídia e busca de IA
@@ -49,7 +50,7 @@ As Configurações podem registrar o OneDesk como o aplicativo que abre arquivos
 
 - O acesso (nas Configurações ou na lista de projetos na nuvem) usa um fluxo de **código de dispositivo**: o OneDesk mostra um código e abre o início de sessão no navegador; e a partir daí o processo prossegue sozinho.
 - O início de sessão serve apenas para: a lista de projetos na nuvem e os modelos hospedados da OneDesk. Sem ele, todas as funcionalidades locais e os modelos personalizados continuam a funcionar.
-- Terminar sessão é um clique nas Configurações.
+- Sair da conta pede confirmação primeiro e depois desconecta todas as funções de IA ligadas à conta OneDesk (projetos na nuvem e modelos hospedados); as funções locais continuam funcionando.
 
 ## Integração MCP (para usuários avançados / clientes de IA)
 

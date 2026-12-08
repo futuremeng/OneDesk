@@ -20,6 +20,7 @@ onedesk create --type pptx --spec deck.json --out deck.pptx --render deck/previe
 onedesk slides check deck/outline.json | deck/pages/03.json   # outline rules (exit 1 on errors) / build + audit one page file
 onedesk slides replace deck.pptx --slide 2 --spec deck/pages/03.json   # rebuild one slide from its page file
 onedesk slides apply deck.pptx --ops edit.json [--dry-run] [--out copy.pptx]
+onedesk slides prompt request.json --stage style|outline|page|repair   # the system and user text of one generation request, as the app sends it
 onedesk slides audit deck.pptx [--slide 0] --json            # out_of_bounds / off_slide / text_overflow / text_overflow_width / overlap / picture_distorted: typed issues with durable ids and a setTransform `suggest` where geometry fixes it
 onedesk slides render deck.pptx --out shots/ [--scale 2]     # one PNG per slide through the app's PDF export
 onedesk render report.docx|book.xlsx|page.html|file.pdf --out shots/ [--page 3] [--scale 2]   # one PNG per page of any document, to look at what was made
@@ -68,7 +69,7 @@ Workbook writes go through `@onedesk/xlsx-gateway` (the app's save path). The in
 
 `create`/`slides apply` take the same ops the in-app AI uses (`@onedesk/pptx-ops`), as a JSON array or `{ "ops": [...] }`; `--ops -` reads stdin. Image ops accept a local file path in their `bytes` field. A rejected op comes back with the guided error and its usage line so the caller can fix and retry; atomic transactions leave the file untouched.
 
-`create --type pptx --spec` is the CLI end of the app's deck generation pipeline (`@onedesk/pipelines`): the caller's agent does the design work following `onedesk guide slides design`, writing the style sheet, the outline and one page spec file per slide (`onedesk guide slides spec`), and the same page builder the app uses turns them into a pptx, measuring every text box and growing it to its content. Where the app separates the stages into model calls, the CLI separates them into files: `slides check` validates the outline against the planning rules and builds and audits a single page file, then checks it against its outline entry and the style sheet's palette (both found beside the page files), `create --spec <dir>` runs the same checks on every file and refuses to assemble a deck with pages missing or disagreeing with the outline, and `slides replace` rebuilds one slide from its file. `slides audit` runs the app's deterministic layout audit; `slides render` gives the agent PNGs to look at. No model call happens inside onedesk.
+`create --type pptx --spec` is the CLI end of the app's deck generation pipeline (`@onedesk/pipelines`): the caller's agent does the design work following `onedesk guide slides design`, writing the deck style, the outline and one page spec file per slide (`onedesk guide slides spec`), and the same page builder the app uses turns them into a pptx, measuring every text box and growing it to its content. Where the app separates the stages into model calls, the CLI separates them into files: `slides check` validates the outline against the planning rules and builds and audits a single page file, then checks it against its outline entry and the deck style's palette (both found beside the page files), `create --spec <dir>` runs the same checks on every file and refuses to assemble a deck with pages missing or disagreeing with the outline, and `slides replace` rebuilds one slide from its file. `slides audit` runs the app's deterministic layout audit; `slides render` gives the agent PNGs to look at. No model call happens inside onedesk.
 
 Every command prints a one-line human summary by default or a single JSON
 object with `--json` (`{ status, command, summary, output_path?, warnings?, detail? }`);
@@ -158,7 +159,7 @@ plain arrays for clients with a small context budget. The op references are
 also resources (`onedesk://guide/docs`, `…/sheets`, `…/slides`,
 `…/slides/design`, `…/slides/spec`).
 
-A new deck goes through `deck_start` (style sheet + outline, returns the
+A new deck goes through `deck_start` (deck style + outline, returns the
 design and spec guides), `deck_page` (one page per call, checked against its
 outline entry and the palette), `deck_build` and `deck_replace`
 (`src/mcp/deck.ts`). The deck directory is the state, laid out exactly as the

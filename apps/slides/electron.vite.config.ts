@@ -15,15 +15,35 @@ const workspaceAlias = {
     here,
     '../../packages/pptx-engine/src/named-action.ts',
   ),
+  '@onedesk/pptx-engine/transition-kinds': resolve(
+    here,
+    '../../packages/pptx-engine/src/transition-kinds.ts',
+  ),
   '@onedesk/pptx-engine/custgeom': resolve(here, '../../packages/pptx-engine/src/custgeom.ts'),
   '@onedesk/pptx-engine/background-promote': resolve(
     here,
     '../../packages/pptx-engine/src/background-promote.ts',
   ),
+  '@onedesk/pptx-engine/chart-subkind': resolve(
+    here,
+    '../../packages/pptx-engine/src/chart-subkind.ts',
+  ),
   '@onedesk/pptx-engine/model3d': resolve(here, '../../packages/pptx-engine/src/model3d.ts'),
+  '@onedesk/pptx-engine/anim-presets': resolve(
+    here,
+    '../../packages/pptx-engine/src/anim-presets.ts',
+  ),
+  '@onedesk/pptx-engine/anim-behaviors': resolve(
+    here,
+    '../../packages/pptx-engine/src/anim-behaviors.ts',
+  ),
   '@onedesk/pptx-engine/chart-workbook': resolve(
     here,
     '../../packages/pptx-engine/src/chart-workbook.ts',
+  ),
+  '@onedesk/pptx-engine/chartex-build': resolve(
+    here,
+    '../../packages/pptx-engine/src/chartex-build.ts',
   ),
   '@onedesk/pptx-engine': resolve(here, '../../packages/pptx-engine/src/index.ts'),
   '@onedesk/pptx-ops/op-docs': resolve(here, '../../packages/pptx-ops/src/op-docs.ts'),
@@ -37,6 +57,22 @@ const workspaceAlias = {
   '@onedesk/pipelines/slides/layout-audit': resolve(
     here,
     '../../packages/pipelines/src/slides/layout-audit.ts',
+  ),
+  '@onedesk/pipelines/slides/design-parts': resolve(
+    here,
+    '../../packages/pipelines/src/slides/design-parts.ts',
+  ),
+  '@onedesk/pipelines/slides/prompts': resolve(
+    here,
+    '../../packages/pipelines/src/slides/prompts.ts',
+  ),
+  '@onedesk/pipelines/slides/deck-style': resolve(
+    here,
+    '../../packages/pipelines/src/slides/deck-style.ts',
+  ),
+  '@onedesk/pipelines/slides/outline': resolve(
+    here,
+    '../../packages/pipelines/src/slides/outline.ts',
   ),
   '@onedesk/pipelines/slides': resolve(here, '../../packages/pipelines/src/slides/index.ts'),
   // Metafile (EMF/WMF) rasterizer shared with the docs engine (renderer-only: needs canvas)

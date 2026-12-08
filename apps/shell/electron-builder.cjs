@@ -49,7 +49,10 @@ function normalizeHttpsBaseUrl(name, value) {
 const updateUrl = process.env.ONEDESK_UPDATE_URL
 const ga4MeasurementId = process.env.ONEDESK_GA4_MEASUREMENT_ID
 const ga4ApiSecret = process.env.ONEDESK_GA4_API_SECRET
-const fontCdnUrl = normalizeHttpsBaseUrl('ONEDESK_FONT_CDN_URL', process.env.ONEDESK_FONT_CDN_URL)
+const fontCdnUrl = normalizeHttpsBaseUrl(
+  'ONEDESK_FONT_CDN_URL',
+  process.env.ONEDESK_FONT_CDN_URL,
+)
 
 // ONEDESK_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
 // arm64. Off by default: Intel packages must only ever ship signed with the
@@ -135,8 +138,8 @@ const LINUX_SIDECAR =
 
 function assertExtraResourceSources() {
   for (const rel of [
-    '../../node_modules/@onedesk/tool-cli',
-    '../../node_modules/@onedesk/tool-cli/node_modules/commander',
+    '../../node_modules/@onedesk/cli',
+    '../../node_modules/@onedesk/cli/node_modules/commander',
     '../../node_modules/ws',
     '../../node_modules/electron/dist/LICENSES.chromium.html',
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
@@ -580,7 +583,7 @@ const FILE_ASSOCIATIONS = [
 ]
 
 const config = {
-  appId: 'ltd.jiulu.onedesk.app',
+  appId: 'com.onedesk.app',
   productName: 'OneDesk',
   // Resolved from the installed electron package so dependency bumps can
   // never leave a stale hard-coded pin behind (packaging would silently ship
@@ -650,11 +653,11 @@ const config = {
       to: 'ocr/win-ocr.exe',
     },
     {
-      from: '../../node_modules/@onedesk/tool-cli',
-      to: 'onedesk/node_modules/@onedesk/tool-cli',
+      from: '../../node_modules/@onedesk/cli',
+      to: 'gsk/node_modules/@onedesk/cli',
     },
     // onedesk command line: runs on the app binary with ELECTRON_RUN_AS_NODE (as
-    // the onedesk CLI above already does), so the RunAsNode fuse must stay enabled.
+    // the gsk CLI above already does), so the RunAsNode fuse must stay enabled.
     // Layout (Resources/cli next to wasm/, native/, ocr/) is what
     // packages/cli/src/resources.ts expects.
     {
@@ -690,12 +693,12 @@ const config = {
       to: 'cli/node_modules',
     },
     {
-      from: '../../node_modules/@onedesk/tool-cli/node_modules/commander',
-      to: 'onedesk/node_modules/commander',
+      from: '../../node_modules/@onedesk/cli/node_modules/commander',
+      to: 'gsk/node_modules/commander',
     },
     {
       from: '../../node_modules/ws',
-      to: 'onedesk/node_modules/ws',
+      to: 'gsk/node_modules/ws',
     },
   ],
   // `mimeType` is read only by the Linux target, where it becomes the
@@ -731,7 +734,8 @@ const config = {
     // Slides' Slide Show > Record: the hardened runtime refuses the microphone without the
     // audio-input entitlement, and macOS asks for it with this text
     extendInfo: {
-      NSMicrophoneUsageDescription: 'OneDesk records your narration when you record a slide show.',
+      NSMicrophoneUsageDescription:
+        'OneDesk records your narration when you record a slide show.',
     },
     notarize: true,
     extraResources: [
@@ -791,14 +795,14 @@ const config = {
     // so apt sees the new packages as the same lineage. Homepage comes from
     // package.json "homepage"; the Package field is pinned in the deb block
     // below (packageName is a per-target option, rejected here by the schema).
-    maintainer: 'Mainfunc, Inc. <team@onedesk.jiulu.ltd>',
-    vendor: 'Mainfunc, Inc. <team@onedesk.jiulu.ltd>',
+    maintainer: 'Mainfunc, Inc. <team@onedesk.ai>',
+    vendor: 'Mainfunc, Inc. <team@onedesk.ai>',
     category: 'Office',
     // Icon SET directory, not the single 1024px png: electron-builder does
     // not resize a lone png, so deb/rpm would install only
     // hicolor/1024x1024/apps/onedesk.png — a size absent from the hicolor
     // theme index, leaving GNOME/KDE launchers on the generic fallback icon
-    // (onedesk/onedesk#90). The set ships every standard raster size.
+    // (onedesk-ai/onedesk#90). The set ships every standard raster size.
     icon: 'build/icons',
     // mac and win name the binary from productName; linux instead derives it
     // from package.json "name", and "@onedesk/shell" sanitizes to the
@@ -921,19 +925,19 @@ const config = {
 // individually (Smart App Control, WDAC/AppLocker, AV heuristics) block
 // unsigned child processes — the unsigned xlsx-sidecar.exe died with
 // "spawn UNKNOWN" on such machines even though the installer itself was
-// signed. When CI exports ONEDESK_WIN_SIGN_MODE ("test" = alpha
-// self-signed PFX, "production" = DigiCert KeyLocker — the two modes of
-// scripts/win-sign.cjs, whose env-var contract applies here too), every
-// binary electron-builder signs for win (OneDesk.exe, the NSIS
-// uninstaller, and the installer) goes through that script. The static
-// extraResources binaries (xlsx-sidecar.exe, win-clipboard-helper.exe,
-// win-ocr.exe) are signed by the workflow before packaging since
-// electron-builder does not sign extraResources. Unset (local / fork builds) keeps the old behavior:
+// signed. Release builds are signed outside electron-builder, by the
+// pipeline's signing jobs, so nothing is configured here for them.
+// ONEDESK_WIN_SIGN_MODE=test is the alpha path for every other CI build:
+// each binary electron-builder signs for win (OneDesk.exe, the NSIS
+// uninstaller, elevate.exe and the installer) goes through
+// scripts/win-sign.cjs with the self-signed PFX, and the workflow signs the
+// static extraResources binaries before packaging, since electron-builder
+// does not sign those. Unset (release, local and fork builds):
 // electron-builder has no signing config and packages everything unsigned.
 const winSignMode = process.env.ONEDESK_WIN_SIGN_MODE
 if (winSignMode) {
-  if (winSignMode !== 'test' && winSignMode !== 'production') {
-    throw new Error(`ONEDESK_WIN_SIGN_MODE must be "test" or "production", got "${winSignMode}"`)
+  if (winSignMode !== 'test') {
+    throw new Error(`ONEDESK_WIN_SIGN_MODE must be "test" or unset, got "${winSignMode}"`)
   }
   config.win.signtoolOptions = {
     // Single pass per file: the sha1+sha256 dual-signing default is a

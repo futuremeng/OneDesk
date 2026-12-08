@@ -27,7 +27,9 @@ import type {
   TableCellRender,
   TableRenderNode,
 } from '@onedesk/pptx-render'
-import { extrusionFrontFace } from '@onedesk/pptx-render'
+import { SHADE_FILL, extrusionFrontFace } from '@onedesk/pptx-render'
+import { projectionOverhang } from './picture-projection'
+import { textTilt } from './text-warp'
 import {
   anchoredTileCanvas,
   averageColor,
@@ -37,6 +39,7 @@ import {
   flatColorImage,
   glyphToDraw,
   hasBlipEffects,
+  imageHasAlpha,
   insetFillTile,
   isDegenerateImage,
   isOverlayShadow,
@@ -71,6 +74,8 @@ export interface SvgExportOptions {
   rasterizeNode?: (node: RenderNode) => Promise<NodeRaster | null>
   /** Def id prefix: every page shares one print document, so ids must not repeat across pages */
   idPrefix?: string
+  /** Original-bytes data URLs per image element, used instead of a canvas re-encode */
+  originals?: ReadonlyMap<HTMLImageElement, string>
 }
 
 type Origin = { x: number; y: number }
@@ -128,8 +133,16 @@ function splitAlpha(color: string): { color: string; opacity?: number } {
 
 const hrefCache = new WeakMap<object, string>()
 
-/** data: URL for an image source; non-data sources (blob:, protocol URLs) are re-encoded. */
-function imageHref(src: ImageSource): string | null {
+/**
+ * data: URL for an image source; non-data sources (blob:, protocol URLs) are re-encoded
+ * unless `originals` holds their bytes.
+ */
+function imageHref(
+  src: ImageSource,
+  originals?: ReadonlyMap<HTMLImageElement, string>,
+): string | null {
+  const original = src instanceof HTMLImageElement ? originals?.get(src) : undefined
+  if (original) return original
   const hit = hrefCache.get(src)
   if (hit) return hit
   let out: string | null = null
@@ -316,7 +329,12 @@ class PageBuilder {
     readonly images: Map<string, HTMLImageElement>,
     readonly rasters: Map<string, NodeRaster>,
     private readonly idPrefix: string,
+    private readonly originals?: ReadonlyMap<HTMLImageElement, string>,
   ) {}
+
+  href(src: ImageSource): string | null {
+    return imageHref(src, this.originals)
+  }
 
   id(kind: string): string {
     return `${this.idPrefix}${kind}${++this.ids}`
@@ -373,7 +391,7 @@ class PageBuilder {
 
   /** A shape-sized image used as a fill: no-repeat pattern anchored at the shape origin. */
   imagePattern(src: ImageSource, w: number, h: number, o: Origin, repeat = false): string | null {
-    const href = imageHref(src)
+    const href = this.href(src)
     if (!href) return null
     const id = this.id('pt')
     const size = srcSize(src)
@@ -566,7 +584,7 @@ class PageBuilder {
   }
 
   image(src: ImageSource, a: Record<string, string | number | undefined>): string {
-    const href = imageHref(src)
+    const href = this.href(src)
     if (!href) return ''
     return el('image', { href, preserveAspectRatio: 'none', ...a })
   }
@@ -841,6 +859,7 @@ function textBody(
             y: y0,
             width: g.imageW ?? g.fontSize,
             height: g.imageH ?? g.fontSize,
+            transform: g.rotation ? `rotate(${n(g.rotation)} ${n(x0)} ${n(y0)})` : undefined,
           })
         continue
       }
@@ -863,6 +882,14 @@ function textBody(
         y0,
         text.extrusion ? { fill: normalizeColor(shadeHex(text.extrusion.color, 0.35)) } : {},
       )
+      for (const d of g.decorations ?? [])
+        body += el('polyline', {
+          points: d.points.map((v, i) => n(v + (i % 2 ? y0 : x0))).join(' '),
+          fill: 'none',
+          stroke: d.stroke,
+          'stroke-width': d.strokeWidth,
+          'stroke-dasharray': d.dash?.map(n).join(' '),
+        })
       if (g.reflection) {
         // Konva: a copy top-anchored 1.8em below, scaleY −1 about its own origin
         const yp = y0 + g.fontSize * 1.8
@@ -886,7 +913,72 @@ interface FlipParity {
   v: boolean
 }
 
+/**
+ * A picture under a parallel camera: the flat picture inside the camera's matrix, its walls
+ * under it and its bevel over it, the shadow cast from the drawn outline.
+ */
+function emitProjectedPicture(b: PageBuilder, pic: PictureRenderNode): string {
+  const p = pic.projection!
+  if (!p.affine) throw new Error('a perspective picture needs the raster fallback')
+  // the bands lie only on the picture's own pixels, which paths over a cut-out cannot follow
+  const img = pic.dataUrl ? b.images.get(pic.dataUrl) : undefined
+  if (p.veils.length && img && imageHasAlpha(img, processedImageKey(pic.dataUrl ?? '', pic)))
+    throw new Error('a bevel over a cut-out picture needs the raster fallback')
+  const { box } = pic
+  const m = p.matrix
+  const flat = emitPicture(b, {
+    ...pic,
+    projection: undefined,
+    shadow: undefined,
+    glow: undefined,
+    opacity: undefined,
+  })
+  const shadowOv = shapeShadowOverlay(
+    pic.shadow,
+    { kind: 'path', data: p.silhouette },
+    box.w,
+    box.h,
+  )
+  const filter = b.shadowFilter(pic.shadow, pic.glow, p.bounds)
+  const out: string[] = []
+  if (shadowOv?.under) out.push(overlayImage(b, shadowOv))
+  if (filter && p.silhouette)
+    out.push(el('path', { d: p.silhouette, fill: '#ffffff', filter, opacity: pic.opacity }))
+  // walls, picture and bevel fade together, as one drawing
+  const solid: string[] = []
+  for (const f of p.behind)
+    solid.push(
+      el('path', {
+        d: f.path,
+        fill: f.color === 'transparent' ? 'none' : normalizeColor(f.color),
+        ...(f.stroke
+          ? { stroke: normalizeColor(f.stroke), 'stroke-width': f.strokeWidthPx ?? 1 }
+          : {}),
+        'stroke-linejoin': 'round',
+      }),
+    )
+  solid.push(
+    `<g transform="matrix(${[m[0], m[3], m[1], m[4], m[2], m[5]].map((v) => n(v!)).join(' ')})">${flat}</g>`,
+  )
+  for (const v of p.veils)
+    solid.push(
+      el('path', {
+        d: v.path,
+        fill: v.color.slice(0, 7),
+        'fill-opacity': n(parseInt(v.color.slice(7, 9), 16) / 255),
+      }),
+    )
+  out.push(
+    pic.opacity != null && pic.opacity < 1
+      ? `<g opacity="${n(pic.opacity)}">${solid.join('')}</g>`
+      : solid.join(''),
+  )
+  if (shadowOv && !shadowOv.under) out.push(overlayImage(b, shadowOv))
+  return out.join('')
+}
+
 function emitPicture(b: PageBuilder, pic: PictureRenderNode): string {
+  if (pic.projection) return emitProjectedPicture(b, pic)
   const { box } = pic
   const rawImg = pic.dataUrl ? b.images.get(pic.dataUrl) : undefined
   const srcKey = processedImageKey(pic.dataUrl ?? '', pic)
@@ -931,7 +1023,7 @@ function emitPicture(b: PageBuilder, pic: PictureRenderNode): string {
     const crop = 'crop' in cropProps ? cropProps.crop : undefined
     if (crop && !tiny) {
       // Konva crop: a source sub-rect stretched into the destination box
-      const href = imageHref(drawn)
+      const href = b.href(drawn)
       const size = srcSize(drawn)
       if (href) {
         const scale = size.w / Math.max(srcSize(img).w, 1)
@@ -1364,11 +1456,17 @@ function pointsBounds(points: number[]): Bounds {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
+/** Warped or 3-D rotated text is drawn per glyph on the canvas only */
+function textNeedsRaster(shape: ShapeRenderNode): boolean {
+  const t = shape.text
+  if (!t || !t.lines.some((l) => l.runs.length > 0)) return false
+  return !!t.txWarp || textTilt(shape) !== null
+}
+
 function emitShape(b: PageBuilder, shape: ShapeRenderNode, flip: FlipParity): string {
   const { box } = shape
   if (shape.line) return emitLine(b, shape)
-  if (shape.text?.txWarp && shape.text.lines.some((l) => l.runs.length))
-    throw new Error('WordArt warp needs the raster fallback')
+  if (textNeedsRaster(shape)) throw new Error('WordArt warp needs the raster fallback')
 
   const region = { x: 0, y: 0, w: box.w, h: box.h }
   const fill = b.fillPaint(shape.fill, box.w, box.h)
@@ -1414,6 +1512,14 @@ function emitShape(b: PageBuilder, shape: ShapeRenderNode, flip: FlipParity): st
       geometry += el('path', {
         d: shape.strokePathData,
         fill: 'none',
+        ...strokeA,
+        'stroke-linejoin': strokeA['stroke-linejoin'] ?? 'round',
+      })
+    if (shape.shadePathData)
+      geometry += el('path', {
+        d: shape.shadePathData,
+        fill: SHADE_FILL,
+        'fill-rule': 'evenodd',
         ...strokeA,
         'stroke-linejoin': strokeA['stroke-linejoin'] ?? 'round',
       })
@@ -1519,7 +1625,9 @@ function reflectionCopy(
 ): string {
   const { w, h } = node.box
   if (w < 1 || h < 1) return ''
-  const pad = Math.ceil(refl.blurPx) + 2
+  // a picture under a camera is drawn around its flat frame: the copy takes all of it
+  const reach = projectionOverhang(node)
+  const pad = Math.ceil(refl.blurPx + reach) + 2
   const gradId = b.id('rf')
   const maskId = b.id('rm')
   // kept at the touching edge (local y = h), fully erased past the fade extent
@@ -1558,7 +1666,9 @@ function reflectionCopy(
       }),
     ),
   )
-  const filter = refl.blurPx ? b.blurFilter(refl.blurPx, { x: 0, y: 0, w, h }) : undefined
+  const filter = refl.blurPx
+    ? b.blurFilter(refl.blurPx, { x: -reach, y: -reach, w: w + 2 * reach, h: h + 2 * reach })
+    : undefined
   const body = nodeBody(b, node, flip)
   return `<g${attrs({
     transform: `translate(0 ${n(2 * h + refl.distPx)}) scale(1 -1)`,
@@ -1576,10 +1686,21 @@ function staticNode(b: PageBuilder, node: RenderNode, flip: FlipParity): string 
 function needsRaster(node: RenderNode): boolean {
   if (node.type === 'group') return (node as GroupRenderNode).children.some(needsRaster)
   if (node.type === 'shape' || node.type === 'text') {
-    const t = (node as ShapeRenderNode).text
-    return !!t?.txWarp && t.lines.some((l) => l.runs.length > 0)
+    return textNeedsRaster(node as ShapeRenderNode)
+  }
+  // SVG has no perspective transform for an image
+  if (node.type === 'picture') {
+    const p = (node as PictureRenderNode).projection
+    return !!p && !p.affine
   }
   return false
+}
+
+/** How far past its box the raster fallback must reach: a camera's drawing, and a reflection's fade below it. */
+export function drawnOverhang(node: RenderNode): number {
+  const refl = (node as ShapeRenderNode | PictureRenderNode).reflection
+  const below = refl ? refl.distPx + node.box.h * refl.endPos + refl.blurPx : 0
+  return projectionOverhang(node) + below
 }
 
 function rasterElement(r: NodeRaster): string {
@@ -1617,7 +1738,7 @@ export async function renderSlideToSvg(
   for (const node of slide.nodes) if (needsRaster(node)) await rasterize(node)
 
   const build = (): { b: PageBuilder; body: string; failed: RenderNode[] } => {
-    const b = new PageBuilder(images, rasters, opts.idPrefix ?? '')
+    const b = new PageBuilder(images, rasters, opts.idPrefix ?? '', opts.originals)
     const failed: RenderNode[] = []
     const bg = b.fillPaint(slide.background, slide.widthPx, slide.heightPx)
     let body = el('rect', {

@@ -1192,6 +1192,18 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
         typeof table.showRowStripes !== 'boolean' ||
         typeof table.showColumnStripes !== 'boolean' ||
         (table.filterActive !== undefined && typeof table.filterActive !== 'boolean') ||
+        (table.filterColumns !== undefined &&
+          (!Array.isArray(table.filterColumns) ||
+            table.filterColumns.length > 1_000 ||
+            table.filterColumns.some((column: unknown) => {
+              // reuse the worksheet criteria guard: same shape, throw on junk
+              try {
+                parseAutoFilterColumn(column)
+                return false
+              } catch {
+                return true
+              }
+            }))) ||
         !isOptionalString(table.styleName) ||
         !isOptionalString(table.name) ||
         (table.columns !== undefined &&
@@ -1231,6 +1243,9 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
         showRowStripes: table.showRowStripes,
         showColumnStripes: table.showColumnStripes,
         ...(table.filterActive === undefined ? {} : { filterActive: table.filterActive }),
+        ...(table.filterColumns === undefined
+          ? {}
+          : { filterColumns: table.filterColumns.map(parseAutoFilterColumn) }),
         ...(table.name === undefined ? {} : { name: table.name }),
         ...(table.columns === undefined ? {} : { columns: table.columns }),
         ...(table.styleName === undefined ? {} : { styleName: table.styleName }),
@@ -1350,7 +1365,8 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
       name: sheet.name,
       rowCount: sheet.rowCount,
       columnCount: sheet.columnCount,
-      ...(protection === undefined
+      ...(sheet.progressive === true ? { progressive: true } : {}),
+      ...(protection === undefined || sheet.progressive === true
         ? {}
         : {
             protection: {
@@ -1497,6 +1513,7 @@ function parseRangeRequest(input: WorkbookRangeRequest): WorkbookRangeRequest {
     !isNonnegativeInteger(endColumn) ||
     startRow > endRow ||
     startColumn > endColumn ||
+    (input.preloadPlan !== undefined && input.preloadPlan !== true) ||
     (input.rows !== undefined &&
       (!Array.isArray(input.rows) ||
         !input.rows.length ||
@@ -1616,11 +1633,16 @@ function parseFormulaCellsRequest(input: unknown): WorkbookFormulaCellsRequest {
     !isRecord(input) ||
     !isUuid(input.sessionId) ||
     typeof input.sheetId !== 'string' ||
-    input.sheetId.length === 0
+    input.sheetId.length === 0 ||
+    (input.background !== undefined && typeof input.background !== 'boolean')
   ) {
     throw new Error('Invalid formula-cells request.')
   }
-  return { sessionId: input.sessionId, sheetId: input.sheetId }
+  return {
+    sessionId: input.sessionId,
+    sheetId: input.sheetId,
+    ...(input.background === true ? { background: true } : {}),
+  }
 }
 
 function parseSharedFormulaGroup(group: unknown): WorkbookSharedFormulaGroup {
@@ -2275,6 +2297,21 @@ function parseRangeResult(input: unknown): WorkbookRangeResult {
     }
     return value as number[]
   }
+  const counts = input.cellCounts
+  const preloadRanges = input.preloadRanges
+  if (preloadRanges !== undefined && !Array.isArray(preloadRanges)) {
+    throw new Error('Invalid workbook preload plan.')
+  }
+  if (
+    counts !== undefined &&
+    (!isRecord(counts) ||
+      !isNonnegativeInteger(counts.storedCellCount) ||
+      !isNonnegativeInteger(counts.valueCellCount) ||
+      !isNonnegativeInteger(counts.valueRowCount) ||
+      !isNonnegativeInteger(counts.valueColumnCount))
+  ) {
+    throw new Error('Invalid indexed cell counts.')
+  }
   return {
     cells,
     rows,
@@ -2285,12 +2322,28 @@ function parseRangeResult(input: unknown): WorkbookRangeResult {
     autoFilterColumns,
     dataValidations,
     sheetProtection: parseSheetProtection(input.sheetProtection),
+    ...(preloadRanges === undefined ? {} : { preloadRanges: preloadRanges.map(parseCellArea) }),
+    ...(input.sparklines === undefined
+      ? {}
+      : { sparklines: parseSparklineGroups(input.sparklines) }),
+    ...(counts === undefined
+      ? {}
+      : {
+          cellCounts: {
+            storedCellCount: counts.storedCellCount as number,
+            valueCellCount: counts.valueCellCount as number,
+            valueRowCount: counts.valueRowCount as number,
+            valueColumnCount: counts.valueColumnCount as number,
+          },
+        }),
     rowBreaks: parseBreaks(input.rowBreaks, 'row breaks'),
     colBreaks: parseBreaks(input.colBreaks, 'column breaks'),
     protectedRanges: parseProtectedRanges(input.protectedRanges),
     pageSetup: parsePagePrintSettings(input.pageSetup),
     indexedThroughRow: input.indexedThroughRow,
     indexingComplete: input.indexingComplete,
+    ...(input.metadataReady === true ? { metadataReady: true } : {}),
+    ...(input.metadataScanFailed === true ? { metadataScanFailed: true } : {}),
   }
 }
 
@@ -2464,12 +2517,21 @@ function parseRichRuns(input: unknown): WorkbookRichRun[] {
     ) {
       throw new Error('Invalid workbook rich text response.')
     }
+    // The variant beyond single rides along (onedesk#2912); a foreign token outside
+    // the OOXML enum degrades to plain single instead of failing the load.
+    const underlineStyle =
+      run.underlineStyle === 'double' ||
+      run.underlineStyle === 'singleAccounting' ||
+      run.underlineStyle === 'doubleAccounting'
+        ? run.underlineStyle
+        : undefined
     return {
       text: run.text,
       bold: run.bold,
       italic: run.italic,
       underline: run.underline,
       strikethrough: run.strikethrough,
+      ...(underlineStyle === undefined ? {} : { underlineStyle }),
       ...(run.color === undefined ? {} : { color: run.color }),
       ...(run.size === undefined ? {} : { size: run.size }),
       ...(run.family === undefined ? {} : { family: run.family }),
@@ -3977,9 +4039,6 @@ function parseCellStyle(input: unknown): WorkbookCellStyle {
     typeof input.bold !== 'boolean' ||
     typeof input.italic !== 'boolean' ||
     typeof input.underline !== 'boolean' ||
-    (input.underlineStyle !== undefined &&
-      input.underlineStyle !== 'single' &&
-      input.underlineStyle !== 'double') ||
     typeof input.strikethrough !== 'boolean' ||
     typeof input.wrapText !== 'boolean' ||
     (input.shrinkToFit !== undefined && typeof input.shrinkToFit !== 'boolean') ||
@@ -4019,11 +4078,20 @@ function parseCellStyle(input: unknown): WorkbookCellStyle {
   if (typeof input.diagonalUp !== 'boolean' || typeof input.diagonalDown !== 'boolean') {
     throw new Error('Invalid workbook style response.')
   }
+  // Only the OOXML variants beyond single survive; an unexpected <u val>
+  // (a foreign writer's token) degrades to plain single instead of failing
+  // the whole load (onedesk#2912).
+  const underlineStyle =
+    input.underlineStyle === 'double' ||
+    input.underlineStyle === 'singleAccounting' ||
+    input.underlineStyle === 'doubleAccounting'
+      ? input.underlineStyle
+      : undefined
   return {
     bold: input.bold,
     italic: input.italic,
     underline: input.underline,
-    ...(input.underlineStyle === undefined ? {} : { underlineStyle: input.underlineStyle }),
+    ...(underlineStyle === undefined ? {} : { underlineStyle }),
     strikethrough: input.strikethrough,
     wrapText: input.wrapText,
     diagonalUp: input.diagonalUp,
@@ -4357,12 +4425,20 @@ function parseShapeParagraphs(input: unknown): NonNullable<WorkbookVisualObject[
       }
       const caps: 'all' | 'small' | undefined =
         run.caps === 'all' || run.caps === 'small' ? run.caps : undefined
+      // a:rPr/@u beyond single rides along verbatim (display-only: "dbl" et
+      // al.; the renderer maps them); anything malformed degrades to plain
+      // single instead of failing the load.
+      const underlineStyle =
+        typeof run.underlineStyle === 'string' && run.underlineStyle.length <= 32
+          ? run.underlineStyle
+          : undefined
       return {
         text: run.text,
         ...(run.color === undefined ? {} : { color: run.color }),
         ...(run.bold === undefined ? {} : { bold: run.bold }),
         ...(run.italic === undefined ? {} : { italic: run.italic }),
         ...(run.underline === undefined ? {} : { underline: run.underline }),
+        ...(underlineStyle === undefined ? {} : { underlineStyle }),
         ...(run.size === undefined ? {} : { size: run.size }),
         ...(caps === undefined ? {} : { caps }),
       }

@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "@onedesk/docx-engine": "*",
-    "@onedesk/pptx-engine": "*"
+    "@onedesk/pptx-engine": "*",
+    "@onedesk/pptx-render": "*"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

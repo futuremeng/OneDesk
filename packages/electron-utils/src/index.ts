@@ -123,13 +123,25 @@ export {
 } from './remote-table'
 export { GENERATED_IMAGE_DIR, readGeneratedImage, storeGeneratedImage } from './generated-images'
 export {
+  GENERATED_IMAGE_FILE_RE,
+  GENERATED_IMAGE_URL_PREFIX,
+  generatedImageDisplayUrl,
+} from './generated-image-url'
+export {
   buildPrintableHtml,
   printHtmlToPdf,
   sanitizePrintableBody,
   type PrintableHtml,
   type PrintWindow,
 } from './print-html-pdf'
-export { isHeadlessMode, setHeadlessMode } from './headless-mode'
+export {
+  isHeadlessMode,
+  isHiddenExport,
+  isHiddenExportPath,
+  setHeadlessMode,
+  setHiddenExport,
+  setHiddenExportPath,
+} from './headless-mode'
 export {
   HEADLESS_EXIT,
   HEADLESS_EXPORT_FLAG,
@@ -154,6 +166,7 @@ export {
   SLIDE_MEDIA_SCHEME_PRIVILEGE,
   RENDERER_SCHEME_PRIVILEGE,
   rendererUrl,
+  resolveGeneratedImageFile,
   resolveRendererFile,
   type RendererHost,
 } from './renderer-scheme'
@@ -204,3 +217,10 @@ export {
   type TileRect,
   type TileWindow,
 } from './window-tiles'
+export {
+  captureScreenSource,
+  listScreenSources,
+  type ScreenCapture,
+  type ScreenSource,
+  type ScreenSourcesList,
+} from './screen-capture'

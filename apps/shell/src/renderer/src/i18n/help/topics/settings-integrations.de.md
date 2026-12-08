@@ -22,6 +22,7 @@ Hell / Dunkel / System folgen. „System folgen“ richtet sich nach dem Erschei
 - **Position der KI-Seitenleiste** (links oder rechts), **Textgröße im KI-Bereich** und **Rechtschreibprüfung im KI-Chat**.
 - **KI-Panel in neuen Dokumenten öffnen** — aus, ein neues Dokument startet mit eingeklapptem Panel, einen Klick entfernt.
 - **Alle Dokumente automatisch speichern** schaltet AutoSave in jedem Editor standardmäßig ein; für ein einzelnes Fenster können Sie es weiterhin abschalten.
+- **Ausgeschlossene Ordner** — Dateien in diesen Ordnern bleiben außerhalb von „Zuletzt verwendet“, der Suche und der Sitzungswiederherstellung.
 - **Speicherort** mit der Schaltfläche **Ändern** und **Standard-App für Office-Dokumente**, um .docx / .xlsx / .pptx für OneDesk zu beanspruchen.
 
 ## KI-Medien & Suche
@@ -49,7 +50,7 @@ Die Einstellungen können OneDesk als Programm für .docx / .xlsx / .pptx / .pdf
 
 - Der Anmeldeeinstieg (Einstellungen oder Liste der Cloud-Projekte) nutzt ein **Gerätecode**-Verfahren: OneDesk zeigt einen Code und öffnet die Anmeldung im Browser; danach geht es automatisch weiter.
 - Die Anmeldung wird nur genutzt für: die Liste der Cloud-Projekte und die gehosteten Modelle von OneDesk. Ohne sie funktionieren alle lokalen Funktionen und benutzerdefinierten Modelle weiter.
-- Das Abmelden ist in den Einstellungen ein Klick.
+- Beim Abmelden wird zuerst nachgefragt; danach werden alle OneDesk-gestützten KI-Funktionen (Cloud-Projekte und gehostete Modelle) abgemeldet. Lokale Funktionen bleiben nutzbar.
 
 ## MCP-Integration (für erfahrene Anwender / KI-Clients)
 

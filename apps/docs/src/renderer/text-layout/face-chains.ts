@@ -181,6 +181,12 @@ export const FACE_CHAIN_RULES: ChainRule[] = [
     when: (f) => SEGOE_UI_TEXT_RE.test(f),
     chain: () => [['Segoe UI OD', 'Noto Sans CJK OD', 'OneDesk PUA Blank'], 'sans-serif'],
   },
+  // Segoe UI Emoji's Latin glyphs carry Segoe UI's advances (cloud files, hmtx equal over Basic Latin)
+  {
+    id: 'segoe-ui-emoji',
+    when: (f) => f === 'segoe ui emoji',
+    chain: () => [['Segoe UI OD', 'Noto Sans CJK OD', 'OneDesk PUA Blank'], 'sans-serif'],
+  },
   {
     id: 'mono',
     when: (f) => MONO_FONT_RE.test(f),
