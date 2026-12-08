@@ -284,6 +284,15 @@ html[data-doc-theme='light'] .doc-page {
   word-wrap: break-word;
 }
 
+/* A deliberate selection highlight instead of Chromium's default: the
+ * platform accent can read as invisible on the dark paper (a dark Windows
+ * accent was the report), and the app's token set already carries a
+ * per-theme selection color that no rule used — the textLayer one below is
+ * pdfjs copy that never fires here. Same token the document themes scope. */
+.doc-editor ::selection {
+  background: var(--md-text-selection);
+}
+
 .doc-editor > *:first-child {
   margin-top: 0;
 }
