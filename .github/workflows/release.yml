@@ -92,6 +92,12 @@ jobs:
     timeout-minutes: 90
     env:
       ONEDESK_MAC_X64: '1'
+      # The self-hosted onedesk-mac runner pulls GitHub release assets at a
+      # crawl (~40KB/s), and electron-builder's 10-minute request timeout is
+      # not enough for the electron zip + dmg tooling that way. npmmirror
+      # serves both from a China CDN.
+      ELECTRON_MIRROR: 'https://npmmirror.com/mirrors/electron/'
+      ELECTRON_BUILDER_BINARIES_MIRROR: 'https://npmmirror.com/mirrors/electron-builder-binaries/'
       # APPLE_ID: ${{ secrets.APPLE_ID }}
       # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       # APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
