@@ -179,24 +179,31 @@ function modelBox(): HTMLInputElement | null {
   return host.querySelector<HTMLInputElement>('#set-ai-model')
 }
 
+/** the caret beside the model box that opens the endpoint's live list */
+function modelCaret(): HTMLButtonElement | null {
+  return host.querySelector<HTMLButtonElement>('.set-model-combo-caret')
+}
+
 function picker(label: string): HTMLButtonElement | null {
   return host.querySelector<HTMLButtonElement>(`.gs-dd-btn[aria-label="${label}"]`)
 }
 
 /** the model ids the picker offers, in order */
 async function modelOptions(): Promise<string[]> {
-  const trigger = picker('Model')!
-  await click(trigger)
-  const options = Array.from(host.querySelectorAll<HTMLButtonElement>('.gs-dd-pop [role="option"]'))
-  const labels = options.map((option) => option.getAttribute('aria-label') ?? option.textContent!)
-  await click(trigger)
+  const caret = modelCaret()!
+  await click(caret)
+  const options = Array.from(
+    host.querySelectorAll<HTMLButtonElement>('.set-model-combo-pop [role="option"]'),
+  )
+  const labels = options.map((option) => option.textContent!)
+  await click(caret)
   return labels
 }
 
 async function pickModel(model: string): Promise<void> {
-  await click(picker('Model')!)
+  await click(modelCaret()!)
   const option = Array.from(
-    host.querySelectorAll<HTMLButtonElement>('.gs-dd-pop [role="option"]'),
+    host.querySelectorAll<HTMLButtonElement>('.set-model-combo-pop [role="option"]'),
   ).find((button) => button.textContent === model)
   await click(option!)
 }
@@ -232,7 +239,10 @@ describe('the refresh touches the catalog and nothing else', () => {
     await answer(1, ['alpha', 'beta'])
 
     expect(field('set-ai-key').value).toBe('sk-typed-while-waiting')
-    expect(modelBox()).toBeNull() // a picker, not a text box
+    // the list rides beside a still-typeable box: a picker, but no longer
+    // instead of the text box
+    expect(modelBox()).not.toBeNull()
+    expect(modelCaret()).not.toBeNull()
   })
 
   it('does not revert an unrelated setting changed while the probe is in flight', async () => {
@@ -255,7 +265,7 @@ describe('the refresh touches the catalog and nothing else', () => {
 
     await answer(0, ['alpha', 'beta'])
     expect(field('set-ai-max-tokens').value).toBe('9216')
-    expect(modelBox()).toBeNull()
+    expect(modelBox()).not.toBeNull()
   })
 
   it('never persists settings of its own accord', async () => {
@@ -272,7 +282,7 @@ describe('the refresh touches the catalog and nothing else', () => {
     await tick()
     await answer(0, ['text-embedding-nomic-embed-text-v1.5', 'chat'])
     // an embedding model must never be silently adopted as the chat model
-    expect(picker('Model')!.textContent).toBe('')
+    expect(modelBox()!.value).toBe('')
     expect(host.textContent).not.toContain('text-embedding-nomic-embed-text-v1.5')
   })
 })
@@ -362,7 +372,7 @@ describe('the fold', () => {
     expect(modelBox()).not.toBeNull()
     await tick()
     await answer(0, ['alpha', 'beta'])
-    expect(modelBox()).toBeNull()
+    expect(modelBox()).not.toBeNull() // the picker rides beside the box
     expect(await modelOptions()).toEqual(['alpha', 'beta'])
   })
 
@@ -395,7 +405,7 @@ describe('the fold', () => {
     await openAiPane()
     await tick()
     await answer(0, ['alpha', 'beta'])
-    expect(modelBox()).toBeNull()
+    expect(modelBox()).not.toBeNull()
 
     await pickProvider('OneDesk')
     expect(modelBox()).not.toBeNull() // onedesk still has no model list
@@ -421,7 +431,7 @@ describe('scope', () => {
     await pickProvider('Custom')
     await tick()
     await answer(0, ['alpha', 'beta'])
-    expect(modelBox()).toBeNull()
+    expect(modelBox()).not.toBeNull()
   })
 
   it('does nothing without an address', async () => {
@@ -458,7 +468,7 @@ describe('request discipline', () => {
       await tick()
     }
     expect(calls).toHaveLength(1)
-    expect(modelBox()).toBeNull()
+    expect(modelBox()).not.toBeNull()
   })
 
   it("drops a superseded reply — B's list wins and A never lands", async () => {
@@ -483,10 +493,11 @@ describe('request discipline', () => {
     await openAiPane()
     await tick()
     await answer(0, ['alpha', 'beta'])
-    expect(modelBox()).toBeNull()
+    expect(modelCaret()).not.toBeNull() // the picker rides beside the box
 
     await type(field('set-ai-base-url'), OTHER_URL)
-    expect(modelBox()).not.toBeNull() // the text box is back immediately
+    expect(modelCaret()).toBeNull() // the picker goes at once…
+    expect(modelBox()).not.toBeNull() // …and the plain box is back immediately
   })
 
   it('clears the picker when the address is deleted outright', async () => {
@@ -496,10 +507,11 @@ describe('request discipline', () => {
     await openAiPane()
     await tick()
     await answer(0, ['alpha', 'beta'])
-    expect(modelBox()).toBeNull()
+    expect(modelCaret()).not.toBeNull()
 
     await type(field('set-ai-base-url'), '')
     expect(modelBox()).not.toBeNull()
+    expect(modelCaret()).toBeNull()
     await tick()
     expect(calls).toHaveLength(1) // and nothing is asked of the empty address
   })
@@ -512,10 +524,10 @@ describe('request discipline', () => {
 
     // only the key changes, so the address is unchanged; the server refuses
     await type(field('set-ai-key'), 'sk-wrong')
-    expect(modelBox()).toBeNull()
+    expect(modelCaret()).not.toBeNull()
     await tick()
     await answer(1, [])
-    expect(modelBox()).toBeNull()
+    expect(modelCaret()).not.toBeNull()
     expect(await modelOptions()).toEqual(['alpha', 'beta'])
   })
 
@@ -527,7 +539,7 @@ describe('request discipline', () => {
     await pickModel('beta')
     await tick()
     expect(calls).toHaveLength(1)
-    expect(picker('Model')!.textContent).toBe('beta')
+    expect(modelBox()!.value).toBe('beta')
   })
 
   it('drops a reply that lands after the provider has been switched away', async () => {

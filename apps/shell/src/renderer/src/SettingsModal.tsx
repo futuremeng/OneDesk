@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import {
   AI_CUSTOM_FONT_MAX_PX,
   AI_CUSTOM_FONT_MIN_PX,
@@ -7,6 +7,7 @@ import {
   Dropdown,
   aiPanelFontPx,
   clampAiCustomFontSize,
+  useDismissablePopover,
 } from '@onedesk/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@onedesk/ui'
 import { getProviderAdapter, thinkingShapeFor } from '@onedesk/ai-provider/browser'
@@ -349,6 +350,126 @@ function foldModels(providerId: string, models: string[]) {
     current.map((entry) =>
       entry.id === providerId ? { ...entry, models, defaultModel: '' } : entry,
     )
+}
+
+/**
+ * Model field for a user-hosted endpoint: a free-text input plus a caret
+ * opening the endpoint's live model list in shared gs-dd popover chrome.
+ * Both ways stay open — picking a listed model only pre-fills the box, any id
+ * remains typeable, and an endpoint configured long ago edits exactly like a
+ * fresh one.
+ */
+function ModelCombobox({
+  value,
+  options,
+  ariaLabel,
+  placeholder,
+  onChange,
+}: {
+  value: string
+  options: readonly string[]
+  ariaLabel: string
+  placeholder?: string
+  onChange: (model: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const wrapRef = useRef<HTMLSpanElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
+  const openList = () => {
+    const pinned = options.indexOf(value)
+    setActive(pinned >= 0 ? pinned : 0)
+    setOpen(true)
+  }
+  const pick = (index: number) => {
+    const model = options[index]
+    if (model === undefined) return
+    setOpen(false)
+    onChange(model)
+    inputRef.current?.focus()
+  }
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (!open) {
+      if (e.key === 'ArrowDown' && options.length > 0) {
+        e.preventDefault()
+        openList()
+      }
+      return
+    }
+    if (e.key === 'Escape') setOpen(false)
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setActive((i) => (i + 1) % options.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActive((i) => (i - 1 + options.length) % options.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      pick(active)
+    } else return
+    // handled keys stay ours while the list is open: a bubbling Escape would
+    // close the hosting settings modal
+    e.stopPropagation()
+  }
+  return (
+    <span ref={wrapRef} className="set-model-combo">
+      <input
+        ref={inputRef}
+        id="set-ai-model"
+        className="set-input"
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        spellCheck={false}
+        autoComplete="off"
+        aria-label={ariaLabel}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <button
+        type="button"
+        className="set-model-combo-caret"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        tabIndex={-1}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => (open ? setOpen(false) : openList())}
+      >
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
+          <path
+            d="M5.5 9.25 12 15.75l6.5-6.5"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+      {open && (
+        <div className="set-model-combo-pop" role="listbox" id={listId}>
+          {options.map((m, i) => (
+            <button
+              key={m}
+              type="button"
+              role="option"
+              tabIndex={-1}
+              aria-selected={m === value}
+              className={`gs-dd-item${m === value ? ' selected' : ''}${i === active ? ' active' : ''}`}
+              onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(i)}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
 }
 
 /** AI model pane: provider / model / key / base URL, saved to userData/ai-settings.json */
@@ -797,34 +918,38 @@ function AiModelPane({ t }: { t: TFunc }) {
           )}
         </>
       )}
-      <div className="set-field">
-        <div className="set-field-text">
-          <label className="set-field-label">{t('setAiModelId')}</label>
+      {/* user-hosted endpoints order their card Base URL → API Key → model; the
+          shared providers keep the model first */}
+      {meta && !meta.needsBaseUrl && (
+        <div className="set-field">
+          <div className="set-field-text">
+            <label className="set-field-label">{t('setAiModelId')}</label>
+          </div>
+          {meta.models.length > 0 ? (
+            <Dropdown
+              className="set-dd"
+              value={config.model || meta.defaultModel}
+              ariaLabel={t('setAiModelId')}
+              options={meta.models.map((m) => ({
+                value: m,
+                label: m,
+              }))}
+              onPick={(m) => updateConfig({ model: m })}
+              searchPlaceholder={meta.models.length > 12 ? t('setAiModelSearch') : undefined}
+            />
+          ) : (
+            <input
+              id="set-ai-model"
+              className="set-input"
+              type="text"
+              value={config.model}
+              placeholder="model-id"
+              spellCheck={false}
+              onChange={(e) => updateConfig({ model: e.target.value })}
+            />
+          )}
         </div>
-        {meta && meta.models.length > 0 ? (
-          <Dropdown
-            className="set-dd"
-            value={config.model || meta.defaultModel}
-            ariaLabel={t('setAiModelId')}
-            options={meta.models.map((m) => ({
-              value: m,
-              label: m,
-            }))}
-            onPick={(m) => updateConfig({ model: m })}
-            searchPlaceholder={meta.models.length > 12 ? t('setAiModelSearch') : undefined}
-          />
-        ) : (
-          <input
-            id="set-ai-model"
-            className="set-input"
-            type="text"
-            value={config.model}
-            placeholder="model-id"
-            spellCheck={false}
-            onChange={(e) => updateConfig({ model: e.target.value })}
-          />
-        )}
-      </div>
+      )}
       {thinkingLevels.length > 0 ? (
         <div className="set-field">
           <div className="set-field-text">
@@ -920,6 +1045,32 @@ function AiModelPane({ t }: { t: TFunc }) {
               onChange={(e) => updateConfig({ baseUrl: e.target.value.trim() })}
             />
           </div>
+          {meta?.needsBaseUrl && (
+            <div className="set-field">
+              <div className="set-field-text">
+                <label className="set-field-label">{t('setAiModelId')}</label>
+              </div>
+              {meta.models.length > 0 ? (
+                <ModelCombobox
+                  value={config.model}
+                  options={meta.models}
+                  ariaLabel={t('setAiModelId')}
+                  placeholder="model-id"
+                  onChange={(model) => updateConfig({ model })}
+                />
+              ) : (
+                <input
+                  id="set-ai-model"
+                  className="set-input"
+                  type="text"
+                  value={config.model}
+                  placeholder="model-id"
+                  spellCheck={false}
+                  onChange={(e) => updateConfig({ model: e.target.value })}
+                />
+              )}
+            </div>
+          )}
 
           {endpoint && (
             <>
