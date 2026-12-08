@@ -1,0 +1,200 @@
+{
+  "associations": [
+    {
+      "ext": "docx",
+      "name": "Word Document",
+      "description": "Word Document",
+      "role": "Editor",
+      "icon": "docx",
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    },
+    {
+      "ext": "doc",
+      "name": "Word 97-2003 Document",
+      "role": "Editor",
+      "icon": "docx",
+      "mimeType": "application/msword",
+      "note": "import-only: opens as a converted .docx copy, OneDesk never writes .doc"
+    },
+    {
+      "ext": "dot",
+      "name": "Word 97-2003 Template",
+      "role": "Editor",
+      "icon": "docx",
+      "mimeType": "application/msword",
+      "note": "import-only: the template opens as a converted .docx copy"
+    },
+    {
+      "ext": "xlsx",
+      "name": "Excel Workbook",
+      "description": "Excel Workbook",
+      "role": "Editor",
+      "icon": "xlsx",
+      "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    },
+    {
+      "ext": "xlsm",
+      "name": "Excel Macro-Enabled Workbook",
+      "role": "Editor",
+      "icon": "xlsx",
+      "mimeType": "application/vnd.ms-excel.sheet.macroEnabled.12"
+    },
+    {
+      "ext": "pptx",
+      "name": "PowerPoint Presentation",
+      "description": "PowerPoint Presentation",
+      "role": "Editor",
+      "icon": "pptx",
+      "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    },
+    {
+      "ext": "ppt",
+      "name": "PowerPoint 97-2003 Presentation",
+      "role": "Editor",
+      "icon": "pptx",
+      "mimeType": "application/vnd.ms-powerpoint",
+      "note": "import-only: opens as a converted .pptx copy, OneDesk never writes .ppt"
+    },
+    {
+      "ext": "xls",
+      "name": "Excel 97-2003 Workbook",
+      "role": "Editor",
+      "icon": "xlsx",
+      "mimeType": "application/vnd.ms-excel"
+    },
+    {
+      "ext": "csv",
+      "name": "CSV Document",
+      "role": "Editor",
+      "icon": "xlsx",
+      "mimeType": "text/csv"
+    },
+    {
+      "ext": "tsv",
+      "name": "TSV Document",
+      "role": "Editor",
+      "icon": "xlsx",
+      "mimeType": "text/tab-separated-values",
+      "note": "opens as a converted copy and saves as .xlsx (onedesk#1146)"
+    },
+    {
+      "ext": "ods",
+      "name": "OpenDocument Spreadsheet",
+      "role": "Editor",
+      "icon": "xlsx",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
+      "note": "import-only: opens as a converted .xlsx copy, OneDesk never writes ODF"
+    },
+    {
+      "ext": "ots",
+      "name": "OpenDocument Spreadsheet Template",
+      "role": "Editor",
+      "icon": "xlsx",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet-template"
+    },
+    {
+      "ext": "odt",
+      "name": "OpenDocument Text",
+      "role": "Editor",
+      "icon": "docx",
+      "mimeType": "application/vnd.oasis.opendocument.text",
+      "note": "import-only: opens as a converted .docx copy, OneDesk never writes ODF"
+    },
+    {
+      "ext": "ott",
+      "name": "OpenDocument Text Template",
+      "role": "Editor",
+      "icon": "docx",
+      "mimeType": "application/vnd.oasis.opendocument.text-template"
+    },
+    {
+      "ext": "hwpx",
+      "name": "Hancom HWPX Document",
+      "role": "Editor",
+      "icon": "docx",
+      "mimeType": "application/hwp+zip",
+      "note": "import-only: opens as a converted .docx copy, OneDesk never writes HWPX"
+    },
+    {
+      "ext": "hwp",
+      "name": "Hancom HWP Document",
+      "role": "Editor",
+      "icon": "docx",
+      "mimeType": "application/x-hwp",
+      "note": "import-only, like .hwpx: HWP binaries are read through rhwp into HWPX first"
+    },
+    {
+      "ext": "odp",
+      "name": "OpenDocument Presentation",
+      "role": "Editor",
+      "icon": "pptx",
+      "mimeType": "application/vnd.oasis.opendocument.presentation",
+      "note": "import-only: opens as a converted .pptx copy, OneDesk never writes ODF"
+    },
+    {
+      "ext": "otp",
+      "name": "OpenDocument Presentation Template",
+      "role": "Editor",
+      "icon": "pptx",
+      "mimeType": "application/vnd.oasis.opendocument.presentation-template"
+    },
+    {
+      "ext": "pdf",
+      "name": "PDF Document",
+      "role": "Editor",
+      "icon": "pdf",
+      "mimeType": "application/pdf"
+    },
+    {
+      "ext": "md",
+      "name": "Markdown Document",
+      "role": "Editor",
+      "icon": "md",
+      "mimeType": "text/markdown"
+    },
+    {
+      "ext": "markdown",
+      "name": "Markdown Document",
+      "role": "Editor",
+      "icon": "md",
+      "mimeType": "text/markdown"
+    },
+    {
+      "ext": "txt",
+      "name": "Text Document",
+      "description": "Text Document",
+      "role": "Editor",
+      "icon": "txt",
+      "mimeType": "text/plain"
+    },
+    {
+      "ext": "json",
+      "name": "JSON Document",
+      "description": "JSON Document",
+      "role": "Editor",
+      "icon": "json",
+      "mimeType": "application/json"
+    },
+    {
+      "ext": "html",
+      "name": "HTML Document",
+      "role": "Editor",
+      "icon": "html",
+      "mimeType": "text/html"
+    },
+    {
+      "ext": "htm",
+      "name": "HTML Document",
+      "role": "Editor",
+      "icon": "html",
+      "mimeType": "text/html"
+    }
+  ],
+  "winOpenWithOnly": [
+    "txt",
+    "json",
+    "doc",
+    "dot",
+    "ppt"
+  ]
+}

@@ -30,7 +30,7 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync } = require('node:fs')
+const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 function normalizeHttpsBaseUrl(name, value) {
@@ -389,198 +389,43 @@ function ensureThirdPartyNotices() {
 // 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
 // out (mac/Linux still declare them for Open With). OneDesk opens .doc/.dot
 // through its own Open dialog on every platform.
-const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt'])
-const FILE_ASSOCIATIONS = [
-  {
-    ext: 'docx',
-    name: 'Word Document',
-    description: 'Word Document',
-    role: 'Editor',
-    icon: 'docx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  },
-  {
-    // import-only: opens as a converted .docx copy, OneDesk never writes .doc
-    ext: 'doc',
-    name: 'Word 97-2003 Document',
-    role: 'Editor',
-    icon: 'docx',
-    mimeType: 'application/msword',
-  },
-  {
-    // import-only: the template opens as a converted .docx copy
-    ext: 'dot',
-    name: 'Word 97-2003 Template',
-    role: 'Editor',
-    icon: 'docx',
-    mimeType: 'application/msword',
-  },
-  {
-    ext: 'xlsx',
-    name: 'Excel Workbook',
-    description: 'Excel Workbook',
-    role: 'Editor',
-    icon: 'xlsx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  },
-  {
-    ext: 'xlsm',
-    name: 'Excel Macro-Enabled Workbook',
-    role: 'Editor',
-    icon: 'xlsx',
-    mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12',
-  },
-  {
-    ext: 'pptx',
-    name: 'PowerPoint Presentation',
-    description: 'PowerPoint Presentation',
-    role: 'Editor',
-    icon: 'pptx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  },
-  {
-    // import-only: opens as a converted .pptx copy, OneDesk never writes .ppt
-    ext: 'ppt',
-    name: 'PowerPoint 97-2003 Presentation',
-    role: 'Editor',
-    icon: 'pptx',
-    mimeType: 'application/vnd.ms-powerpoint',
-  },
-  {
-    ext: 'xls',
-    name: 'Excel 97-2003 Workbook',
-    role: 'Editor',
-    icon: 'xlsx',
-    mimeType: 'application/vnd.ms-excel',
-  },
-  {
-    ext: 'csv',
-    name: 'CSV Document',
-    role: 'Editor',
-    icon: 'xlsx',
-    mimeType: 'text/csv',
-  },
-  {
-    // opens as a converted copy and saves as .xlsx (onedesk#1146)
-    ext: 'tsv',
-    name: 'TSV Document',
-    role: 'Editor',
-    icon: 'xlsx',
-    mimeType: 'text/tab-separated-values',
-  },
-  {
-    // import-only: opens as a converted .xlsx copy, OneDesk never writes ODF
-    ext: 'ods',
-    name: 'OpenDocument Spreadsheet',
-    role: 'Editor',
-    icon: 'xlsx',
-    mimeType: 'application/vnd.oasis.opendocument.spreadsheet',
-  },
-  {
-    ext: 'ots',
-    name: 'OpenDocument Spreadsheet Template',
-    role: 'Editor',
-    icon: 'xlsx',
-    mimeType: 'application/vnd.oasis.opendocument.spreadsheet-template',
-  },
-  {
-    // import-only: opens as a converted .docx copy, OneDesk never writes ODF
-    ext: 'odt',
-    name: 'OpenDocument Text',
-    role: 'Editor',
-    icon: 'docx',
-    mimeType: 'application/vnd.oasis.opendocument.text',
-  },
-  {
-    ext: 'ott',
-    name: 'OpenDocument Text Template',
-    role: 'Editor',
-    icon: 'docx',
-    mimeType: 'application/vnd.oasis.opendocument.text-template',
-  },
-  {
-    // import-only: opens as a converted .docx copy, OneDesk never writes HWPX
-    ext: 'hwpx',
-    name: 'Hancom HWPX Document',
-    role: 'Editor',
-    icon: 'docx',
-    mimeType: 'application/hwp+zip',
-  },
-  {
-    // import-only, like .hwpx: HWP binaries are read through rhwp into HWPX first
-    ext: 'hwp',
-    name: 'Hancom HWP Document',
-    role: 'Editor',
-    icon: 'docx',
-    mimeType: 'application/x-hwp',
-  },
-  {
-    // import-only: opens as a converted .pptx copy, OneDesk never writes ODF
-    ext: 'odp',
-    name: 'OpenDocument Presentation',
-    role: 'Editor',
-    icon: 'pptx',
-    mimeType: 'application/vnd.oasis.opendocument.presentation',
-  },
-  {
-    ext: 'otp',
-    name: 'OpenDocument Presentation Template',
-    role: 'Editor',
-    icon: 'pptx',
-    mimeType: 'application/vnd.oasis.opendocument.presentation-template',
-  },
-  {
-    ext: 'pdf',
-    name: 'PDF Document',
-    role: 'Editor',
-    icon: 'pdf',
-    mimeType: 'application/pdf',
-  },
-  {
-    ext: 'md',
-    name: 'Markdown Document',
-    role: 'Editor',
-    icon: 'md',
-    mimeType: 'text/markdown',
-  },
-  {
-    ext: 'markdown',
-    name: 'Markdown Document',
-    role: 'Editor',
-    icon: 'md',
-    mimeType: 'text/markdown',
-  },
-  {
-    ext: 'txt',
-    name: 'Text Document',
-    description: 'Text Document',
-    role: 'Editor',
-    icon: 'txt',
-    mimeType: 'text/plain',
-  },
-  {
-    ext: 'json',
-    name: 'JSON Document',
-    description: 'JSON Document',
-    role: 'Editor',
-    icon: 'json',
-    mimeType: 'application/json',
-  },
-  {
-    ext: 'html',
-    name: 'HTML Document',
-    role: 'Editor',
-    icon: 'html',
-    mimeType: 'text/html',
-  },
-  {
-    ext: 'htm',
-    name: 'HTML Document',
-    role: 'Editor',
-    icon: 'html',
-    mimeType: 'text/html',
-  },
-]
+
+// Document associations, one source of truth: file-associations.json feeds
+// this config (macOS CFBundleDocumentTypes) AND the Windows main process,
+// which registers the win list at first run so the user opts in from
+// settings instead of the installer (src/main/file-associations.ts). The
+// per-entry `note` fields are prose for maintainers; `icon` is
+// extension-less on purpose: resolved against build/ as <icon>.icns for the
+// mac entry and <icon>.ico for the Windows DefaultIcon registry value.
+const fileAssocData = require('./file-associations.json')
+const FILE_ASSOCIATIONS = fileAssocData.associations
+const WIN_OPEN_WITH_ONLY_EXTS = new Set(fileAssocData.winOpenWithOnly)
+const FILE_ASSOC_ICONS = [...new Set(FILE_ASSOCIATIONS.map((a) => a.icon))]
+
+// The installer no longer registers the win associations (the main process
+// does, at first run), so it must also no longer assume it can unregister
+// them: customUnInstall deletes each ProgID and reclaims the extension
+// defaults only when they still point at us. Generated here from the same
+// JSON the runtime reads, so uninstall and registration can never drift.
+function writeNsisFileAssociationUninstall() {
+  const lines = []
+  for (const a of FILE_ASSOCIATIONS) {
+    if (WIN_OPEN_WITH_ONLY_EXTS.has(a.ext)) continue
+    const prog = `${a.name}.${a.ext}`
+    lines.push(
+      `  ReadRegStr $R9 HKCU "Software\\Classes\\.${a.ext}" ""`,
+      `  StrCmp $R9 "${prog}" 0 +2`,
+      `  DeleteRegValue HKCU "Software\\Classes\\.${a.ext}" ""`,
+      `  DeleteRegValue HKCU "Software\\Classes\\.${a.ext}\\OpenWithProgids" "${prog}"`,
+      `  DeleteRegKey HKCU "Software\\Classes\\${prog}"`,
+    )
+  }
+  writeFileSync(
+    join(__dirname, 'build', 'nsis-file-associations.nsh'),
+    '; Generated by electron-builder.cjs beforePack from file-associations.json — do not edit.\n' +
+      `!macro customUnInstall\n${lines.join('\n')}\n!macroend\n`,
+  )
+}
 
 const config = {
   appId: 'com.onedesk.app',
@@ -706,13 +551,13 @@ const config = {
   // there. macOS and Windows ignore the field and key off `ext`.
   //
   // `icon` is extension-less on purpose: electron-builder resolves it against
-  // build/ as <icon>.icns for the mac CFBundleDocumentTypes entry and
-  // <icon>.ico for the NSIS DefaultIcon registry value. Without it both
+  // build/ as <icon>.icns for the mac CFBundleDocumentTypes entry, and the
+  // Windows runtime reads the same names for its resources/<icon>.ico
+  // DefaultIcon values (src/main/file-associations.ts). Without it both
   // platforms fall back to the app icon, so every associated file shows the
   // bare OneDesk logo instead of a per-type document icon. The icns/ico
   // pairs are generated from the shell renderer's file-type tiles by
   // tools/gen-file-association-icons.mjs.
-  fileAssociations: FILE_ASSOCIATIONS,
   npmRebuild: false,
   mac: {
     // Two separate arch packages (NOT universal): arm64 keeps the exact
@@ -731,6 +576,9 @@ const config = {
     gatekeeperAssess: false,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
+    // mac registers associations at install time (dmg has no opt-in step);
+    // only Windows moved that to a first-run choice in the app
+    fileAssociations: FILE_ASSOCIATIONS,
     // Slides' Slide Show > Record: the hardened runtime refuses the microphone without the
     // audio-input entitlement, and macOS asks for it with this text
     extendInfo: {
@@ -752,8 +600,14 @@ const config = {
         arch: [winArch],
       },
     ],
-    fileAssociations: FILE_ASSOCIATIONS.filter((a) => !WIN_OPEN_WITH_ONLY_EXTS.has(a.ext)),
+    // No win fileAssociations: the main process registers them at first run
+    // (src/main/file-associations.ts) with an opt-in prompt and a settings
+    // switch; these icons ship under resources/ for its DefaultIcon values.
     extraResources: [
+      ...FILE_ASSOC_ICONS.map((icon) => ({
+        from: `build/${icon}.ico`,
+        to: `resources/${icon}.ico`,
+      })),
       {
         from: WIN_SIDECAR,
         to: 'native/xlsx-sidecar.exe',
@@ -881,13 +735,18 @@ const config = {
   nsis: {
     oneClick: false,
     allowToChangeInstallationDirectory: true,
+    // uninstall cleanup for the associations the main process registers at
+    // first run — generated from file-associations.json at beforePack
+    include: 'nsis-file-associations.nsh',
   },
+
   beforePack: async (context) => {
     ensurePlatformHelpers()
     assertExtraResourceSources()
     ensureThirdPartyNotices()
     assertModuleTreesPresent()
     ensureCliBundleCarriesAppVersion()
+    if (context.electronPlatformName === 'win32') writeNsisFileAssociationUninstall()
     if (context.electronPlatformName === 'darwin' && includeMacX64) {
       assertUniversalSidecar()
       assertUniversalVisionOcr()

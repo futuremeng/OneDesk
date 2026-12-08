@@ -64,6 +64,10 @@ function loadConfig(opts: {
     },
     require: (id: string) => {
       if (id === './package.json') return shellPackage
+      // the builder pulls its association table from a JSON beside it, whose
+      // relative id cannot resolve from tests/
+      if (id === './file-associations.json')
+        return require(resolve(shellRoot, 'file-associations.json'))
       if (id === 'node:child_process') {
         return {
           execFileSync: (_file: string, args: string[], runOpts: { env?: NodeJS.ProcessEnv }) => {

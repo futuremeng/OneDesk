@@ -16,7 +16,11 @@ runInNewContext(readFileSync(resolve(import.meta.dirname, '../electron-builder.c
   __dirname: resolve(import.meta.dirname, '..'),
   process: { platform: 'linux', arch: 'x64', env: {} },
   require: (id: string) =>
-    id === 'node:fs' ? { ...require(id), existsSync: () => true } : require(id),
+    id === 'node:fs'
+      ? { ...require(id), existsSync: () => true }
+      : id === './file-associations.json'
+        ? require(resolve(import.meta.dirname, '../file-associations.json'))
+        : require(id),
 })
 const config = configModule.exports
 
@@ -53,11 +57,13 @@ describe('Windows Explorer New templates', () => {
   })
 
   it('provides nonempty Windows file type labels for the New menu', () => {
+    // the labels live in the shared table the builder and the runtime both read
+    const assocData = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, '../file-associations.json'), 'utf8'),
+    ) as { associations: { ext: string; name: string; description?: string }[] }
     for (const ext of ['docx', 'xlsx', 'pptx']) {
-      const association = config.fileAssociations.find(
-        (entry: { ext: string }) => entry.ext === ext,
-      )
-      expect(association.description).toBe(association.name)
+      const association = assocData.associations.find((entry) => entry.ext === ext)
+      expect(association?.description).toBe(association?.name)
     }
   })
 })

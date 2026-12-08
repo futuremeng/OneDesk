@@ -263,6 +263,16 @@ export interface DefaultAppStatus {
   manualOnly: boolean
 }
 
+/**
+ * The Explorer "Open with" listing the app registers on Windows at first run
+ * (never baked into the installer): `available` is false off-Windows or in a
+ * layout without the per-type icons.
+ */
+export interface FileAssociationsState {
+  available: boolean
+  registered: boolean
+}
+
 export interface UserSkillEntry {
   name: string
   description: string
@@ -491,6 +501,10 @@ export interface HomeApi {
   getDefaultAppStatus(): Promise<DefaultAppStatus>
   /** claim the Office types (mac/linux) or open the system Default Apps page (win); resolves to the refreshed status */
   setDefaultApp(): Promise<DefaultAppStatus>
+  /** whether Explorer's "Open with" listing (registered by the app, win32 only) is available and currently on */
+  getFileAssociations(): Promise<FileAssociationsState>
+  /** opt in or out of that listing (settings switch); resolves to the new state */
+  setFileAssociations(on: boolean): Promise<FileAssociationsState>
   /** theme switched anywhere (broadcast from the main process) */
   onThemeChanged(handler: (theme: UiTheme) => void): () => void
   /** document page theme switched anywhere (broadcast from the main process) */
@@ -749,6 +763,8 @@ export const HOME_CHANNELS = {
   getDefaultSaveDir: 'home:get-default-save-dir',
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',
+  getFileAssociations: 'home:get-file-associations',
+  setFileAssociations: 'home:set-file-associations',
   pickDefaultSaveDir: 'home:pick-default-save-dir',
   openCreditUsage: 'home:open-credit-usage',
   openGitHubRepo: 'home:open-github-repo',

@@ -590,6 +590,12 @@ const homeApi: HomeApi = {
   async setDefaultApp() {
     return normalizeDefaultAppStatus(await ipcRenderer.invoke(HOME_CHANNELS.setDefaultApp))
   },
+  async getFileAssociations() {
+    return ipcRenderer.invoke(HOME_CHANNELS.getFileAssociations)
+  },
+  async setFileAssociations(on: boolean) {
+    return ipcRenderer.invoke(HOME_CHANNELS.setFileAssociations, on === true)
+  },
   async pickDefaultSaveDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pickDefaultSaveDir)
     return typeof result === 'string' && result ? result : null

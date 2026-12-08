@@ -10,6 +10,7 @@ import {
   useDismissablePopover,
 } from '@onedesk/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@onedesk/ui'
+import type { FileAssociationsState } from '../../shared/home-api'
 import { getProviderAdapter, thinkingShapeFor } from '@onedesk/ai-provider/browser'
 import type {
   DecisionEndpoint,
@@ -2175,6 +2176,8 @@ export function SettingsModal({
   }, [target])
   const [theme, setTheme] = useState<UiTheme>('system')
   const [docTheme, setDocTheme] = useState<DocTheme>('follow')
+  /** Explorer "Open with" listing (Windows); null until the shell answers, and the field stays hidden when unavailable */
+  const [fileAssoc, setFileAssoc] = useState<FileAssociationsState | null>(null)
   /** app-wide measurement unit; null until the shell answers */
   const [unitState, setUnitState] = useState<MeasurementUnitState | null>(null)
   const [csvLimitMb, setCsvLimitMb] = useState(CSV_IMPORT_DEFAULT_LIMIT_MB)
@@ -2214,6 +2217,12 @@ export function SettingsModal({
     void window.aiOffice.getDefaultSaveDir?.().then((dir) => {
       if (alive && dir) setSaveDir(dir)
     })
+    void window.aiOffice
+      .getFileAssociations?.()
+      .then((state) => {
+        if (alive) setFileAssoc(state)
+      })
+      .catch(() => undefined)
     void window.aiOffice.getAutoSaveDefault?.().then((v) => {
       if (alive) setAutoSaveOn(v.on)
     })
@@ -2559,6 +2568,28 @@ export function SettingsModal({
                     onPick={(v) => applyMeasurementUnit(isMeasurementUnit(v) ? v : null)}
                   />
                 </div>
+                {fileAssoc?.available && (
+                  <div className="set-field">
+                    <div className="set-field-text">
+                      <div className="set-field-stack">
+                        <div className="set-field-label">{t('setFileAssocTitle')}</div>
+                        <div className="set-field-desc">{t('setFileAssocDesc')}</div>
+                      </div>
+                    </div>
+                    <button
+                      className="set-switch"
+                      role="switch"
+                      aria-checked={fileAssoc.registered}
+                      aria-label={t('setFileAssocTitle')}
+                      onClick={() => {
+                        void window.aiOffice
+                          .setFileAssociations?.(!fileAssoc.registered)
+                          .then(setFileAssoc)
+                          .catch(() => undefined)
+                      }}
+                    />
+                  </div>
+                )}
                 <h4 className="set-pane-subtitle">{t('setGrpAi')}</h4>
                 <div className="set-field">
                   <div className="set-field-text">

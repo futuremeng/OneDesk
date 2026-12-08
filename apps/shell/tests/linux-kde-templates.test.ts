@@ -43,7 +43,11 @@ runInNewContext(readFileSync(join(SHELL_DIR, 'electron-builder.cjs'), 'utf8'), {
   __dirname: SHELL_DIR,
   process: { platform: 'linux', arch: 'x64', env: {} },
   require: (id: string) =>
-    id === 'node:fs' ? { ...require(id), existsSync: () => true } : require(id),
+    id === 'node:fs'
+      ? { ...require(id), existsSync: () => true }
+      : id === './file-associations.json'
+        ? require(join(SHELL_DIR, 'file-associations.json'))
+        : require(id),
 })
 const config = configModule.exports
 
