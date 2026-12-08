@@ -583,7 +583,7 @@ export function defaultAiSettings(
     }
   }
   return {
-    provider: 'onedesk',
+    provider: 'custom',
     providers,
     onedeskToolsEnabled: true,
     media: defaultAiMediaSettings(),

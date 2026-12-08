@@ -16,7 +16,7 @@ describe('agentConfigured', () => {
 
   it('accepts onedesk without a stored key (main injects the onedesk key)', () => {
     const settings = defaultAiSettings()
-    expect(settings.provider).toBe('onedesk')
+    settings.provider = 'onedesk'
     expect(agentConfigured(settings)).toBe(true)
   })
 
