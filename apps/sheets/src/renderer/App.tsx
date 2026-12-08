@@ -1399,15 +1399,15 @@ export function App({
   const aiSettingsRef = useRef<AiSettings | null>(null)
   aiSettingsRef.current = aiSettings
 
-  /** gsk login state for the cloud-tools gate (refreshed on mount and window focus) */
-  const gskLoggedInRef = useRef(false)
+  /** OneDesk login state for the cloud-tools gate (refreshed on mount and window focus) */
+  const onedeskLoggedInRef = useRef(false)
   useEffect(() => {
     let alive = true
     const refresh = () => {
       void window.desktopApi
-        ?.aiGskStatus()
+        ?.aiOneDeskStatus()
         .then((s) => {
-          if (alive) gskLoggedInRef.current = !!s?.loggedIn
+          if (alive) onedeskLoggedInRef.current = !!s?.loggedIn
         })
         .catch(() => {})
     }
@@ -1427,14 +1427,14 @@ export function App({
   // sign-in buttons — nothing else in an editor view changes visibly on login.
   useEffect(
     () =>
-      window.desktopApi?.onGskLoginLanded?.(() => {
-        gskLoggedInRef.current = true
+      window.desktopApi?.onOneDeskLoginLanded?.(() => {
+        onedeskLoggedInRef.current = true
         setChat((prev) =>
           prev.some((m) => m.loginRequired)
             ? prev.map((m) => (m.loginRequired ? { ...m, loginRequired: false } : m))
             : prev,
         )
-        showToast(t('aiGskLoginOk'), 'success')
+        showToast(t('aiOneDeskLoginOk'), 'success')
       }),
     [],
   )
@@ -1753,7 +1753,7 @@ export function App({
         }),
         createSearchSkill(),
         createImageSkill(() =>
-          imageGenerationAvailable(aiSettingsRef.current, gskLoggedInRef.current),
+          imageGenerationAvailable(aiSettingsRef.current, onedeskLoggedInRef.current),
         ),
       ]),
       events: {
@@ -1896,11 +1896,11 @@ export function App({
             return next
           })
           // Signed-out failures get an inline sign-in button; detected via
-          // gsk status rather than matching the localized error text — but only
+          // OneDesk status rather than matching the localized error text — but only
           // when OneDesk is the provider: a BYOK user's error (e.g. their own
           // provider's rate limit) must not advertise a OneDesk sign-in (onedesk#1948)
           void window.desktopApi
-            .aiGskStatus()
+            .aiOneDeskStatus()
             .then((status) => {
               if (status.loggedIn) return
               if ((aiSettingsRef.current?.provider ?? 'onedesk') !== 'onedesk') return
