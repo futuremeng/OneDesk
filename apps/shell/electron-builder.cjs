@@ -138,9 +138,9 @@ const LINUX_SIDECAR =
 
 function assertExtraResourceSources() {
   for (const rel of [
-    '../../node_modules/@onedesk/cli',
-    '../../node_modules/@onedesk/cli/node_modules/commander',
-    '../../node_modules/ws',
+    '../../node_modules/@onedesk/tool-cli',
+    '../../node_modules/@onedesk/tool-cli/node_modules/commander',
+    '../../node_modules/yazl',
     '../../node_modules/electron/dist/LICENSES.chromium.html',
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
     '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
@@ -398,7 +398,9 @@ function ensureThirdPartyNotices() {
 // extension-less on purpose: resolved against build/ as <icon>.icns for the
 // mac entry and <icon>.ico for the Windows DefaultIcon registry value.
 const fileAssocData = require('./file-associations.json')
-const FILE_ASSOCIATIONS = fileAssocData.associations
+// `note` is prose for maintainers and fails electron-builder's entry schema;
+// the runtime reader (src/main/file-associations.ts) ignores it either way
+const FILE_ASSOCIATIONS = fileAssocData.associations.map(({ note, ...a }) => a)
 const WIN_OPEN_WITH_ONLY_EXTS = new Set(fileAssocData.winOpenWithOnly)
 const FILE_ASSOC_ICONS = [...new Set(FILE_ASSOCIATIONS.map((a) => a.icon))]
 
@@ -498,11 +500,11 @@ const config = {
       to: 'ocr/win-ocr.exe',
     },
     {
-      from: '../../node_modules/@onedesk/cli',
-      to: 'gsk/node_modules/@onedesk/cli',
+      from: '../../node_modules/@onedesk/tool-cli',
+      to: 'onedesk/node_modules/@onedesk/tool-cli',
     },
     // onedesk command line: runs on the app binary with ELECTRON_RUN_AS_NODE (as
-    // the gsk CLI above already does), so the RunAsNode fuse must stay enabled.
+    // the onedesk CLI above already does), so the RunAsNode fuse must stay enabled.
     // Layout (Resources/cli next to wasm/, native/, ocr/) is what
     // packages/cli/src/resources.ts expects.
     {
@@ -538,12 +540,12 @@ const config = {
       to: 'cli/node_modules',
     },
     {
-      from: '../../node_modules/@onedesk/cli/node_modules/commander',
-      to: 'gsk/node_modules/commander',
+      from: '../../node_modules/@onedesk/tool-cli/node_modules/commander',
+      to: 'onedesk/node_modules/commander',
     },
     {
-      from: '../../node_modules/ws',
-      to: 'gsk/node_modules/ws',
+      from: '../../node_modules/yazl',
+      to: 'onedesk/node_modules/yazl',
     },
   ],
   // `mimeType` is read only by the Linux target, where it becomes the
