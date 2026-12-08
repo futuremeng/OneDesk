@@ -183,7 +183,7 @@ export interface ReviewEntry {
    * reviewer in the same pass. One row, one Accept/Reject for both.
    */
   pair?: RevisionRange
-  /** the 修改 row's two contrasting lines: text removed and text that replaces it */
+  /** the edit row's two contrasting lines: text removed and text that replaces it */
   pairFrom?: string
   pairTo?: string
   index: number
@@ -201,7 +201,8 @@ export function revisionExcerpt(
 ): string {
   const from = Math.max(0, Math.min(rev.from, doc.content.size))
   const to = Math.max(from, Math.min(rev.to, doc.content.size))
-  // 只留自己那一半：修改行的删除行不能把落在同一区段里的插入文本也念出来
+  // keep each half's own text: a removed-text row must not read out insertion
+  // text that landed in the same span
   const leafText = onlyMark
     ? (node: PmNode) => (node.marks.some((m) => m.type.name === onlyMark) ? node.text || '' : '')
     : ' '
@@ -218,16 +219,18 @@ export function buildReviewEntries(
   for (let i = 0; i < ranges.length; i++) {
     const rev = ranges[i]
     const next = ranges[i + 1]
-    // 改写在修订流里表现为一条 ins 挨着（或交叠在）一条 del。同一作者、
-    // 两段范围相接或重叠即视为一次替换，列成一行；两半的时间戳可以不同：
-    // 分别落事务或被下一轮审校再编辑时不会相等。
+    // A rewrite shows in the revision stream as one ins next to (or overlapping)
+    // a del. Same author, touching or overlapping spans count as one replacement,
+    // folded into a row; the halves may carry different timestamps: they differ when
+    // one half landed with the transaction and a later proofread round edited it.
     const replaces =
       !!next &&
       !rev.story &&
       !next.story &&
       rev.author === next.author &&
-      // 同一段文字同时挂着两个 mark（先插入后被删除）时两半是同一串文本，
-      // 折成对照行只会两行一模一样，不如保持各自一行
+      // When one span carries both marks (inserted, then deleted), the two halves
+      // are the same text; folding them into a contrast row would show two identical
+      // rows, so each stays its own row
       !rev.overlapped &&
       !next.overlapped &&
       ((rev.kind === 'ins' && next.kind === 'del') ||

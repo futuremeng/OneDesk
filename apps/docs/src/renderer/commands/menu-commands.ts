@@ -518,7 +518,7 @@ export interface ReviewHost {
   protect(): void
   /** turns AI review pro mode (results land on a copy tab) on or off */
   toggleProofreadPro(): void
-  /** toggle the 对校 sheets: this tab is a proofread copy with a kept original snapshot */
+  /** toggle the collate sheets: this tab is a proofread copy with a kept original snapshot */
   collate(): void
 }
 

@@ -18,7 +18,7 @@ describe('diffText', () => {
   })
 
   it('keeps common prefix and suffix as same runs around the change', () => {
-    // 止 is the common char; alignment may put it before or after depending on
+    // the shared CJK char may align before or after the change depending on
     // LCS tie-break, so assert the reconstructed strings instead.
     const segs = diffText('禁止', '防止')
     expect(render(segs, 'old')).toBe('禁止')

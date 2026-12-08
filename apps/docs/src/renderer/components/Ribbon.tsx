@@ -370,7 +370,7 @@ interface RibbonProps {
   aiProofBusy?: boolean
   /** AI review pro mode switch, on the Review tab's Proofing group */
   proofreadPro: boolean
-  /** the 对校 button: this tab is a proofread copy with a kept original snapshot */
+  /** the collate button: this tab is a proofread copy with a kept original snapshot */
   collateReady: boolean
   /** Mailings: the data source the user picked, null when there is none yet */
   mergeSource: MergeDataSource | null

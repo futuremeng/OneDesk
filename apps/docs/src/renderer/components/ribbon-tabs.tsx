@@ -838,9 +838,9 @@ interface ReviewTabProps extends TabProps {
   aiProofBusy?: boolean
   /** AI review pro mode: an accepted pass lands on a copy tab, not this document */
   proofreadPro: boolean
-  /** this tab is a proofread copy: 对校 can compare it with its original snapshot */
+  /** this tab is a proofread copy: collate can compare it with its original snapshot */
   collateReady: boolean
-  /** 对校 side-by-side collate view is open (Show Markup toggle) */
+  /** the collate side-by-side view is open (Show Markup toggle) */
   collateView: boolean
 }
 

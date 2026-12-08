@@ -7169,7 +7169,7 @@ export interface ResultDoc {
   path?: string
   /** sha256 of the bytes as written to path */
   hash?: string
-  /** a 对校 result: the fresh tab opens in the side-by-side view */
+  /** a collate result: the fresh tab opens in the side-by-side view */
   collate?: boolean
 }
 const pendingResultDocs = new Map<number, ResultDoc>()
@@ -7872,11 +7872,11 @@ async function confirmLossyImport(
   return true
 }
 
-/** 对校 semantics: a version copy `name_vN.docx` is collated with its previous
+/** collate semantics: a version copy `name_vN.docx` is collated with its previous
  *  version, where v1 is the original document itself (`name.docx`, the file
  *  saveProofreadCopy names past): v2 vs v1, v3 vs v2. Opening such a file hands
  *  over the predecessor's bytes when it sits in the same folder, so the tab can
- *  offer 对校 right away. */
+ *  offer collate right away. */
 async function collateBaselineFor(
   filePath: string,
 ): Promise<{ name: string; dataUrl: string } | undefined> {
@@ -7962,7 +7962,7 @@ async function loadDocx(
     hash,
     encrypted,
     recovered: recovered || undefined,
-    // opening a name_vN.docx brings its previous version in as the 对校 snapshot
+    // opening a name_vN.docx brings its previous version in as the collate snapshot
     collateBaseline: await collateBaselineFor(filePath),
   }
 }
@@ -8145,7 +8145,7 @@ const SETTINGS_PATH = () => userDataPath('ai-settings.json')
 
 const activeAiStreams = new Map<string, AbortController>()
 
-// in-flight 审校 detect calls, keyed by renderer requestId (one per paragraph)
+// in-flight proofread detect calls, keyed by renderer requestId (one per paragraph)
 const activeProofreadDetects = new Map<string, AbortController>()
 
 /** every renderer (tabs, home) re-reads ai-settings.json — the composer chip and
@@ -8351,7 +8351,7 @@ export function registerAiIpc(): void {
     activeAiStreams.get(requestId)?.abort()
   })
 
-  // The 审校 pass posts to an external proofread service (gec/detect-compatible,
+  // The proofread pass posts to an external proofread service (gec/detect-compatible,
   // e.g. self-hosted LangFixer). The renderer cannot fetch it directly (CORS/
   // CSP), so every call runs here, URL-sanitized like every other baseUrl; the
   // access token only ever lives in this request's Authorization header.
@@ -9074,7 +9074,7 @@ export function registerDocsIpc(): void {
     const made = pendingResultDocs.get(event.sender.id)
     if (made) {
       pendingResultDocs.delete(event.sender.id)
-      // a 专业-mode copy that landed on disk is a real file tab: it gets the
+      // a pro-mode copy that landed on disk is a real file tab: it gets the
       // grants loadDocx would have given it (archive, recents, write path)
       if (made.path) {
         await archiveOriginal(made.path, made.hash ?? sha256Hex(made.bytes), made.bytes.length)
@@ -10523,7 +10523,7 @@ export function registerDocsIpc(): void {
     }
   })
 
-  // flow P06: 专业 审校 lands its copy on disk next to the untouched original
+  // flow P06: pro-mode proofread lands its copy on disk next to the untouched original
   // under a bumped version name (`name_v2.docx`, `name_v3.docx`, …); the copy tab
   // then opens that file and runs the pass inside it.
   ipcMain.handle(

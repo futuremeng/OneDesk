@@ -1,5 +1,5 @@
 /**
- * 对校 side-by-side collate view: the second rendering of a redline document,
+ * Collate side-by-side view: the second rendering of a redline document,
  * shown in place over the document area as two facing paper sheets on the
  * canvas — the previous version on the left and the current version on the
  * right, each holding its own side of every change. A difference is shown
@@ -181,7 +181,7 @@ export function CollateView({
   const rowRefs = useRef<(HTMLDivElement | null)[]>([])
 
   useEffect(() => {
-    // the redline was computed when 对校 was clicked: a static pair of sheets
+    // the redline was computed when collate was clicked: a static pair of sheets
     if (redline) {
       setModel(buildModel(redline))
       return

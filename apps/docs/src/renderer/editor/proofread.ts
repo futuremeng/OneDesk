@@ -1,5 +1,5 @@
 /**
- * AI proofread pass helpers (Review ▸ AI 审校 / F7, flow P01-P05).
+ * AI proofread pass helpers (Review ▸ AI proofread / F7, flow P01-P05).
  *
  * The service reads one textblock at a time and returns whole-sentence
  * suggestions, and landing is deferred: runProofreadDetectPass only collects
@@ -7,7 +7,7 @@
  * PROOFREAD_AUTHOR is created by landProofreadSuggestion when the user
  * accepts a row in the results list — applied with track mode on, so it
  * round-trips through w:ins/w:del like any other tracked change. Accepting
- * that revision later in 修订 is the plain tracked-change machinery: it
+ * that revision later in the revision list is the plain tracked-change machinery: it
  * becomes body text, with no proofread logic and no feedback in it. The
  * legacy LLM path (runProofreadPass) still lands its reply directly. The
  * detect path never needs a OneDesk sign-in (flow X01).
@@ -26,10 +26,10 @@ export const PROOFREAD_AUTHOR = 'AI'
 /** one-time acknowledgement that a whole-document pass reads the full text (flow P01) */
 export const AI_PROOFREAD_ACK_KEY = 'docs-ai-proofread-ack'
 
-/** Review tab's 专业 switch: an accepted pass lands on a copy tab, not here (flow P06) */
+/** Review tab's pro-mode switch: an accepted pass lands on a copy tab, not here (flow P06) */
 export const AI_PROOFREAD_PRO_KEY = 'docs-ai-proofread-pro'
 
-/** one-time acknowledgement that a 专业 run creates a copy file to proofread
+/** one-time acknowledgement that a pro-mode run creates a copy file to proofread
  *  (flow P06): asked once before the first copy lands on disk */
 export const AI_PROOFREAD_COPY_ACK_KEY = 'docs-ai-proofread-copy-ack'
 
@@ -228,7 +228,7 @@ export interface ProofreadPassOptions {
  * 2026-11-25 on the gateway-backed model: `Reply with exactly: up` answers
  * with `'\n\nup'`). A paragraph's text never starts with a newline, so a
  * leading newline is never the correction — landing one would add a phantom
- * insertion at the paragraph start and a blank row to the folded 修改 list.
+ * insertion at the paragraph start and a blank row to the folded edit list.
  */
 export const extractText = (raw: string): { text: string } => ({
   text: raw
@@ -391,7 +391,7 @@ export interface ProofreadSuggestion {
   error: unknown
   /** the language hint the service was called with */
   lang: string
-  /** precomputed 语法/标点 key for the row badge */
+  /** precomputed grammar/punctuation key for the row badge */
   typeKey: ProofreadErrorTypeKey
   /** the feedback record for /gec/feedback; `reported` flips once sent */
   feedback: ProofreadFeedbackEdit
@@ -602,7 +602,7 @@ export function landProofreadSuggestion(
   // the span must describe the FINAL document: the recorder re-inserts deleted
   // text in an appendTransaction after tr, so tr-mapped coordinates fall short
   // of the region the revisions occupy (zero-width or reversed for a replace,
-  // missing the tail of an insert) and flipping a landed row back with 拒绝
+  // missing the tail of an insert) and flipping a landed row back with reject
   // finds no revisions to reject. The revisions overlapping the region this
   // tr touched ARE the landing: the tr removed anything previously overlapping
   // it and pushed later revisions past its end.

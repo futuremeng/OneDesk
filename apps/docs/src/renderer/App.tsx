@@ -1729,7 +1729,7 @@ export function App() {
   const styleAreaPx =
     (viewMode === 'draft' || viewMode === 'outline') && !readMode ? twipsToPx(styleAreaTwips) : 0
   const [collateView, setCollateView] = useState(false)
-  /** the in-memory redline diff the 对校 overlay renders; null falls back to the live doc's marks */
+  /** the in-memory redline diff the collate overlay renders; null falls back to the live doc's marks */
   const [collateRedline, setCollateRedline] = useState<PmNode | null>(null)
   const [showPagePreview, setShowPagePreview] = useState(false)
   const [splitHtml, setSplitHtml] = useState('')
@@ -3330,7 +3330,7 @@ export function App() {
     setShowPagePreview: showPreview,
     applyCollateBaseline: (baseline) => {
       // a regular open redefines the tab: a version copy brings its previous
-      // version in as the 对校 snapshot, anything else has nothing to collate
+      // version in as the collate snapshot, anything else has nothing to collate
       proofreadCopyTabRef.current = false
       proofreadCopyRef.current = baseline
         ? { originalName: baseline.name, bytes: baseline.bytes }
@@ -3589,17 +3589,17 @@ export function App() {
         if (copyOpen) {
           // the copy tab is built from the untouched original before the pass
           // starts: these bytes are both what the editor shows and the exact
-          // 对校 snapshot, and they go straight into loadFile (no second fetch —
+          // collate snapshot, and they go straight into loadFile (no second fetch —
           // blob URLs do not resolve in the shell's dev view)
           const snapshot = await fetchDocBytes(copyOpen.file.dataUrl)
           proofreadCopyRef.current = {
             originalName: copyOpen.payload.originalName,
             // loadFile parses these bytes with owned:true, which transfers the
-            // buffer to the parse worker and detaches it; the 对校 snapshot needs
+            // buffer to the parse worker and detaches it; the collate snapshot needs
             // its own copy so a later slice() still reads real bytes
             bytes: snapshot.slice(0),
           }
-          // this tab is the 审校 copy itself: 专业 passes run in place inside it
+          // this tab is the proofread copy itself: pro-mode passes run in place inside it
           proofreadCopyTabRef.current = true
           const outcome = await loadFile({ ...copyOpen.file, bytes: snapshot })
           if (outcome === 'canceled') await resetFile()
@@ -3622,7 +3622,7 @@ export function App() {
           // 'password': the prompt is up; its cancel path lands on blank instead.
           const outcome = pending ? await loadFile(pending) : 'canceled'
           if (outcome === 'canceled') await resetFile()
-          // a 对校 result tab opens straight into the side-by-side collate view
+          // a collate result tab opens straight into the side-by-side view
           else if (pending && !('needsPassword' in pending) && pending.collate) {
             setCollateView(true)
           }
@@ -5166,12 +5166,12 @@ export function App() {
   // revision at that moment and reports the suggestion to the service;
   // rejecting only reports it. A decided row stays in the list with the
   // chosen side muted and the other side live, so the decision can still be
-  // flipped: 接受→拒绝 undoes the landed revisions and 拒绝→接受 lands them;
+  // flipped: accept->reject undoes the landed revisions and reject->accept lands them;
   // the service only ever hears a row's first decision. While an accepted
   // row persists its landing is shown BY that row, so the AiPanel hides the
-  // landing's own 修订 entry there and never lists the change twice (the
-  // Reviewing Pane always shows it). What the user later accepts in the 修订
-  // list is the plain tracked-change machinery below — into body text, with
+  // landing's own revision entry there and never lists the change twice (the
+  // Reviewing Pane always shows it). What the user later accepts in the
+  // revision list is the plain tracked-change machinery below — into body text, with
   // no proofread logic and no second feedback.
   const resolveProofreadSuggestion = useCallback(
     (s: ProofreadSuggestion, action: 'accept' | 'reject'): boolean => {
@@ -5195,7 +5195,7 @@ export function App() {
       } else if (s.decision === 'accepted' && s.landed) {
         // flipping back: the landing must still sit exactly there — text
         // intact and its revisions still pending. Someone who accepted them
-        // in the 修订 list turned them into body text no row button can undo
+        // in the revision list turned them into body text no row button can undo
         const live = proofreadLandedRevisions(ed, s.landed.from, s.landed.to)
         if (
           ed.state.doc.textBetween(s.landed.from, s.landed.to, '\u2029') !== s.landed.text ||
@@ -5286,7 +5286,7 @@ export function App() {
     // t is deliberately not a dep (not referentially stable per project rule)
     [editor],
   )
-  // 修订 acceptance is the plain machinery for every author, the proofread
+  // revision acceptance is the plain machinery for every author, the proofread
   // landings included: the feedback went out through the results list's own
   // accept / reject, and accepting the revision only makes it body text.
   const handleRevision = useCallback(
@@ -8722,16 +8722,16 @@ export function App() {
 
   const stopProofreadPass = useCallback(() => proofreadRunRef.current?.controller.abort(), [])
 
-  // flow P06: 专业 mode runs the pass on a copy tab instead of here: the copy
-  // is built from the untouched original before the pass starts, and its 对校
+  // flow P06: pro mode runs the pass on a copy tab instead of here: the copy
+  // is built from the untouched original before the pass starts, and its collate
   // compares the copy against the snapshot taken at that moment
   const [proofreadPro, setProofreadPro] = useState(
     () => localStorage.getItem(AI_PROOFREAD_PRO_KEY) === '1',
   )
   const [collateReady, setCollateReady] = useState(false)
-  /** the original snapshot and file name a copy tab kept for 对校 */
+  /** the original snapshot and file name a copy tab kept for collate */
   const proofreadCopyRef = useRef<{ originalName: string; bytes: Uint8Array } | null>(null)
-  /** true while this tab is the hand-off 审校 copy: 专业 runs its passes in place */
+  /** true while this tab is the hand-off proofread copy: pro mode runs its passes in place */
   const proofreadCopyTabRef = useRef(false)
   /** the copy tab's boot effect starts the auto-pass through this ref: boot
    *  runs before runAiProofread exists in the render order */
@@ -8749,7 +8749,7 @@ export function App() {
       return
     }
     try {
-      // 对校 in place: diff the snapshot against the live doc right here — no
+      // collate in place: diff the snapshot against the live doc right here — no
       // Compare channel, no result tab; the redline only lives in memory
       const original = await parseDocx(copy.bytes.slice())
       const revisedBytes = await ctx.currentDocBytes()
@@ -8934,14 +8934,14 @@ export function App() {
         )
           return
         localStorage.setItem(AI_PROOFREAD_ACK_KEY, '1')
-        // 专业 mode: the original never runs the pass. snapshot the untouched
+        // pro mode: the original never runs the pass. snapshot the untouched
         // document, open it as a copy tab and let the copy run everything; a
-        // selection run still edits this tab in place even with 专业 on, and so
+        // selection run still edits this tab in place even with pro mode on, and so
         // does a never-saved document, which has no folder to land a copy in
         if (proofreadPro && !proofreadCopyTabRef.current && doc?.filePath) {
           const savedPath = doc.filePath
           const stem = doc.fileName ? doc.fileName.replace(/\.docx$/i, '') : t('appUntitledDocx')
-          // the first 专业 start asks once more: this run creates a copy file
+          // the first pro-mode start asks once more: this run creates a copy file
           if (localStorage.getItem(AI_PROOFREAD_COPY_ACK_KEY) !== '1') {
             if (!window.confirm(t('aiProofreadCopyAck', { name: stem }))) return
             localStorage.setItem(AI_PROOFREAD_COPY_ACK_KEY, '1')
@@ -10056,7 +10056,7 @@ export function App() {
           return !on
         }),
       collate: () => {
-        // the button stays pressed while 对校 is open; clicking it again drops
+        // the button stays pressed while collate is open; clicking it again drops
         // back to the plain current document (same toggle as the menu item)
         if (collateView) setCollateView(false)
         else void proofreadCollate()

@@ -36,7 +36,7 @@ export interface CompareRequest {
   settings: CompareDialogSettings
   granularity: CompareGranularity
   target: CompareTarget
-  /** the 对校 flow: its result tab opens in the side-by-side view from the start */
+  /** the collate flow: its result tab opens in the side-by-side view from the start */
   collate?: boolean
 }
 

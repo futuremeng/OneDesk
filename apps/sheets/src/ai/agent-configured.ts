@@ -20,7 +20,7 @@ export function agentConfigured(settings: AiSettings | null | undefined): boolea
   if (AI_PROVIDERS.find((meta) => meta.id === settings.provider)?.needsCliPath) return true
   if (!config.model) return false
   // OneDesk's key never lands in the settings file; the main process injects
-  // it from the gsk login state. When logged out, requests return an error
+  // it from the OneDesk login state. When logged out, requests return an error
   // guiding sign-in — not intercepted here.
   if (settings.provider === 'onedesk' || config.apiKey) return true
   // a key named by environment variable is resolved by the main process per request

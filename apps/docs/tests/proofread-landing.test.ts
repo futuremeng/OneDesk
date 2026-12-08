@@ -71,7 +71,7 @@ function suggestion(
   } as unknown as ProofreadSuggestion
 }
 
-/** the row 拒绝 the App would run on a landed row: collect the AI-authored
+/** the row reject the App would run on a landed row: collect the AI-authored
  * revisions overlapping the recorded span and reject them right-to-left */
 function flipBack(editor: Editor, span: { from: number; to: number }): number {
   const live = collectRevisions(editor.state.doc)
@@ -113,11 +113,11 @@ describe('landProofreadSuggestion spans the landed revisions in the final doc', 
     const p = '要充分的重视。'
     const editor = trackingEditor([para(text(p))])
     const span = landProofreadSuggestion(editor, suggestion(p, 2, 3, '地'))
-    // the redline holds BOTH the struck 分 and the inserted 地
+    // the redline holds BOTH the struck and the inserted CJK characters
     expect(editor.state.doc.textBetween(span!.from, span!.to, '↵')).toBe('分地')
     const landedText = editor.state.doc.textBetween(span!.from, span!.to, '\u2029')
     expect(flipBack(editor, span!)).toBe(2)
-    // the App 拒绝→stale guard reads the same comparison
+    // the App reject->stale guard reads the same comparison
     expect(editor.state.doc.textBetween(span!.from, span!.to, '\u2029')).not.toBe(landedText)
     expect(editor.state.doc.textContent).toBe(p)
     expect(aiRevisions(editor)).toHaveLength(0)
@@ -190,7 +190,7 @@ describe('landProofreadSuggestion spans the landed revisions in the final doc', 
   it('two identical suggestions land distinct spans', () => {
     const p = 'ABAB。'
     const editor = trackingEditor([para(text(p))])
-    // second 先 lands; first (leftmost) then must span only its own region
+    // the second insertion lands first; the leftmost then must span only its own region
     landProofreadSuggestion(editor, suggestion(p, 3, 4, 'X'))
     const span = landProofreadSuggestion(editor, suggestion(p, 1, 2, 'X'))
     const live = aiRevisions(editor).filter((r) => r.from < span!.to && r.to > span!.from)

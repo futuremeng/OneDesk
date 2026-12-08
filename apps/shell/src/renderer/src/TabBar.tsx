@@ -20,7 +20,7 @@ export function formatTabTooltip(tab: TabSummary): string {
   return tab.filePath ? `${tab.title}\n${tab.filePath}` : tab.title
 }
 
-/* Long names end in the version number and extension ("…最终版 v3.docx"),
+/* Long names end in the version number and extension ("... v3.docx"),
  * which a plain trailing ellipsis hides exactly when the tab is squeezed.
  * Titles longer than MIN_SPLIT chars give up their last TAIL chars to a
  * second span that never shrinks; shorter titles are rendered whole. */

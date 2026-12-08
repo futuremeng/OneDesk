@@ -305,7 +305,7 @@ interface AiPanelProps {
   activeReviewIndex?: number
   onRevisionSelect?: (rev: RevisionRange) => void
   onRevisionRange?: (action: 'accept' | 'reject', rev: RevisionRange, pair?: RevisionRange) => void
-  /** the AI proofread pass (Review ▸ AI 审校): progress, stop/resume, settings hint */
+  /** the AI proofread pass (Review ▸ AI proofread): progress, stop/resume, settings hint */
   proofread?: ProofreadUiState
   onProofreadStop?: () => void
   onProofreadRetry?: () => void
@@ -478,7 +478,7 @@ export function AiPanel({
   // one document-order list of the quasi-revisions a pass leaves behind: the
   // suggestions still awaiting (or holding) a decision, interleaved with the
   // pending revision entries. An accepted suggestion shows its landing on its
-  // own decided row while that row persists, so the landing's 修订 entry
+  // own decided row while that row persists, so the landing's revision entry
   // stays hidden here and no change is ever listed twice
   const mergedRows = useMemo<MergedRow[]>(() => {
     const suggestions = proofreadSuggestions ?? []

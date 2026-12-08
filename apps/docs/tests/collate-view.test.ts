@@ -1,4 +1,4 @@
-// 对校 side-by-side collate view: the redline doc renders as two facing paper
+// Collate side-by-side view: the redline doc renders as two facing paper
 // sheets — each holding its own side of every change, shown only as a
 // highlight (no underline, no strikethrough, so the sheets cannot be mistaken
 // for the document's own revision display), with a change bar in the right
@@ -162,7 +162,7 @@ describe('CollateView', () => {
   })
 
   it('renders the in-memory redline doc instead of the live editor doc', () => {
-    // the 对校 sheets come from the diff kept in memory; the editor underneath
+    // the collate sheets come from the diff kept in memory; the editor underneath
     // may show anything (here: the current version without any marks)
     const { host } = mount(
       { type: 'doc', content: [para([text('current version, no marks')])] },

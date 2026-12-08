@@ -234,7 +234,7 @@ describe('locateProofreadLanding', () => {
       correction: '地',
       paraText: texts[1],
     })
-    // '的' really sits at index 6; the start hint only breaks ties
+    // the target character really sits at index 6; the start hint only breaks ties
     const at = contentStart(texts, 1) + 6
     expect(locateProofreadLanding(doc, s)).toEqual({ from: at, to: at + 1 })
   })
