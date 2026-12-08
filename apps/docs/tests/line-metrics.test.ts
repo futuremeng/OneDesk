@@ -848,6 +848,15 @@ describe('cssFontFamily', () => {
       "'\u4eff\u5b8b_GB2312','\u4eff\u5b8b','STFangsong','FangSong','Noto Serif CJK SC',serif",
     )
     setDocFontTable([])
+    // 公文 pickers set 仿宋GB2312 / 方正仿宋简体 without a table row; the
+    // fangsong-family step lays them out in 仿宋 instead of the generic
+    // Han -> SimSun 宋体 fallback (report 2026-12-08)
+    expect(cssFontFamily('仿宋GB2312')).toBe(
+      "'仿宋GB2312','FangSong','STFangsong','Noto Serif CJK SC',serif",
+    )
+    expect(cssFontFamily('方正仿宋简体')).toBe(
+      "'方正仿宋简体','FangSong','STFangsong','Noto Serif CJK SC',serif",
+    )
     // Word for Mac substitutes KaiTi GB2312 and FZ XiaoBiaoSong with Microsoft
     // YaHei wholesale (probe 2026-08-23) — not a Kai/Song face
     // DFKai-SB is missing on Word for Mac: Microsoft YaHei wholesale, with the

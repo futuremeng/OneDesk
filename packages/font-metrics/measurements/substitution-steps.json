@@ -93,6 +93,18 @@
       }
     },
     {
+      "id": "fangsong-family",
+      "rule": "table",
+      "when": { "name": "(仿宋|fangsong)", "altName": false },
+      "target": "FangSong",
+      "behavioural": true,
+      "source": {
+        "kind": "corpus",
+        "date": "2026-12-08",
+        "probe": "仿宋_GB2312 answers its fontTable altName 仿宋 when a row exists; a table-less 仿宋GB2312 / 方正仿宋简体 picker pick used to reach the generic Han->SimSun step and render plain 宋体 instead of the 仿宋 family it names (report 2026-12-08)"
+      }
+    },
+    {
       "id": "alt-name",
       "rule": "altName",
       "when": { "altName": true },
