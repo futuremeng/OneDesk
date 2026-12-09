@@ -67,3 +67,46 @@ jobs:
           body="OneDesk ${TAG}：与 GitHub Release 相同的自动构建产物镜像，供直连不方便的下载渠道。完整更新说明见 https://github.com/${GH_REPO}/releases/tag/${TAG}"
           mapfile -t files < <(find artifacts -type f | sort)
           node scripts/publish-atomgit.mjs --tag "$TAG" --commitish "${{ steps.commit.outputs.sha }}" --body "$body" "${files[@]}"
+
+      - name: Drop punctuation-variant duplicates
+        # an earlier failed attempt can leave an asset attached under a
+        # runner-artifact filename (e.g. "OneDesk Setup 0.14.3.exe") while
+        # later runs attach the release filename; keep the one that matches
+        # the GitHub asset, delete the stale variant
+        if: steps.gate.outputs.present == '1'
+        env:
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          node - <<'JS'
+          const api = 'https://api.atomgit.com/api/v5';
+          const token = process.env.ATOMGIT_TOKEN;
+          const tag = process.env.TAG;
+          const norm = (n) => n.replace(/[^a-z0-9]/gi, '').toLowerCase();
+          async function main() {
+          const rel = await (
+            await fetch(`${api}/repos/futuremeng/OneDesk/releases/tags/${encodeURIComponent(tag)}`)
+          ).json();
+          // the GitHub asset list decides which spelling is current
+          const gh = await (
+            await fetch(`https://api.github.com/repos/futuremeng/OneDesk/releases/tags/${encodeURIComponent(tag)}`)
+          ).json();
+          const official = new Set((gh.assets ?? []).map((a) => a.name));
+          const byNorm = new Map();
+          for (const a of rel.assets ?? []) {
+            const k = norm(a.name);
+            if (!byNorm.has(k)) byNorm.set(k, []);
+            byNorm.get(k).push(a);
+          }
+          for (const group of byNorm.values()) {
+            if (group.length < 2) continue;
+            const keep = group.find((a) => official.has(a.name)) ?? group[0];
+            for (const a of group) {
+              if (a.id === keep.id) continue;
+              const res = await fetch(`${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}?access_token=${token}`, { method: 'DELETE' });
+              console.log(res.ok ? `deleted duplicate ${a.name}` : `delete failed for ${a.name}: HTTP ${res.status}`);
+            }
+          }
+          }
+          main().catch((e) => { console.error(e); process.exit(1); });
+          JS
