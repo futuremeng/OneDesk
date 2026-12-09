@@ -121,14 +121,30 @@ for (const file of files) {
   }
   const { url, headers } = up.json;
   const size = fs.statSync(file).size;
-  const put = await fetch(url, {
-    method: 'PUT',
-    headers: { ...headers, 'Content-Length': String(size) },
-    body: Readable.toWeb(fs.createReadStream(file)),
-    duplex: 'half',
-  });
-  if (!put.ok) {
-    die(`upload of ${fileName} failed: HTTP ${put.status} ${(await put.text()).slice(0, 500)}`);
+  // AtomGit intermittently answers 502 on the storage PUT; retry per file
+  // with a fresh upload_url each time before giving up on the mirror
+  let put;
+  for (let attempt = 1; ; attempt++) {
+    let target = { url, headers };
+    if (attempt > 1) {
+      const fresh = await api(
+        `/repos/${owner}/${repo}/releases/${encodeURIComponent(tag)}/upload_url` +
+          `?access_token=${encodeURIComponent(token)}&file_name=${encodeURIComponent(fileName)}`,
+      );
+      target = fresh.json || {};
+    }
+    put = await fetch(target.url, {
+      method: 'PUT',
+      headers: { ...target.headers, 'Content-Length': String(size) },
+      body: Readable.toWeb(fs.createReadStream(file)),
+      duplex: 'half',
+    });
+    if (put.ok) break;
+    if (attempt >= 3) {
+      die(`upload of ${fileName} failed: HTTP ${put.status} ${(await put.text()).slice(0, 500)}`);
+    }
+    console.log(`retry ${fileName} after HTTP ${put.status} in 15 s`);
+    await new Promise((r) => setTimeout(r, 15000));
   }
   console.log(`uploaded ${fileName} (${(size / 1024 / 1024).toFixed(1)} MB)`);
 }

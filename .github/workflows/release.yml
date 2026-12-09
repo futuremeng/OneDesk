@@ -368,7 +368,7 @@ jobs:
     # job skipped).
     if: ${{ always() && needs.version.result == 'success' && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
     steps:
