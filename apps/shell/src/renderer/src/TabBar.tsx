@@ -634,6 +634,9 @@ export function TabBar() {
               ) : (
                 <TabTitle text={tab.title} />
               )}
+              {tab.dirty && (
+                <span className="tab-dirty-dot" title={t('tabUnsaved')} aria-label={t('tabUnsaved')} />
+              )}
               {tab.closable && (
                 <button
                   className="tab-close"

@@ -84,6 +84,7 @@ import {
   isBesideDocument,
   sharedPathGrants,
 } from '@onedesk/electron-utils'
+import { notifyTabDirtyChanged } from '@onedesk/electron-utils/tab-dirty'
 import { createMainProcessProxyDispatcher } from '@onedesk/electron-utils/main-proxy'
 import { fetchRemoteTable } from '@onedesk/electron-utils/remote-table'
 import { createI18n, getUiLang, type Lang, normalizeLang, setUiLang } from '@onedesk/i18n'
@@ -3095,7 +3096,9 @@ export function registerSheetsIpc(): void {
   ipcMain.on(IPC_CHANNELS.pendingEditsChanged, (event, count: unknown) => {
     if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return
     const senderId = event.sender.id
+    const wasDirty = (pendingEditCounts.get(senderId) ?? 0) > 0
     pendingEditCounts.set(senderId, Math.floor(count))
+    if (wasDirty !== (Math.floor(count) > 0)) notifyTabDirtyChanged()
     if (!trackedEditSenders.has(senderId)) {
       trackedEditSenders.add(senderId)
       event.sender.once('destroyed', () => {

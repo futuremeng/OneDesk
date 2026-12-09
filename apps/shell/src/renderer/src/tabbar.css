@@ -301,6 +301,18 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   white-space: nowrap;
 }
 
+/* unsaved-changes dot (Word-style): where the close button sits, shown only
+   while the tab has unpersisted edits; accent tint keeps it visible on both
+   themes without a new token */
+.tab-dirty-dot {
+  -webkit-app-region: no-drag;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .tab-close {
   -webkit-app-region: no-drag;
   flex-shrink: 0;

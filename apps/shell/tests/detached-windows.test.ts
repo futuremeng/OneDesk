@@ -84,6 +84,8 @@ vi.mock('electron', () => ({
 
 vi.mock('../../docs/src/main/docs-main', () => ({
   docsQueryDirty: vi.fn(() => Promise.resolve(false)),
+  docsIsDirty: vi.fn(() => false),
+  clearDocsDirty: vi.fn(),
   requestDocsClose: vi.fn(() => Promise.resolve(true)),
   setActiveDocsResolver: vi.fn(),
   teardownDocsRenderer: vi.fn(),

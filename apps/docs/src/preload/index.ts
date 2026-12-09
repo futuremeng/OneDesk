@@ -370,6 +370,7 @@ const api: DesktopApi = {
       autoSave: state?.autoSave === true,
       filePath: typeof state?.filePath === 'string' ? state.filePath : null,
     }),
+  reportDocDirty: (dirty) => ipcRenderer.send('docs:doc-dirty', dirty === true),
   onCloseSaveRequest: (handler: () => void) => {
     const listener = () => handler()
     ipcRenderer.on('docs:close-save-request', listener)

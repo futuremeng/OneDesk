@@ -34,6 +34,9 @@ function makeWebContents(): FakeWebContents {
     loadURL: vi.fn(),
     loadURL: vi.fn(),
     once: vi.fn((event: string, listener: () => void) => listeners.set(event, listener)),
+    on: vi.fn((event: string, listener: () => void) => {
+      if (!listeners.has(event)) listeners.set(event, listener)
+    }),
     send: vi.fn(),
     setWindowOpenHandler: vi.fn(),
   }

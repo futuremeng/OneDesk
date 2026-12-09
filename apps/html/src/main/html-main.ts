@@ -44,6 +44,7 @@ import {
   isBesideDocument,
   sharedPathGrants,
 } from '@onedesk/electron-utils'
+import { notifyTabDirtyChanged } from '@onedesk/electron-utils/tab-dirty'
 import { createI18n, getUiLang } from '@onedesk/i18n'
 import { generateImageTool, documentMediaRoots } from '@onedesk/ai-search'
 import { parseFileToText } from '@onedesk/file-parse'
@@ -1896,8 +1897,10 @@ function registerHtmlIpc(): void {
   })
 
   ipcMain.on(HTML_CHANNELS.dirtyChanged, (e, dirty: unknown) => {
+    const was = dirtyByWc.has(e.sender.id)
     if (dirty === true) dirtyByWc.add(e.sender.id)
     else dirtyByWc.delete(e.sender.id)
+    if (was !== (dirty === true)) notifyTabDirtyChanged()
   })
 
   ipcMain.on(HTML_CHANNELS.closeSaveResult, (e, ok: unknown) => {
@@ -1951,6 +1954,11 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
     allowedByWc.delete(wcId)
     savePathByWc.delete(wcId)
     dirtyByWc.delete(wcId)
+    // reload() remounts the renderer without destroying webContents; a
+    // remount drops in-memory edits, so the tab dot must not stay lit
+    wc.on('did-start-loading', () => {
+      dirtyByWc.delete(wcId)
+    })
     previewTextByWc.delete(wcId)
     closeSaveWaiters.get(wcId)?.(false)
     closeSaveWaiters.delete(wcId)

@@ -106,6 +106,7 @@ import {
   tileWindows,
 } from '@onedesk/electron-utils'
 import { createMainProcessProxyDispatcher } from '@onedesk/electron-utils/main-proxy'
+import { onTabDirtyChanged } from '@onedesk/electron-utils/tab-dirty'
 import {
   readAppSettings,
   writeAppSetting,
@@ -4377,12 +4378,13 @@ function createShellWindow(): void {
     tabManager?.focusActiveView()
   })
 
+  const refreshTabStrip = () => {
+    win.webContents.send(TABS_CHANNELS.changed, manager.list())
+    publishOpenDocumentsIfOwner([...manager.openFilePaths(), ...detachedFilePaths()])
+  }
   const manager = new TabManager(
     win,
-    () => {
-      win.webContents.send(TABS_CHANNELS.changed, manager.list())
-      publishOpenDocumentsIfOwner([...manager.openFilePaths(), ...detachedFilePaths()])
-    },
+    refreshTabStrip,
     applyMenuFor,
     // no extension: these tabs have no file on disk yet; the title becomes the
     // real filename (the localized untitled default + .docx etc.) once the first save lands
@@ -4403,6 +4405,20 @@ function createShellWindow(): void {
   )
   tabManager = manager
   manager.setClosedListener((closed) => recentlyClosed.push(closed))
+  // dirty-dot refresh: every family's main module notifies on a mirror flip
+  onTabDirtyChanged(refreshTabStrip)
+  // slides has no single flip site (dirty is a walk over element flags), so
+  // the tab dot polls just this family while the window lives
+  let lastSlidesDirty = false
+  const slidesDotPoll = setInterval(() => {
+    if (win.isDestroyed()) return
+    const dirty = manager.dirtySlidesTabs().length > 0
+    if (dirty !== lastSlidesDirty) {
+      lastSlidesDirty = dirty
+      refreshTabStrip()
+    }
+  }, 2000)
+  win.once('closed', () => clearInterval(slidesDotPoll))
   const stopSleepSweeper = manager.startSleepSweeper(tabSleepEnabled)
   win.once('closed', stopSleepSweeper)
 

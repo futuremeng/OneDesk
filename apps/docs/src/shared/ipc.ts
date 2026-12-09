@@ -961,6 +961,8 @@ export interface DesktopApi {
   /** Close guard: main process queries pre-close state (dirty flag + autosave switch; if autosave is on, save silently without a dialog) */
   onCloseCheck(handler: () => void): () => void
   reportCloseCheck(state: { dirty: boolean; autoSave: boolean; filePath?: string | null }): void
+  /** unsolicited dirty push: the shell's tab strip dots an unsaved tab from the main-process mirror */
+  reportDocDirty(dirty: boolean): void
   /** Close guard chose "Save": main process asks the renderer to run the full save flow */
   onCloseSaveRequest(handler: () => void): () => void
   reportCloseSaveResult(ok: boolean): void

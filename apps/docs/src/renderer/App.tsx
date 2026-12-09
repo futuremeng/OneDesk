@@ -9022,6 +9022,16 @@ export function App() {
   const hasUnsavedChanges = isDocDirty(fileCtxRef.current)
   anyDirtyRef.current = hasUnsavedChanges
 
+  // unsolicited dirty push for the shell's tab-strip dot: main mirrors the
+  // flag and refreshes the tab list on a flip. null seed guarantees one push
+  // right after mount or reload, so a fresh renderer clears any stale mirror
+  const pushedDirtyRef = useRef<boolean | null>(null)
+  useEffect(() => {
+    if (pushedDirtyRef.current === hasUnsavedChanges) return
+    pushedDirtyRef.current = hasUnsavedChanges
+    window.desktop.reportDocDirty?.(hasUnsavedChanges)
+  })
+
   // close guard: the main process queries dirty state before closing a tab/window; choosing "Save" runs a full save and reports back
   useEffect(() => {
     const offCheck = window.desktop.onCloseCheck?.(() => {

@@ -84,6 +84,7 @@ import {
   tileWindows,
 } from '@onedesk/electron-utils'
 import { isOpenableLinkSource } from '@onedesk/electron-utils/program-files'
+import { notifyTabDirtyChanged } from '@onedesk/electron-utils/tab-dirty'
 import {
   configureMetricsCache,
   familyAliases,
@@ -11173,6 +11174,7 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
     // release any close-guard waiter still keyed on the gone webContents
     closeCheckWaiters.get(webContentsId)?.({ dirty: false, autoSave: false })
     closeCheckWaiters.delete(webContentsId)
+    docsDirtyByWc.delete(webContentsId)
     closeSaveWaiters.get(webContentsId)?.(false)
     closeSaveWaiters.delete(webContentsId)
     if (mainWindow === win) {
@@ -11196,6 +11198,30 @@ interface DocsCloseState {
 }
 const closeCheckWaiters = new Map<number, (state: DocsCloseState) => void>()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
+
+/**
+ * Unsaved-changes mirror per webContents, pushed by the renderer whenever its
+ * computed dirty state flips. The shell's tab strip reads it synchronously for
+ * the dirty dot on a tab; unlike the close check this needs no round-trip.
+ */
+const docsDirtyByWc = new Set<number>()
+
+export function docsIsDirty(webContentsId: number): boolean {
+  return docsDirtyByWc.has(webContentsId)
+}
+
+/** Drop the mirrored flag (webContents.reload / view teardown keeps the id). */
+export function clearDocsDirty(webContentsId: number): void {
+  docsDirtyByWc.delete(webContentsId)
+}
+
+ipcMain.on('docs:doc-dirty', (event, dirty: unknown) => {
+  const was = docsDirtyByWc.has(event.sender.id)
+  const now = dirty === true
+  if (now) docsDirtyByWc.add(event.sender.id)
+  else docsDirtyByWc.delete(event.sender.id)
+  if (was !== now) notifyTabDirtyChanged()
+})
 
 ipcMain.on('docs:command-state', (event, value: unknown) => {
   const next = toCommandMenuState(value)

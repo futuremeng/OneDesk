@@ -19,6 +19,8 @@ const requestHtmlClose = vi.fn(() => Promise.resolve(true))
 
 vi.mock('../../docs/src/main/docs-main', () => ({
   docsQueryDirty: (...args: unknown[]) => docsQueryDirty(...(args as [])),
+  docsIsDirty: () => false,
+  clearDocsDirty: () => {},
   requestDocsClose: (...args: unknown[]) => requestDocsClose(...(args as [])),
 }))
 

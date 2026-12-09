@@ -4,7 +4,9 @@ import { app, BrowserWindow, shell, WebContentsView } from 'electron'
 import type { Rectangle, WebContents } from 'electron'
 
 import {
+  clearDocsDirty,
   createDocsView,
+  docsIsDirty,
   docsQueryDirty,
   markDocsNewBlank,
   queueDocsAiContent,
@@ -304,7 +306,34 @@ export class TabManager {
       ...(t.filePath ? { filePath: t.filePath } : {}),
       ...(t.dormant ? { dormant: true } : {}),
       ...(t.pinned ? { pinned: true } : {}),
+      ...(this.tabIsDirtySync(t) ? { dirty: true } : {}),
     }))
+  }
+
+  /**
+   * Synchronous dirty mirror per family, for the tab-strip dot. Every family
+   * keeps its flag in the main process (docs via the renderer's dirty push);
+   * flips arrive through onTabDirtyChanged and refresh the list.
+   */
+  private tabIsDirtySync(tab: TabRecord): boolean {
+    const wc = tab.view?.webContents
+    if (!wc || wc.isDestroyed()) return false
+    switch (tab.kind) {
+      case 'sheets':
+        return sheetsPendingEditCount(wc.id) > 0
+      case 'pdf':
+        return pdfIsDirty(wc.id)
+      case 'markdown':
+        return markdownIsDirty(wc.id)
+      case 'html':
+        return htmlIsDirty(wc.id)
+      case 'slides':
+        return slidesIsDirty(wc.id)
+      case 'docs':
+        return docsIsDirty(wc.id)
+      default:
+        return false
+    }
   }
 
   /**
@@ -492,6 +521,9 @@ export class TabManager {
     const wc = tab?.view?.webContents
     if (!wc || wc.isDestroyed()) return
     if (tab.kind === 'pdf') clearPdfDirty(wc.id)
+    // a reload starts from the file on disk: every family's mirror resets
+    // (the renderer's next push reports its fresh state)
+    if (tab.kind === 'docs') clearDocsDirty(wc.id)
     wc.reload()
   }
 

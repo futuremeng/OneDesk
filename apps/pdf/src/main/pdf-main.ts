@@ -42,6 +42,7 @@ import {
   queueHasDuplex,
 } from '@onedesk/electron-utils/printer-options'
 import { copyFileExclusiveSync } from '@onedesk/electron-utils/copy-file'
+import { notifyTabDirtyChanged } from '@onedesk/electron-utils/tab-dirty'
 
 /** 1-based file page positions for the lp `-P` page-list: integers within a
  * real document's reach, undefined = the whole document. Anything else is
@@ -2440,8 +2441,10 @@ function registerPdfIpc(): void {
   )
 
   ipcMain.on(PDF_CHANNELS.dirtyChanged, (e, dirty: unknown) => {
+    const was = dirtyByWc.has(e.sender.id)
     if (dirty === true) dirtyByWc.add(e.sender.id)
     else dirtyByWc.delete(e.sender.id)
+    if (was !== (dirty === true)) notifyTabDirtyChanged()
   })
 
   ipcMain.on(PDF_CHANNELS.closeSaveResult, (e, ok: unknown) => {

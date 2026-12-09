@@ -16,6 +16,8 @@ export interface TabSummary {
   dormant?: boolean
   /** excluded from sleeping (tab context menu) */
   pinned?: boolean
+  /** unsaved changes: drives the dirty dot on the tab strip */
+  dirty?: boolean
 }
 
 /**
