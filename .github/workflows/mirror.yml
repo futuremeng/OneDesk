@@ -106,10 +106,10 @@ jobs:
               // the endpoint shape is not documented; probe the plausible
               // shapes once and keep the first that works
               const attempts = [
-                [`DELETE /releases/assets/${a.id}`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}?access_token=${token}`, {}],
-                [`DELETE /releases/assets/${a.id} (header auth)`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}`, { Authorization: `token ${token}` }],
-                [`DELETE /attachments/${a.id}`, `${api}/repos/futuremeng/OneDesk/attachments/${a.id}?access_token=${token}`, {}],
-                [`DELETE /releases/${tag}/assets/${a.id}`, `${api}/repos/futuremeng/OneDesk/releases/${encodeURIComponent(tag)}/assets/${a.id}?access_token=${token}`, {}],
+                [`DELETE + Bearer`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}`, { Authorization: `Bearer ${token}` }],
+                [`DELETE + access-token header`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}`, { 'access-token': token }],
+                [`DELETE + Private-Token header`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}`, { 'Private-Token': token }],
+                [`DELETE + query token + Accept json`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}?access_token=${token}`, { Accept: 'application/json' }],
               ];
               let done = false;
               for (const [label, url, headers] of attempts) {
