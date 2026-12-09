@@ -98,18 +98,27 @@ jobs:
             if (!byNorm.has(k)) byNorm.set(k, []);
             byNorm.get(k).push(a);
           }
-          const relId = rel.id;
           for (const group of byNorm.values()) {
             if (group.length < 2) continue;
             const keep = group.find((a) => official.has(a.name)) ?? group[0];
             for (const a of group) {
               if (a.id === keep.id) continue;
-              // the endpoint shape is not documented; try both plausible paths
-              let res = await fetch(`${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}?access_token=${token}`, { method: 'DELETE' });
-              if (!res.ok && relId) {
-                res = await fetch(`${api}/repos/futuremeng/OneDesk/releases/${relId}/assets/${a.id}?access_token=${token}`, { method: 'DELETE' });
+              // the endpoint shape is not documented; probe the plausible
+              // shapes once and keep the first that works
+              const attempts = [
+                [`DELETE /releases/assets/${a.id}`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}?access_token=${token}`, {}],
+                [`DELETE /releases/assets/${a.id} (header auth)`, `${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}`, { Authorization: `token ${token}` }],
+                [`DELETE /attachments/${a.id}`, `${api}/repos/futuremeng/OneDesk/attachments/${a.id}?access_token=${token}`, {}],
+                [`DELETE /releases/${tag}/assets/${a.id}`, `${api}/repos/futuremeng/OneDesk/releases/${encodeURIComponent(tag)}/assets/${a.id}?access_token=${token}`, {}],
+              ];
+              let done = false;
+              for (const [label, url, headers] of attempts) {
+                const res = await fetch(url, { method: 'DELETE', headers });
+                const text = res.ok ? '' : (await res.text()).slice(0, 120);
+                console.log(`${label}: HTTP ${res.status} ${text}`);
+                if (res.ok) { done = true; break; }
               }
-              console.log(res.ok ? `deleted duplicate ${a.name}` : `delete failed for ${a.name}: HTTP ${res.status}`);
+              if (!done) console.log(`delete failed for ${a.name}`);
             }
           }
           }
