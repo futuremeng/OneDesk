@@ -133,17 +133,26 @@ for (const file of files) {
       );
       target = fresh.json || {};
     }
-    put = await fetch(target.url, {
-      method: 'PUT',
-      headers: { ...target.headers, 'Content-Length': String(size) },
-      body: Readable.toWeb(fs.createReadStream(file)),
-      duplex: 'half',
-    });
-    if (put.ok) break;
-    if (attempt >= 3) {
-      die(`upload of ${fileName} failed: HTTP ${put.status} ${(await put.text()).slice(0, 500)}`);
+    let put;
+    try {
+      put = await fetch(target.url, {
+        method: 'PUT',
+        headers: { ...target.headers, 'Content-Length': String(size) },
+        body: Readable.toWeb(fs.createReadStream(file)),
+        duplex: 'half',
+        // the storage backend intermittently stalls mid-PUT and node fetch has
+        // no default timeout; a hung attempt must not eat the retry budget
+        signal: AbortSignal.timeout(10 * 60 * 1000),
+      });
+    } catch {
+      put = { ok: false, status: 0, text: async () => 'request aborted (timeout or transfer error)' };
     }
-    console.log(`retry ${fileName} after HTTP ${put.status} in 15 s`);
+    if (put.ok) break;
+    const reason = put.status >= 400 ? `HTTP ${put.status} ${(await put.text()).slice(0, 200)}` : 'transfer error';
+    if (attempt >= 3) {
+      die(`upload of ${fileName} failed: ${reason}`);
+    }
+    console.log(`retry ${fileName} after ${reason} in 15 s`);
     await new Promise((r) => setTimeout(r, 15000));
   }
   console.log(`uploaded ${fileName} (${(size / 1024 / 1024).toFixed(1)} MB)`);
