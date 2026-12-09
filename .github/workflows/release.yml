@@ -316,6 +316,43 @@ jobs:
           esac
           gh "${args[@]}" artifacts/*
 
+      - name: Update the Homebrew tap
+        # futuremeng/homebrew-onedesk carries the macOS cask; every release
+        # rewrites its version + both sha256 lines here so `brew upgrade`
+        # tracks GitHub releases. Skipped silently when the mac job did not
+        # run (MAC_RUNS_ON unset) or produced no dmg. Re-runs are idempotent:
+        # an unchanged cask produces no commit and no push.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          ver="${TAG#v}"
+          arm="artifacts/OneDesk-$ver-arm64.dmg"
+          x64="artifacts/OneDesk-$ver.dmg"
+          if [ ! -f "$arm" ] || [ ! -f "$x64" ]; then
+            echo "no mac dmg artifacts; tap left as-is"
+            exit 0
+          fi
+          arm_sum=$(shasum -a 256 "$arm" | cut -d' ' -f1)
+          x64_sum=$(shasum -a 256 "$x64" | cut -d' ' -f1)
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/futuremeng/homebrew-onedesk.git" tap
+          python3 - "$ver" "$arm_sum" "$x64_sum" tap/Casks/onedesk.rb <<'PY'
+          import re, sys
+          ver, arm_sum, x64_sum, path = sys.argv[1:5]
+          src = open(path).read()
+          src = re.sub(r'version "[^"]+"', f'version "{ver}"', src, count=1)
+          # first sha256 line is the arm branch, second the intel one
+          sums = iter([arm_sum, x64_sum])
+          src = re.sub(r'sha256 "[0-9a-f]{64}"',
+                       lambda m: f'sha256 "{next(sums)}"', src)
+          open(path, 'w').write(src)
+          PY
+          git -C tap config user.name "onedesk-release-bot"
+          git -C tap config user.email "release@users.noreply.github.com"
+          git -C tap add -A
+          git -C tap diff --cached --quiet || git -C tap commit -qm "OneDesk $TAG"
+          git -C tap push origin main
+
   # Mirror the finished GitHub Release onto AtomGit so mainland users can
   # download the installers without touching github. AtomGit has no push-side
   # release mechanism; assets go through the api.atomgit.com upload_url
