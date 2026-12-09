@@ -323,7 +323,9 @@ jobs:
         # run (MAC_RUNS_ON unset) or produced no dmg. Re-runs are idempotent:
         # an unchanged cask produces no commit and no push.
         env:
-          GH_TOKEN: ${{ github.token }}
+          # the tap is a separate repo: the default job token cannot push to
+          # it, so use a dedicated PAT when present (see TAP_TOKEN secret)
+          GH_TOKEN: ${{ secrets.TAP_TOKEN || github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           ver="${TAG#v}"
