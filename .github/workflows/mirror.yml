@@ -98,12 +98,17 @@ jobs:
             if (!byNorm.has(k)) byNorm.set(k, []);
             byNorm.get(k).push(a);
           }
+          const relId = rel.id;
           for (const group of byNorm.values()) {
             if (group.length < 2) continue;
             const keep = group.find((a) => official.has(a.name)) ?? group[0];
             for (const a of group) {
               if (a.id === keep.id) continue;
-              const res = await fetch(`${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}?access_token=${token}`, { method: 'DELETE' });
+              // the endpoint shape is not documented; try both plausible paths
+              let res = await fetch(`${api}/repos/futuremeng/OneDesk/releases/assets/${a.id}?access_token=${token}`, { method: 'DELETE' });
+              if (!res.ok && relId) {
+                res = await fetch(`${api}/repos/futuremeng/OneDesk/releases/${relId}/assets/${a.id}?access_token=${token}`, { method: 'DELETE' });
+              }
               console.log(res.ok ? `deleted duplicate ${a.name}` : `delete failed for ${a.name}: HTTP ${res.status}`);
             }
           }
