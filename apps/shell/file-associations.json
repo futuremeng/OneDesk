@@ -188,6 +188,13 @@
       "role": "Editor",
       "icon": "html",
       "mimeType": "text/html"
+    },
+    {
+      "ext": "whiteboard",
+      "name": "AI WHITEBOARD Document",
+      "role": "Editor",
+      "icon": "whiteboard",
+      "mimeType": "application/x-onedesk-whiteboard"
     }
   ],
   "winOpenWithOnly": [

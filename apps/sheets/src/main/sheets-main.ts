@@ -841,7 +841,7 @@ const tMain = createI18n({
       'Die Arbeitsmappe wurde nach dem Öffnen auf dem Datenträger geändert — verwenden Sie stattdessen „Speichern unter“.',
     autosaveFoundTitle: 'Wiederhergestellte Version gefunden',
     autosaveDiskNewer:
-      'Hinweis: Die Datei auf dem Datenträger wurde nach dem Speichern dieser Wiederherstellungskopie geändert. Beim Wiederherstellen werden diese neueren Änderungen ersetzt.',
+      'Hinweis: Die Datei auf dem Datenträger wurde nach dem Speichern dieser Wiederherstellunonedeskopie geändert. Beim Wiederherstellen werden diese neueren Änderungen ersetzt.',
     autosaveFoundBody:
       'Es gibt ungespeicherte Änderungen. Automatisch gespeicherte Version wiederherstellen? Nach der Wiederherstellung überschreibt Speichern die Originaldatei.',
     autosaveRestore: 'Wiederherstellen',
@@ -5695,15 +5695,15 @@ function installApplicationMenu(): void {
             click: () => sendMenuAction('export-csv'),
           },
           { type: 'separator' },
+          // ⌘W / Ctrl+W closes the workbook, as in Excel on both platforms
+          // (Ctrl+F4 too: tab-keys.ts in the shell)
           closeActiveTabHook
             ? {
-                label: process.platform === 'darwin' ? tm('menuClose') : tm('menuQuit'),
-                accelerator: process.platform === 'darwin' ? 'CmdOrCtrl+W' : 'CmdOrCtrl+Q',
+                label: tm('menuClose'),
+                accelerator: 'CmdOrCtrl+W',
                 click: () => closeActiveTabHook?.(),
               }
-            : process.platform === 'darwin'
-              ? { role: 'close' as const, label: tm('menuClose') }
-              : { role: 'quit' as const, label: tm('menuQuit') },
+            : { role: 'close' as const, label: tm('menuClose') },
           { type: 'separator' },
           settingsMenuItem(labels),
         ],

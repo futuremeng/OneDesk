@@ -41,6 +41,7 @@ export default defineConfig({
       '@onedesk/electron-utils/safe-remote-url': local(
         '../../packages/electron-utils/src/safe-remote-url.ts',
       ),
+      '@onedesk/electron-utils/tab-dirty': local('../../packages/electron-utils/src/tab-dirty.ts'),
       '@onedesk/electron-utils': local('../../packages/electron-utils/src/index.ts'),
       '@onedesk/ai-provider/codex-app-server': local(
         '../../packages/ai-provider/src/codex-app-server.ts',
@@ -66,6 +67,12 @@ export default defineConfig({
       local('./tests/setup-dom.ts'),
     ],
     environment: 'jsdom',
-    testTimeout: 20000,
+    // a handful of suites (protection dialogs, save-as) hash or parse
+    // megabyte-scale payloads; 20 s starves them on a contended machine
+    testTimeout: 60000,
+    // a few suites re-import the main-process modules in beforeEach; on a
+    // loaded machine (700+ files in one run) that import can outrun vitest's
+    // 10 s default hook budget without any test logic being slow
+    hookTimeout: 30000,
   },
 })

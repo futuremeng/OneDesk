@@ -66,6 +66,10 @@ const workspaceAlias = {
     here,
     '../../packages/pipelines/src/slides/prompts.ts',
   ),
+  '@onedesk/pipelines/slides/page-patch': resolve(
+    here,
+    '../../packages/pipelines/src/slides/page-patch.ts',
+  ),
   '@onedesk/pipelines/slides/deck-style': resolve(
     here,
     '../../packages/pipelines/src/slides/deck-style.ts',

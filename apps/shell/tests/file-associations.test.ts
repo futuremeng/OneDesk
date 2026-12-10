@@ -160,8 +160,8 @@ describe('the registered list', () => {
   it('drops the open-with-only extensions the installer never registered', () => {
     const exts = windowsAssocEntries().map((e) => e.ext)
     for (const only of ['txt', 'json', 'doc', 'dot', 'ppt']) expect(exts).not.toContain(only)
-    for (const kept of ['docx', 'xlsx', 'pptx', 'pdf', 'html']) expect(exts).toContain(kept)
-    expect(exts.length).toBe(20)
+    for (const kept of ['docx', 'xlsx', 'pptx', 'pdf', 'html', 'whiteboard']) expect(exts).toContain(kept)
+    expect(exts.length).toBe(21)
   })
 
   it('keeps the installer ProgID scheme "<name>.<ext>"', () => {

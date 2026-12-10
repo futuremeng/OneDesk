@@ -4,19 +4,20 @@ import {
   serializeMarkdown,
   type MarkdownSourceSnapshot,
 } from './markdown/roundtripSerializer'
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ImageViewer,
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
   useAutoSavePref,
   useAiSidebarEnabled,
+  IS_MAC_PLATFORM,
+  isCommandKey,
 } from '@onedesk/ui'
 import {
   pollUntilReady,
   runHeadlessRendererExport,
 } from '@onedesk/electron-utils/headless-export'
-import { safeExternalUrl } from '@onedesk/electron-utils/safe-external-url'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { FindPanel, type FindFocusRequest, type FindPanelStrings } from '@onedesk/ui'
 import type { Editor } from '@tiptap/core'
@@ -43,7 +44,8 @@ import { tiptapFindTarget } from './editor/findTarget'
 import { collectOutline, type OutlineItem } from './editor/outline'
 import { buildSlashItems } from './editor/slashCommand'
 import type { SlashController, SlashMenuState } from './editor/slashCommand'
-import { wikiFragmentPosition, wikiTargetOf } from './editor/wikilink'
+import { linkFragmentPosition } from './editor/linkFollow'
+import { wikiTargetOf } from './editor/wikilink'
 import type { WikiSuggestController, WikiSuggestState } from './editor/wikiSuggest'
 import { invalidateWikiHeads } from './editor/wikiSuggest'
 import { dirOf, setImageBaseDir, VIEW_IMAGE_EVENT } from './editor/localImage'
@@ -84,6 +86,12 @@ const MIN_ZOOM = 50
 const MAX_ZOOM = 200
 const ZOOM_STEP = 10
 const SOURCE_APPLY_DEBOUNCE_MS = 150
+const LINK_UNFOLLOWED_KEY = {
+  unsaved: 'linkNeedsSave',
+  fragment: 'linkFragmentMissing',
+  missing: 'wikiLinkUnresolved',
+  refused: 'linkNotOpened',
+} as const
 
 const EMPTY_ENVELOPE: DocEnvelope = {
   frontmatter: '',
@@ -134,16 +142,6 @@ function applyImageRewrites(
 
 /** Measure a document image via the DOM (the editor already displays it) */
 export { deriveAutoFileName } from './auto-file-name'
-
-function followEditorLink(event: MouseEvent<HTMLDivElement>): void {
-  if (event.defaultPrevented || !(event.ctrlKey || event.metaKey)) return
-  if (!(event.target instanceof Element)) return
-  const href = event.target.closest('a[href]')?.getAttribute('href')
-  const target = safeExternalUrl(href, { allowedProtocols: ['http:', 'https:', 'mailto:'] })
-  if (!target) return
-  event.preventDefault()
-  window.open(target, '_blank', 'noopener')
-}
 
 export default function App() {
   const { lang, t } = useI18n()
@@ -213,7 +211,7 @@ export default function App() {
     else document.documentElement.setAttribute('data-markdown-theme', theme)
     window.markdownApi.setMarkdownTheme(theme).catch(() => {})
   }
-  // page geometry (#2950): the view shows the picked sheet, the PDF exports on it
+  // page geometry (onedesk#2950): the view shows the picked sheet, the PDF exports on it
   const [mdPageSize, setMdPageSize] = useState<MarkdownPageSize>('auto')
   useEffect(() => {
     window.markdownApi
@@ -314,7 +312,7 @@ export default function App() {
     if (typeof window.markdownApi.takeWikiFragment !== 'function') return
     void window.markdownApi.takeWikiFragment(path).then((fragment) => {
       if (!fragment || filePathRef.current !== path) return
-      const pos = wikiFragmentPosition(current.state.doc, fragment)
+      const pos = linkFragmentPosition(current.state.doc, fragment)
       if (pos === null) return
       const selection = TextSelection.near(current.state.doc.resolve(pos))
       current.view.dispatch(current.state.tr.setSelection(selection).scrollIntoView())
@@ -370,9 +368,10 @@ export default function App() {
         getDocumentPath: () => filePathRef.current ?? '',
         onOpen: (path, fragment) => {
           void window.markdownApi.rememberWikiFragment(path, fragment)
-          void window.markdownApi.openSourcePath(path)
+          const opening = window.markdownApi.openSourcePath(path)
           // a link into the note already on screen opens no tab; jump here
           if (filePathRef.current === path) jumpToWikiFragment(path)
+          return opening
         },
         // the module-level `t`, not the hook's: this memo holds the closure for
         // the life of the editor, and the hook's `t` is a new function each render
@@ -386,6 +385,8 @@ export default function App() {
           createWikiNoteAndOpen(wikiTargetOf(target))
         },
       },
+      onLinkUnfollowed: (reason, href) =>
+        showToast(translate(LINK_UNFOLLOWED_KEY[reason], { href, target: href }), 'error'),
       blockLink: {
         getDocumentPath: () => filePathRef.current ?? '',
         onCopied: (link) => showToast(translate('blockLinkCopied', { link })),
@@ -1164,8 +1165,11 @@ export default function App() {
       })()
     })
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
       const key = event.key.toLowerCase()
+      // ⌘ on the Mac, Ctrl elsewhere; on the Mac, Word's ⌃H Replace is the one
+      // Control chord (⌘H is the system Hide role)
+      const macReplace = IS_MAC_PLATFORM && event.ctrlKey && !event.metaKey && key === 'h'
+      if (event.altKey || !(isCommandKey(event) || macReplace)) return
       if (key === 's') {
         event.preventDefault()
         void doSave(event.shiftKey ? 'saveAs' : 'save')
@@ -1519,7 +1523,7 @@ export default function App() {
                   }}
                 >
                   {fmOpen && <FrontmatterPanel value={fmText} onChange={onFrontmatterChange} />}
-                  <EditorContent editor={editor} onClick={followEditorLink} />
+                  <EditorContent editor={editor} />
                 </div>
               </div>
               {sourceViewOpen && (

@@ -12,7 +12,7 @@ import { textParaLineBox } from '../text-layout/para-line-box'
 import { planStrayTab } from '../text-layout/stray-tab-stop'
 import { runOwnLatinFace } from '../text-layout/script-rules'
 import { inlineSegments, type InlineRun, type InlineSegments } from '../text-layout/inline-segments'
-import { MultiSelect } from './multi-select'
+import { isMultiSelectModifier, MultiSelect } from './multi-select'
 import { retypedCellParas } from './retyped-cell-paras'
 import { pictureDisplaySrc, type PictureVector } from './picture-vectors'
 import { CrossCellDrag } from './cross-cell-drag'
@@ -213,10 +213,11 @@ import { WrapObstaclesExtension } from './wrap-obstacles'
 import { textboxBandBottom, textboxBandTop } from './obstacle-plan'
 export { textboxBandBottom, textboxBandTop } from './obstacle-plan'
 import { TableHandle } from './table-handle'
-import { TRACK_IGNORE, TrackChangesExtension } from './revisions'
+import { activeTracking, TRACK_IGNORE, TrackChangesExtension } from './revisions'
 import {
   cellSpacingBorderPx,
   cellSpacingGridSharesTwips,
+  heldPictureToken,
   inlineToRuns,
   runsToInline,
   textboxParaSignature,
@@ -295,6 +296,7 @@ import { followStaticHyphenation } from './hyphenation-static'
 import { CjkPunctShrinkExtension } from './cjk-punct-shrink'
 import { TextAlignmentExtension } from './text-alignment'
 import { CellFitTextExtension } from './cell-fit-text'
+import { FrameGroupExtension } from './frame-group'
 import { AutoDirectionExtension, firstStrongDir } from './direction'
 import { AutoCorrectExtension } from './autocorrect'
 import { LanguageDetectExtension } from './language-detect'
@@ -309,6 +311,7 @@ import { TableFormulaExtension } from './table-formula'
 import { MergePreviewExtension } from './merge-preview'
 import { FormattingMarksExtension } from './formatting-marks'
 import { TableBorderPainterExtension } from './table-border-painter'
+import { TableStyleLayerExtension } from './table-style-apply'
 import { AiQueueAnchorsExtension } from './ai-queue-anchors'
 import { CheckboxToggleExtension } from './checkbox-toggle'
 import { DoubleClickWordExtension } from './dblclick-word'
@@ -324,7 +327,11 @@ import { carriedBlock, carriedNoteRef } from './carried-nodes'
 import { moveBlocks } from './move-block'
 import { tablePositionCss, tableWidthCss, type TableWidthInput } from './table-geometry'
 import {
+  acrossAxes,
+  dragAlongAxes,
+  extentShiftPx,
   foldQuarterTurnMargins,
+  handleAxesOf,
   pictureLayerDecls,
   runPictureCropDecls,
   pictureTransformFns,
@@ -343,7 +350,7 @@ import {
   pageRelVTarget,
   tableFloatInlineLeftCss,
 } from './anchor-geometry'
-import type { InlineDrawingRun } from './inline-drawing-run'
+import { pictureParagraphAttrs, type InlineDrawingRun } from './inline-drawing-run'
 
 /** height of one single-spaced line at 8pt and up (Word: 8pt x 1.15 = 12.3px):
  *  a picture offset by less cannot have a whole line of its paragraph above it */
@@ -478,6 +485,8 @@ const anchorAttrs = {
   dropCap: { default: null as string | null },
   /** positioned frame: JSON ParaFrame (w:framePr with a width) */
   frame: { default: null as string | null },
+  /** left | right: the side the body text takes beside a frame placed by w:x (display-only) */
+  frameTextSide: { default: null as string | null },
   /** w:pPr w:textDirection: tbRl | tbRlV | btLr (rendered inside frames) */
   textDirection: { default: null as string | null },
   /** SDT shell: JSON SdtShell (alias, tag, controlType, openXml, closeXml) */
@@ -3117,6 +3126,11 @@ const tableCellAttrs = {
   rowspan: { default: 1 },
   colwidth: { default: null as number[] | null },
   fill: { default: null as string | null },
+  /** the table style's shading and lines for this cell under the table's w:tblLook
+   *  (display only, never saved: Word writes the style, not the cells). The
+   *  cell's own fill / borders draw over them */
+  styleFill: { default: null as string | null },
+  styleBorders: { default: null as Record<string, unknown> | null },
   color: { default: null as string | null },
   bold: { default: false },
   align: { default: null as string | null },
@@ -3221,6 +3235,14 @@ export function rowHeightCss(
   return `height:calc(${fixed})`
 }
 
+/** the lines a cell shows: its own on each side, else its table style's (display only) */
+export function cellLines(node: PmNode): Record<string, unknown> | null {
+  const own = node.attrs.borders as Record<string, unknown> | null
+  const style = node.attrs.styleBorders as Record<string, unknown> | null
+  if (!style) return own
+  return own ? { ...style, ...own } : style
+}
+
 function tableCellHtml(node: PmNode): Record<string, string> {
   const attrs: Record<string, string> = {}
   // gap placeholders never save back as w:tc, so typed text would vanish — keep
@@ -3232,10 +3254,13 @@ function tableCellHtml(node: PmNode): Record<string, string> {
   if (node.attrs.colspan > 1) attrs.colspan = String(node.attrs.colspan)
   if (node.attrs.rowspan > 1) attrs.rowspan = String(node.attrs.rowspan)
   if (node.attrs.colwidth) attrs['data-colwidth'] = (node.attrs.colwidth as number[]).join(',')
-  const cellBorders = node.attrs.borders as Record<
-    string,
-    { style: string; szEighths?: number; color?: string }
-  > | null
+  type Line = { style: string; szEighths?: number; color?: string }
+  const ownBorders = node.attrs.borders as Record<string, Line> | null
+  const styleBorders = node.attrs.styleBorders as Record<string, Line> | null
+  // a side of the cell's own wins over the style's
+  const cellBorders =
+    ownBorders || styleBorders ? { ...(styleBorders ?? {}), ...(ownBorders ?? {}) } : null
+  const fill = (node.attrs.fill as string | null) ?? (node.attrs.styleFill as string | null)
   // collapsed line width per vertical side (convert.ts, neighbour-aware): a nil own
   // side still has the neighbour's line inside its box, and the text inset must absorb it
   const collapsedBw = node.attrs.collapsedBw as { l?: number; r?: number } | null
@@ -3276,9 +3301,7 @@ function tableCellHtml(node: PmNode): Record<string, string> {
     // (dark-page.ts). background-color, not the shorthand: jsdom's CSSOM drops a
     // `background` shorthand that shares the attribute with a custom property
     node.attrs.color ? `color:#${node.attrs.color};${dkColor(String(node.attrs.color))}` : '',
-    node.attrs.fill
-      ? `background-color:#${node.attrs.fill};${dkBackground(`#${node.attrs.fill}`)}`
-      : '',
+    fill ? `background-color:#${fill};${dkBackground(`#${fill}`)}` : '',
     node.attrs.align ? `text-align:${node.attrs.align}` : '',
     // a fixed-layout table (w:tblLayout fixed) sets the fallback to normal: Word
     // ignores w:noWrap there and wraps inside the grid column
@@ -3304,7 +3327,7 @@ function tableCellHtml(node: PmNode): Record<string, string> {
   ].filter(Boolean)
   if (styles.length > 0) attrs.style = styles.join(';')
   {
-    const ink = fillInk(node.attrs.fill)
+    const ink = fillInk(fill)
     if (ink) attrs['data-ink'] = ink
   }
   if (node.attrs.hideMark) attrs['data-hide-mark'] = '1'
@@ -3497,7 +3520,7 @@ export function tableEdgeBorders(node: PmNode): { left: BorderLine[]; right: Bor
       cells.push({
         start: col,
         end: col + span,
-        borders: cell.attrs.borders as GridCell['borders'],
+        borders: cellLines(cell) as GridCell['borders'],
       })
       col += span
     })
@@ -3663,6 +3686,11 @@ export const DocTable = Node.create({
       tblStyleId: { default: null as string | null },
       tblLook: { default: null as Record<string, boolean> | null },
       tblLookEdited: { default: false },
+      /** the borders are the table style's, not the table's own: drawn, never saved
+       *  (a styled table without w:tblBorders, or one a style was applied to) */
+      bordersFromStyle: { default: false },
+      /** the table's own w:tblStyleRowBandSize (display only; it overrides the style's) */
+      tblRowBandSize: { default: null as number | null },
       /** SDT shell JSON when the table is a content-control member (chrome hit-testing) */
       sdtShell: { default: null as string | null },
       /** RTL table (tblPr w:bidiVisual): columns right to left */
@@ -3930,7 +3958,7 @@ export const DocTableRow = Node.create({
     const cellMars: CellMarTwips[] = []
     node.forEach((cell) => {
       if (cell.attrs.gridGap) return
-      cellBorders.push(cell.attrs.borders as Record<string, BorderLine> | null)
+      cellBorders.push(cellLines(cell) as Record<string, BorderLine> | null)
       cellMars.push(cell.attrs.cellMar as CellMarTwips)
     })
     const styles = rowPadVarsCss(cellMars)
@@ -4988,6 +5016,17 @@ function protectedDomSpec(node: PmNode): DomSpec {
     'data-doc-protected': String(blockType),
     'data-idx': docxIndex === null ? '' : String(docxIndex),
     class: `doc-protected doc-protected-${blockType}`,
+  }
+  // a block inserted or deleted as a whole (a picture paragraph Word replaced):
+  // the Markup views show or hide it like the text of the change
+  const blockRevision = node.attrs.blockRevision as { kind?: string; author?: string } | null
+  const blockRev = blockRevision?.kind
+  if (blockRev === 'ins' || blockRev === 'del') {
+    attrs['data-block-rev'] = blockRev
+    // the author's ink and the author filter reach it as they reach the text of a change
+    attrs[blockRev === 'del' ? 'data-del-author' : 'data-ins-author'] = String(
+      blockRevision?.author ?? '',
+    )
   }
   // field/TOC paragraphs keep their paragraph style so document CSS
   // (TOC1 spacing etc.) reaches the wrapper like any styled paragraph
@@ -6844,34 +6883,53 @@ function startRunPictureResize(
   const north = direction.includes('n')
   const south = direction.includes('s')
   const corner = (west || east) && (north || south)
+  const sides = { west, east, north, south }
+  // the handles sit on the box the turned picture covers (onedesk#3091)
+  const axes = handleAxesOf(attrs.rotDeg, 'bounds')
+  const start = { w: startW, h: startH }
+  const frame = acrossAxes(axes, start)
   const freeSizeAt = (e: MouseEvent) => {
     const dx = (e.clientX - startX) / zoom
     const dy = (e.clientY - startY) / zoom
     if (corner) {
       const delta =
-        (dx * (west ? -1 : 1) * startW + dy * (north ? -1 : 1) * startH) /
-        Math.max(1, startW * startW + startH * startH)
-      const scale = Math.max(Math.max(12 / startW, 12 / startH), 1 + delta)
-      return { w: startW * scale, h: startH * scale }
+        (dx * (west ? -1 : 1) * frame.w + dy * (north ? -1 : 1) * frame.h) /
+        Math.max(1, frame.w * frame.w + frame.h * frame.h)
+      const scale = Math.max(Math.max(12 / frame.w, 12 / frame.h), 1 + delta)
+      return { w: frame.w * scale, h: frame.h * scale }
     }
-    if (west || east) return { w: Math.max(12, startW + (west ? -dx : dx)), h: startH }
-    return { w: startW, h: Math.max(12, startH + (north ? -dy : dy)) }
+    if (west || east) return { w: Math.max(12, frame.w + (west ? -dx : dx)), h: frame.h }
+    return { w: frame.w, h: Math.max(12, frame.h + (north ? -dy : dy)) }
   }
-  const gridDrag = resizeDragOf(
-    img,
-    zoom,
-    { w: startW, h: startH },
-    { west, east, north, south },
-    { floats: !!attrs.wrap, locked: corner, min: { w: 12, h: 12 } },
-  )
+  const gridDrag = resizeDragOf(img, zoom, frame, sides, {
+    floats: !!attrs.wrap,
+    locked: corner,
+    min: { w: 12, h: 12 },
+  })
   const sizeAt = (e: MouseEvent) =>
-    gridDrag ? snappedResize(img, gridDrag, freeSizeAt(e), e) : freeSizeAt(e)
+    acrossAxes(axes, gridDrag ? snappedResize(img, gridDrag, freeSizeAt(e), e) : freeSizeAt(e))
   const priorStyle = img.getAttribute('style')
+  const overlay = attrs.wrap === 'front' || attrs.wrap === 'behind'
+  const margins = axes.swap && !overlay ? getComputedStyle(img) : null
+  const marginTop = parseFloat(margins?.marginTop ?? '') || 0
+  const marginBottom = parseFloat(margins?.marginBottom ?? '') || 0
+  const marginLeft = parseFloat(margins?.marginLeft ?? '') || 0
+  const marginRight = parseFloat(margins?.marginRight ?? '') || 0
   const onMove = (e: MouseEvent) => {
     const { w, h } = sizeAt(e)
     img.style.width = `${w}px`
     img.style.height = `${h}px`
     img.style.maxWidth = 'none'
+    if (margins) {
+      // the room the line keeps for the turned picture follows the drag
+      const grown = (w - h - (startW - startH)) / 2
+      img.style.marginTop = `${marginTop + grown}px`
+      img.style.marginBottom = `${marginBottom + grown}px`
+      if (!attrs.wrap) {
+        img.style.marginLeft = `${marginLeft - grown}px`
+        img.style.marginRight = `${marginRight - grown}px`
+      }
+    }
     onPreview?.()
   }
   const onUp = (e: MouseEvent) => {
@@ -6887,11 +6945,14 @@ function startRunPictureResize(
       heightPx: Math.max(1, Math.round(h)),
     }
     if (next.widthPx === Math.round(startW) && next.heightPx === Math.round(startH)) return
-    if (node.attrs.wrap && west && node.attrs.offsetXEmu != null) {
-      next.offsetXEmu = Number(node.attrs.offsetXEmu) + Math.round((startW - w) * EMU_PER_PX)
+    const moved = extentShiftPx(axes, sides, start, { w, h })
+    const movedX = Math.round(moved.x * EMU_PER_PX)
+    const movedY = Math.round(moved.y * EMU_PER_PX)
+    if (node.attrs.wrap && movedX && node.attrs.offsetXEmu != null) {
+      next.offsetXEmu = Number(node.attrs.offsetXEmu) + movedX
     }
-    if (node.attrs.wrap && north && node.attrs.offsetYEmu != null) {
-      next.offsetYEmu = Number(node.attrs.offsetYEmu) + Math.round((startH - h) * EMU_PER_PX)
+    if (node.attrs.wrap && movedY && node.attrs.offsetYEmu != null) {
+      next.offsetYEmu = Number(node.attrs.offsetYEmu) + movedY
     }
     // the picture stays selected (handles and the Picture tab) after the resize
     const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...next })
@@ -7326,45 +7387,57 @@ function imageResizePlugin(): Plugin {
           const north = direction.includes('n')
           const south = direction.includes('s')
 
-          const gridDrag = resizeDragOf(
-            imageBox,
-            zoom,
-            { w: startW, h: startH },
-            { west, east, north, south },
-            {
-              floats: !shiftsInFlow,
-              locked: (west || east) && (north || south),
-              min: { w: 24, h: 24 },
-            },
+          const sides = { west, east, north, south }
+          // the handles of a picture in the flow sit on the box it covers once turned,
+          // those of a cropped one turn with it (onedesk#3091)
+          const axes = handleAxesOf(
+            selectedNode?.attrs.imageRotDeg,
+            cropped ? 'turned' : shiftsInFlow ? 'bounds' : 'extent',
+            { flipH: selectedNode?.attrs.imageFlipH, flipV: selectedNode?.attrs.imageFlipV },
           )
+          const start = { w: startW, h: startH }
+          const frame = acrossAxes(axes, start)
+
+          const gridDrag = resizeDragOf(imageBox, zoom, frame, sides, {
+            floats: !shiftsInFlow,
+            locked: (west || east) && (north || south),
+            min: { w: 24, h: 24 },
+          })
           const geometryAt = (e: MouseEvent) => {
-            const dx = (e.clientX - startX) / zoom
-            const dy = (e.clientY - startY) / zoom
-            let w = startW
-            let h = startH
+            const { dx, dy } = dragAlongAxes(
+              axes,
+              (e.clientX - startX) / zoom,
+              (e.clientY - startY) / zoom,
+            )
+            let w = frame.w
+            let h = frame.h
             if ((west || east) && (north || south)) {
               // Project the pointer onto the aspect-ratio diagonal. Corner
               // handles keep picture proportions, matching Word's default.
               const sx = west ? -1 : 1
               const sy = north ? -1 : 1
               const delta =
-                (dx * sx * startW + dy * sy * startH) /
-                Math.max(1, startW * startW + startH * startH)
-              const minScale = Math.max(24 / startW, 24 / startH)
+                (dx * sx * frame.w + dy * sy * frame.h) /
+                Math.max(1, frame.w * frame.w + frame.h * frame.h)
+              const minScale = Math.max(24 / frame.w, 24 / frame.h)
               const scale = Math.max(minScale, 1 + delta)
-              w = startW * scale
-              h = startH * scale
+              w = frame.w * scale
+              h = frame.h * scale
             } else if (west || east) {
-              w = Math.max(24, startW + (west ? -dx : dx))
+              w = Math.max(24, frame.w + (west ? -dx : dx))
             } else if (north || south) {
-              h = Math.max(24, startH + (north ? -dy : dy))
+              h = Math.max(24, frame.h + (north ? -dy : dy))
             }
             if (gridDrag) ({ w, h } = snappedResize(wrapper, gridDrag, { w, h }, e))
+            const size = acrossAxes(axes, { w, h })
+            const moved = extentShiftPx(axes, sides, start, size)
             return {
-              w,
-              h,
-              shiftX: west ? startW - w : 0,
-              shiftY: north ? startH - h : 0,
+              frameW: w,
+              frameH: h,
+              w: size.w,
+              h: size.h,
+              shiftX: axes.swap ? (west ? frame.w - w : 0) : moved.x,
+              shiftY: axes.swap ? (north ? frame.h - h : 0) : moved.y,
             }
           }
 
@@ -7375,9 +7448,9 @@ function imageResizePlugin(): Plugin {
             else img.setAttribute('style', priorImgStyle)
           }
           const onMove = (e: MouseEvent) => {
-            const { w, h, shiftX, shiftY } = geometryAt(e)
-            imageBox.style.width = `${w}px`
-            imageBox.style.height = `${h}px`
+            const { frameW, frameH, w, h, shiftX, shiftY } = geometryAt(e)
+            imageBox.style.width = `${axes.swap ? frameW : w}px`
+            imageBox.style.height = `${axes.swap ? frameH : h}px`
             if (pxLeft !== null) imageBox.style.left = `${pxLeft + shiftX}px`
             else if (west && shiftsInFlow) imageBox.style.left = `${shiftX}px`
             if (pxTop !== null) imageBox.style.top = `${pxTop + shiftY}px`
@@ -7392,6 +7465,7 @@ function imageResizePlugin(): Plugin {
             } else {
               img.style.width = `${w}px`
               img.style.height = `${h}px`
+              if (axes.swap) img.style.margin = `${(w - h) / 2}px ${(h - w) / 2}px`
             }
           }
           const onUp = (e: MouseEvent) => {
@@ -7415,13 +7489,14 @@ function imageResizePlugin(): Plugin {
               imageWidthPx: w,
               imageHeightPx: h,
             }
-            if (west && node.attrs.imageOffsetXEmu != null) {
-              attrs.imageOffsetXEmu =
-                Number(node.attrs.imageOffsetXEmu) + Math.round((startW - w) * EMU_PER_PX)
+            const moved = extentShiftPx(axes, sides, start, { w, h })
+            const movedX = Math.round(moved.x * EMU_PER_PX)
+            const movedY = Math.round(moved.y * EMU_PER_PX)
+            if (movedX && node.attrs.imageOffsetXEmu != null) {
+              attrs.imageOffsetXEmu = Number(node.attrs.imageOffsetXEmu) + movedX
             }
-            if (north && node.attrs.imageOffsetYEmu != null) {
-              attrs.imageOffsetYEmu =
-                Number(node.attrs.imageOffsetYEmu) + Math.round((startH - h) * EMU_PER_PX)
+            if (movedY && node.attrs.imageOffsetYEmu != null) {
+              attrs.imageOffsetYEmu = Number(node.attrs.imageOffsetYEmu) + movedY
             }
             view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, attrs))
           }
@@ -7909,10 +7984,19 @@ export function inlineMoveTarget(
   return { pos: after ? best.end : best.pos, block: best, after }
 }
 
-/** a picture block that can become a picture run of a line: it carries its run, nothing the run cannot draw */
+/** a picture block that can become a picture run of a line: it carries its run, nothing the run cannot draw or does not hold */
 function pictureCanEnterLine(picture: PmNode): boolean {
   const a = picture.attrs
-  return !!a.imageDrawingRun && !a.imageCrop && !a.imageReplace && !a.imageFillRect
+  const run = a.imageDrawingRun as InlineDrawingRun | null
+  return (
+    !!run &&
+    !a.imageCrop &&
+    !a.imageReplace &&
+    !a.imageFillRect &&
+    !a.linkXml &&
+    (a.imageAlt ?? null) === run.alt &&
+    (a.imageLink ?? null) === run.link
+  )
 }
 
 /**
@@ -7956,7 +8040,9 @@ function startInlinePictureMove(
   const startX = event.clientX
   const startY = event.clientY
   const picture = view.state.doc.nodeAt(pos)
-  const intoText = kind === 'run' || (!!picture && pictureCanEnterLine(picture))
+  // a recorded move keeps the block whole: the paragraph left behind would hide its deletion
+  const intoText =
+    kind === 'run' || (!!picture && pictureCanEnterLine(picture) && !activeTracking(view.state))
   let started = false
   let blocks: InlineMoveBlock[] | null = null
   let mark: HTMLElement | null = null
@@ -7985,10 +8071,9 @@ function startInlinePictureMove(
     return blocks
   }
   const markEl = (): HTMLElement => {
-    if (!mark) {
-      mark = document.createElement('div')
-      document.body.appendChild(mark)
-    }
+    mark ??= document.createElement('div')
+    // off a drop target the mark is taken out of the page, not dropped
+    if (!mark.isConnected) document.body.appendChild(mark)
     return mark
   }
   const showBar = (t: NonNullable<typeof target>) => {
@@ -8022,7 +8107,7 @@ function startInlinePictureMove(
   }
   const end = () => {
     window.removeEventListener('mousemove', onMove)
-    window.removeEventListener('mouseup', onUp)
+    window.removeEventListener('mouseup', onUp, true)
     mark?.remove()
     ghost?.remove()
     document.body.classList.remove('docs-inline-pic-moving', 'docs-inline-pic-copy')
@@ -8048,6 +8133,12 @@ function startInlinePictureMove(
   }
   const onUp = (e: MouseEvent) => {
     end()
+    if (!started && kind === 'run' && isMultiSelectModifier(e)) {
+      // the press was taken from ProseMirror, so its click handlers run from here
+      const at = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? pos
+      view.someProp('handleClick', (f) => f(view, at, e))
+      return
+    }
     if (!started || (!target && !textDrop)) return
     const node = view.state.doc.nodeAt(pos)
     if (!node) return
@@ -8057,6 +8148,7 @@ function startInlinePictureMove(
       return
     }
     if (node.attrs.blockRevision) return
+    if (node.marks.some((m) => m.type.name === 'ins' || m.type.name === 'del')) return
     if (textDrop) {
       if (kind === 'block') {
         view.dispatch(pictureIntoLine(view, pos, node, textDrop.pos).scrollIntoView())
@@ -8079,7 +8171,8 @@ function startInlinePictureMove(
     view.dispatch(tr.scrollIntoView())
   }
   window.addEventListener('mousemove', onMove)
-  window.addEventListener('mouseup', onUp)
+  // captured: a click is handed on before the multi-select gesture ends on the same release
+  window.addEventListener('mouseup', onUp, true)
 }
 
 /** the modifier that turns a picture drag into a copy: Option on a Mac, Ctrl elsewhere (Word) */
@@ -8102,27 +8195,57 @@ async function pictureDataUrl(src: string): Promise<string | null> {
   }
 }
 
+const BLIP_EMBED = /(<a:blip\b[^>]*\br:embed=")[^"]*(")/
+const DOCPR_ID = /(<wp:docPr\b[^>]*?\sid=")[^"]*(")/
+
+/**
+ * A drawing as a second picture of the file: the same XML under a placeholder
+ * the save swaps for a media part and a drawing id of its own. '' when it is
+ * not one embedded picture; the save then draws a plain one from the bytes.
+ */
+function ownDrawingXml(xml: string): string {
+  if ((xml.match(/<pic:pic[\s>]/g) ?? []).length !== 1) return ''
+  if (!BLIP_EMBED.test(xml) || !DOCPR_ID.test(xml)) return ''
+  const token = heldPictureToken()
+  return xml.replace(BLIP_EMBED, `$1${token}$2`).replace(DOCPR_ID, `$1${token}$2`)
+}
+
+/** what a picture paragraph's picture holds, as the attributes of a picture in a line of text */
+function pictureRunAttrs(a: PmNode['attrs']): Record<string, unknown> {
+  const run = a.imageDrawingRun as InlineDrawingRun
+  return {
+    dataUrl: a.imageDataUrl,
+    vector: a.imageVector ?? null,
+    widthPx: a.imageWidthPx,
+    heightPx: a.imageHeightPx,
+    xml: run.xml,
+    rawRPr: run.rawRPr,
+    border: a.imageBorder ?? null,
+    rotDeg: a.imageRotDeg ?? null,
+    flipH: !!a.imageFlipH,
+    flipV: !!a.imageFlipV,
+  }
+}
+
 /**
  * A copy of the dragged picture dropped into a line of text (Option-drag on a
- * Mac, Ctrl-drag elsewhere, as in Word): a new in-line picture from the same
- * bytes, saved as a picture of its own (its own drawing id and media part, so
- * the file never holds two drawings with one id). A picture whose bytes are not
- * PNG, JPEG or GIF is not copied.
+ * Mac, Ctrl-drag elsewhere, as in Word): the same picture again, with its
+ * crop, effects, outline, alternative text and link, saved as a picture of its
+ * own (its own drawing id and media part, so the file never holds two drawings
+ * with one id). A picture whose bytes are not PNG, JPEG or GIF is not copied.
  */
 async function copyPictureInto(view: EditorView, source: PmNode, into: number): Promise<void> {
-  const a = source.attrs
-  const block = source.type.name === 'docProtected'
-  const dataUrl = await pictureDataUrl(String((block ? a.imageDataUrl : a.dataUrl) ?? ''))
+  const attrs = source.type.name === 'docProtected' ? pictureRunAttrs(source.attrs) : source.attrs
+  const dataUrl = await pictureDataUrl(String(attrs.dataUrl ?? ''))
   if (!dataUrl || view.isDestroyed) return
   const at = Math.min(into, view.state.doc.content.size)
   if (!view.state.doc.resolve(at).parent.isTextblock) return
   const copy = view.state.schema.nodes.docInlineImage.create({
+    ...attrs,
     dataUrl,
-    widthPx: block ? a.imageWidthPx : a.widthPx,
-    heightPx: block ? a.imageHeightPx : a.heightPx,
-    rotDeg: (block ? a.imageRotDeg : a.rotDeg) ?? null,
-    flipH: !!(block ? a.imageFlipH : a.flipH),
-    flipV: !!(block ? a.imageFlipV : a.flipV),
+    xml: ownDrawingXml(String(attrs.xml ?? '')),
+    groupId: null,
+    groupBox: null,
   })
   const tr = view.state.tr.insert(at, copy)
   tr.setSelection(NodeSelection.create(tr.doc, at))
@@ -8132,8 +8255,9 @@ async function copyPictureInto(view: EditorView, source: PmNode, into: number): 
 /**
  * The picture paragraph at `pos` moved into a line of text at `into`: its
  * picture run goes there as an in-line picture (its drawing saved verbatim),
- * and the paragraph stays behind empty with its own style and alignment, its
- * file anchor kept so its paragraph properties save as they were.
+ * and the paragraph stays behind empty with its own style, alignment, indents
+ * and spacing, its file anchor kept so its paragraph properties save as they
+ * were.
  */
 export function pictureIntoLine(
   view: EditorView,
@@ -8142,23 +8266,12 @@ export function pictureIntoLine(
   into: number,
 ): Transaction {
   const a = node.attrs
-  const run = a.imageDrawingRun as InlineDrawingRun
   const { schema } = view.state
-  const image = schema.nodes.docInlineImage.create({
-    dataUrl: a.imageDataUrl,
-    vector: a.imageVector ?? null,
-    widthPx: a.imageWidthPx,
-    heightPx: a.imageHeightPx,
-    xml: run.xml,
-    rawRPr: run.rawRPr,
-    rotDeg: a.imageRotDeg ?? null,
-    flipH: !!a.imageFlipH,
-    flipV: !!a.imageFlipV,
-  })
+  const image = schema.nodes.docInlineImage.create(pictureRunAttrs(a))
   const left = schema.nodes.docParagraph.create({
     docxIndex: a.docxIndex ?? null,
     styleId: a.styleId ?? null,
-    align: a.imageAlign ?? null,
+    ...pictureParagraphAttrs(a, !!a.pageBreakBefore),
   })
   const tr = view.state.tr.replaceWith(pos, pos + node.nodeSize, left)
   const at = tr.mapping.map(into)
@@ -8195,9 +8308,11 @@ function floatingObjectDragPlugin(): Plugin {
             const runNode = runPos === -1 ? null : view.state.doc.nodeAt(runPos)
             if (runNode && !runNode.attrs.wrap && !runNode.attrs.rule) {
               event.preventDefault()
-              view.dispatch(
-                view.state.tr.setSelection(NodeSelection.create(view.state.doc, runPos)),
-              )
+              // a multi-select click keeps the selection it adds to
+              if (!isMultiSelectModifier(event))
+                view.dispatch(
+                  view.state.tr.setSelection(NodeSelection.create(view.state.doc, runPos)),
+                )
               view.focus()
               startInlinePictureMove(view, runPos, event, 'run', runImg)
               return true
@@ -8923,6 +9038,7 @@ const declaredExtensions = [
   CheckboxToggleExtension,
   DoubleClickWordExtension,
   TableBorderPainterExtension,
+  TableStyleLayerExtension,
   SpellIgnoreOnceExtension,
   SpellMarksExtension,
   OutlineViewExtension,
@@ -8947,6 +9063,7 @@ const declaredExtensions = [
   CjkPunctShrinkExtension,
   TextAlignmentExtension,
   CellFitTextExtension,
+  FrameGroupExtension,
   WsRunLineHeightExtension,
   TrailingSpaceFillExtension,
   DropCapExtension,

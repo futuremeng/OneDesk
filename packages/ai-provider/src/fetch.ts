@@ -8,7 +8,7 @@
  * stack. Renderers never inject one (their fetch already is Chromium's).
  */
 
-import { nativeAdmission } from './native-admission'
+import { isOneDeskProxyRequest, nativeAdmission } from './native-admission'
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -45,6 +45,21 @@ export function withUserAgent(init: RequestInit): RequestInit {
   return { ...init, headers }
 }
 
+const ONEDESK_APP_HEADER = 'X-OneDesk-App'
+let onedeskAppId = ''
+
+/** The id is supplied by the official build; builds without one send no app header. */
+export function setOneDeskAppId(id: string | null): void {
+  onedeskAppId = id ?? ''
+}
+
+function withOneDeskApp(url: string, init: RequestInit): RequestInit {
+  if (!onedeskAppId) return init
+  const headers = init.headers as Record<string, string>
+  if (!isOneDeskProxyRequest(url, new Headers(headers))) return init
+  return { ...init, headers: { ...headers, [ONEDESK_APP_HEADER]: onedeskAppId } }
+}
+
 /**
  * A 403 with an HTML body is an edge block page (bot management, WAF), not an API
  * answer. Those edges score the Node network stack's TLS fingerprint differently
@@ -57,7 +72,9 @@ function isBlockPage(response: Response): boolean {
 }
 
 export async function aiFetch(url: string, rawInit: RequestInit): Promise<Response> {
-  const init = await nativeAdmission.prepare(url, withUserAgent(rawInit), (u, i) => fetch(u, i))
+  const init = await nativeAdmission.prepare(url, withOneDeskApp(url, withUserAgent(rawInit)), (u, i) =>
+    fetch(u, i),
+  )
   const signal = init.signal as AbortSignal | null | undefined
   let response: Response
   try {

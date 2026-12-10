@@ -24,6 +24,10 @@
  * Official release jobs inject it through extraMetadata so the endpoint stays
  * out of source. Without it, font download prompts/catalog entries are hidden;
  * users can still install local font files.
+ *
+ * ONEDESK_ONEDESK_APP_ID — the app id official packages send to the OneDesk
+ * model proxy as X-OneDesk-App, injected through extraMetadata. Without it
+ * the header is not sent.
  */
 
 // Buffer comes from node:buffer, not the global: this file is evaluated
@@ -53,6 +57,7 @@ const fontCdnUrl = normalizeHttpsBaseUrl(
   'ONEDESK_FONT_CDN_URL',
   process.env.ONEDESK_FONT_CDN_URL,
 )
+const onedeskAppId = (process.env.ONEDESK_ONEDESK_APP_ID || '').trim()
 
 // ONEDESK_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
 // arm64. Off by default: Intel packages must only ever ship signed with the
@@ -300,6 +305,7 @@ function assertModuleTreesPresent() {
     '../pdf/out',
     '../markdown/out',
     '../html/out',
+    '../whiteboard/out',
     '../../packages/cli/dist/onedesk.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
   ]) {
@@ -473,6 +479,7 @@ const config = {
       from: '../html/out',
       to: 'modules/html',
     },
+    { from: '../whiteboard/out', to: 'modules/whiteboard' },
     // PDF text editing engines: the bundled main resolves these under
     // Resources/wasm when node_modules is absent (apps/pdf/src/main/wasm-path.ts)
     {
@@ -835,6 +842,7 @@ if (ga4MeasurementId && ga4ApiSecret) {
   }
 }
 if (fontCdnUrl) extraMetadata.onedeskFontCdn = { baseUrl: fontCdnUrl }
+if (onedeskAppId) extraMetadata.onedeskOneDeskApp = { id: onedeskAppId }
 if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
 
 module.exports = config

@@ -78,6 +78,11 @@ function subjectOf(raw: string, headers: Headers): Subject | undefined {
   return { origin: url.origin, name, value }
 }
 
+/** A OneDesk LLM proxy request whose credential is a onedesk key (not BYOK, not a custom endpoint). */
+export function isOneDeskProxyRequest(url: string, headers: Headers): boolean {
+  return subjectOf(url, headers) !== undefined
+}
+
 async function bootstrap(
   subject: Subject,
   fetcher: Fetcher,

@@ -30,6 +30,9 @@
         "../../packages/pipelines/src/slides/design-parts.ts"
       ],
       "@onedesk/pipelines/slides/prompts": ["../../packages/pipelines/src/slides/prompts.ts"],
+      "@onedesk/pipelines/slides/page-patch": [
+        "../../packages/pipelines/src/slides/page-patch.ts"
+      ],
       "@onedesk/pipelines/slides/deck-style": [
         "../../packages/pipelines/src/slides/deck-style.ts"
       ],

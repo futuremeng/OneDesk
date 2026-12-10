@@ -15,7 +15,12 @@ import { isMathTypeProgId, oleBytesToOmml } from './mtef'
 import { equationNumberFields, mayHaveMathTypeNumbering } from './equation-number-fields'
 import { readMathPr, type MathLimits, type MathPr } from './math-pr'
 import { splitXmlChildren } from './generate'
-import { dropStoryOwnedRecords, readPropChangeXml, readTrackedChangeRecords } from './revision-xml'
+import {
+  dropStoryOwnedRecords,
+  liveTextOfDeletedBlock,
+  readPropChangeXml,
+  readTrackedChangeRecords,
+} from './revision-xml'
 import {
   NOTE_PART_PATH,
   parseNoteSeparator,
@@ -124,6 +129,7 @@ import {
   readWatermarkShape,
   readWatermarkText,
 } from './watermark'
+import { pictureParagraphRevision } from './picture-paragraph-revision'
 import {
   attrsOf,
   boolProp,
@@ -278,6 +284,7 @@ import {
   builtInThemeFonts,
   txbxHasStructuredContent,
 } from './parse-props'
+import { styledCell } from './table-style-cells'
 import {
   effectiveLineFormat,
   effectiveParaFormat,
@@ -297,6 +304,7 @@ import {
   type ResolveDiff,
 } from './resolve-props'
 import {
+  dropDoctype,
   parseComments,
   parseNumbering,
   parseProtection,
@@ -454,7 +462,7 @@ export async function parseDocx(
       throw new Error(`OpenDocument file (${mime}), not OOXML — save as .docx to open`)
     throw new Error('not a docx: missing word/document.xml')
   }
-  const documentXml = await zip.file(docPath)!.async('string')
+  const documentXml = dropDoctype(await zip.file(docPath)!.async('string'))
   if (options.expandAltChunks !== false) {
     const whole = await wholeBodyChunkDocx(zip, docPath, documentXml)
     if (whole) return parseDocx(whole, { ...options, expandAltChunks: false })
@@ -1230,6 +1238,24 @@ async function buildBlock(
   ctx: BuildContext,
   zoteroField?: ZoteroFieldParagraph,
 ): Promise<Block> {
+  const block = await buildBlockOf(el, index, xml, ctx, zoteroField)
+  // a picture paragraph inserted or deleted as a whole (its runs in w:ins /
+  // w:del, its mark marked too) is a block revision: hidden in No Markup,
+  // removed or kept as a unit by Accept / Reject
+  if (block.type === 'image' && !block.blockRevision && el.name === 'w:p') {
+    const revision = pictureParagraphRevision(xml)
+    if (revision) block.blockRevision = revision
+  }
+  return block
+}
+
+async function buildBlockOf(
+  el: BodyElement,
+  index: number,
+  xml: string,
+  ctx: BuildContext,
+  zoteroField?: ZoteroFieldParagraph,
+): Promise<Block> {
   const base = { id: `b${index}`, docxIndex: index, originalXml: xml }
 
   if (el.name === 'w:ins' || el.name === 'w:del') {
@@ -1239,11 +1265,13 @@ async function buildBlock(
       (entry) => entry.name === 'w:p' || entry.name === 'w:tbl',
     )
     if (child) {
+      // the wrapper is the deletion: the text it holds reads as the block's own
+      const childXml = el.name === 'w:del' ? liveTextOfDeletedBlock(child.xml) : child.xml
       // wrapper offsets keep sectionAt on the right section for the inner block
       const inner = await buildBlock(
         { name: child.name, start: el.start, end: el.end },
         index,
-        child.xml,
+        childXml,
         ctx,
       )
       let revisionAttrs: Record<string, string> = {}
@@ -6382,6 +6410,10 @@ function extractTableModel(
   const widthFields = tableWidthFields(tbl, declared, rows, rowTcws)
   const effBorders = tblBorders ?? styleTable?.borders
   const model: TableModel = { rows, ...widthFields }
+  // lines the table only has from its style are drawn, never written back as its own
+  if (!tblBorders && styleTable?.borders) model.bordersFromStyle = true
+  const rowBandSize = rowBandSizeOf(tblPrNode)
+  if (rowBandSize) model.rowBandSize = rowBandSize
   if (effCellMar) model.cellMarTwips = effCellMar
   if (cellSpacing) model.cellSpacingTwips = cellSpacing
   if (tblFill) model.fill = tblFill
@@ -6610,60 +6642,54 @@ function applyTableStyleDisplay(
   const ts = styleId ? ctx.styles.get(styleId)?.tableDisplay : undefined
   if (!ts) return
 
-  const { firstRowOn, lastRowOn, firstColOn, lastColOn, hBandOn } = tblLookFlags(tblPr)
+  const look = tableLookOf(tblPr)
   const bandSize = rowBandSizeOf(tblPr) ?? ts.rowBandSize ?? 1
-
   const totalCols = Math.max(
     ...rows.map((row) => row.reduce((sum, c) => sum + (c.colSpan ?? 1), 0)),
   )
-  rows.forEach((row, r) => {
-    const isFirst = firstRowOn && r === 0
-    const isLast = lastRowOn && r === rows.length - 1
-    const bandRow = firstRowOn ? r - 1 : r
-    const band1 = hBandOn && bandRow >= 0 && Math.floor(bandRow / bandSize) % 2 === 0
-    const band2 = hBandOn && bandRow >= 0 && !band1
-    const bandFill = band1 ? ts.band1Fill : band2 ? ts.band2Fill : undefined
+  // the grid column each cell starts on, for the vertical merges below it
+  const starts = rows.map((row) => {
     let col = 0
-    for (const cell of row) {
+    return row.map((cell) => {
+      const at = col
+      col += cell.colSpan ?? 1
+      return at
+    })
+  })
+  const continues = (r: number, col: number) =>
+    rows[r]?.some((cell, c) => starts[r]![c] === col && cell.vMerge === 'continue') ?? false
+  rows.forEach((row, r) => {
+    row.forEach((cell, c) => {
+      const col = starts[r]![c]!
       const span = cell.colSpan ?? 1
-      // Word's conditional-format precedence: rows beat columns, all beat bands/whole-table
-      const conds = [
-        isFirst ? ts.firstRow : undefined,
-        isLast ? ts.lastRow : undefined,
-        firstColOn && col === 0 ? ts.firstCol : undefined,
-        lastColOn && col + span === totalCols ? ts.lastCol : undefined,
-        band1 ? ts.band1Horz : band2 ? ts.band2Horz : undefined,
-      ]
-      col += span
-      if (cell.fill === undefined) {
-        cell.fill = conds.find((c) => c?.fill)?.fill ?? bandFill ?? ts.fill ?? undefined
-      }
-      const bold = conds.some((c) => c?.bold) || ts.wholeTable?.bold
-      if (bold) {
+      let rowSpan = 1
+      if (cell.vMerge === 'restart') while (continues(r + rowSpan, col)) rowSpan++
+      // the style's look goes on the style layer: the cell's own w:shd and
+      // w:tcBorders stay the only formatting of its own, and only they are saved
+      const styled = styledCell(ts, look, {
+        row: r,
+        rowSpan,
+        rows: rows.length,
+        col,
+        span,
+        cols: totalCols,
+        bandSize,
+      })
+      if (styled.fill) cell.styleFill = styled.fill
+      if (styled.borders) cell.styleBorders = styled.borders
+      if (styled.bold) {
         cell.styleBold = true
         if (cell.bold === undefined) cell.bold = true
       }
-      const color = conds.find((c) => c?.color)?.color ?? ts.wholeTable?.color
-      if (color) {
-        cell.styleColor = color
-        if (!cell.color) cell.color = color
+      if (styled.color) {
+        cell.styleColor = styled.color
+        if (!cell.color) cell.color = styled.color
       }
-      // per side, the first matching condition wins; explicit tcBorders/tcMar stay on top
-      const condBorders = conds.reduceRight<CellBorders>(
-        (acc, c) => (c?.borders ? { ...acc, ...c.borders } : acc),
-        {},
-      )
-      if (Object.keys(condBorders).length > 0) {
-        cell.borders = { ...condBorders, ...(cell.borders ?? {}) }
+      // explicit tcMar stays on top
+      if (styled.cellMarTwips) {
+        cell.cellMarTwips = { ...styled.cellMarTwips, ...(cell.cellMarTwips ?? {}) }
       }
-      const condMar = conds.reduceRight<CellMargins>(
-        (acc, c) => (c?.cellMarTwips ? { ...acc, ...c.cellMarTwips } : acc),
-        {},
-      )
-      if (Object.keys(condMar).length > 0) {
-        cell.cellMarTwips = { ...condMar, ...(cell.cellMarTwips ?? {}) }
-      }
-    }
+    })
   })
 }
 

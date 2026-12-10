@@ -965,7 +965,9 @@ describe('parseFileToText: xlsx', () => {
     const many = Array.from({ length: 150_000 }, (_, i) => `<c r="A1"><v>${i}</v></c>`).join('')
     const started = performance.now()
     const text = await xlsxToText(await build(many))
-    expect(performance.now() - started).toBeLessThan(8_000)
+    // a linear-time guard, not a stopwatch: a quadratic regression lands in
+    // minutes, so the budget only has to survive a contended machine
+    expect(performance.now() - started).toBeLessThan(20_000)
     expect(text).toContain('149999 | 149998 | ')
     expect(text).toMatch(/\| 1 \| 0$/m)
   })

@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AI_DEFAULT_USER_AGENT, aiFetch, setAiUserAgent, setRescueFetch } from '../src/fetch'
+import {
+  AI_DEFAULT_USER_AGENT,
+  aiFetch,
+  setAiUserAgent,
+  setOneDeskAppId,
+  setRescueFetch,
+} from '../src/fetch'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   setRescueFetch(null)
   setAiUserAgent(AI_DEFAULT_USER_AGENT)
+  setOneDeskAppId(null)
 })
 
 function sentHeaders(fetchMock: ReturnType<typeof vi.fn>): Headers {
@@ -20,6 +27,49 @@ describe('aiFetch', () => {
     const headers = sentHeaders(fetchMock)
     expect(headers.get('user-agent')).toBe('OneDesk')
     expect(headers.get('authorization')).toBe('Bearer k')
+  })
+
+  it('tags onedesk-keyed OneDesk proxy requests with the app id and nothing else', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok'))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('ONEDESK_NATIVE_WAF', '0')
+    setOneDeskAppId('gapp_test')
+    const app = () => sentHeaders(fetchMock).get('x-onedesk-app')
+
+    await aiFetch('https://onedesk.jiulu.ltd/api/llm_proxy/v1/chat/completions', {
+      headers: { Authorization: 'Bearer onedesk-abc' },
+    })
+    expect(app()).toBe('gapp_test')
+
+    fetchMock.mockClear()
+    await aiFetch('https://onedesk.jiulu.ltd/api/anthropic/v1/messages', {
+      headers: { 'x-api-key': 'onedesk-abc' },
+    })
+    expect(app()).toBe('gapp_test')
+
+    fetchMock.mockClear()
+    await aiFetch('https://onedesk.jiulu.ltd/api/llm_proxy/v1/chat/completions', {
+      headers: { Authorization: 'Bearer sk-byok' },
+    })
+    expect(app()).toBeNull()
+
+    fetchMock.mockClear()
+    await aiFetch('https://api.openai.com/v1/chat/completions', {
+      headers: { Authorization: 'Bearer onedesk-abc' },
+    })
+    expect(app()).toBeNull()
+    vi.unstubAllEnvs()
+  })
+
+  it('sends no app header when the build supplies no app id', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok'))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('ONEDESK_NATIVE_WAF', '0')
+    await aiFetch('https://onedesk.jiulu.ltd/api/llm_proxy/v1/chat/completions', {
+      headers: { Authorization: 'Bearer onedesk-abc' },
+    })
+    expect(sentHeaders(fetchMock).get('x-onedesk-app')).toBeNull()
+    vi.unstubAllEnvs()
   })
 
   it('lets the host refine the user agent and never overrides an explicit one', async () => {

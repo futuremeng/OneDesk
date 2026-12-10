@@ -159,6 +159,7 @@ import { escapeXmlAttr, escapeXmlText } from './xml-utils'
 import {
   buildContentControlXml,
   nextContentControlId,
+  splitContentControlHalves,
   type ContentControlSpec,
 } from './content-control'
 import {
@@ -2406,10 +2407,23 @@ export async function saveDocx(
       // resolves it as a tracked change on a paragraph. A paragraph without
       // run marks of its own (a deleted image paragraph has none to carry
       // the strikethrough) stays on the wrapper.
-      if (/^<w:p[\s/>]/.test(xml) && new RegExp(`<w:${revision.kind}[\\s>]`).test(xml)) {
-        xml = markParagraphRevision(xml, revision.kind, attrs)
+      // a control that opens or closes on this block stays around the record
+      const { head, body, tail } = splitContentControlHalves(xml)
+      if (/^<w:p[\s/>]/.test(body) && new RegExp(`<w:${revision.kind}[\\s>]`).test(body)) {
+        xml = head + markParagraphRevision(body, revision.kind, attrs) + tail
+      } else if (revision.kind === 'ins' && isLoneParagraph(body) && /<w:r[\s>]/.test(body)) {
+        // Word stops responding on a table of contents under one insertion around its paragraphs
+        const open = `<w:ins${attrs}>`
+        xml = head + markParagraphRevision(wrapRuns(body, open, '</w:ins>'), 'ins', attrs) + tail
       } else {
-        xml = `<w:${revision.kind}${attrs}>${xml}</w:${revision.kind}>`
+        // Word does not open a file with live text (w:t) inside a deletion
+        const held =
+          revision.kind === 'del'
+            ? body.replace(/<(\/?)w:(t|instrText)(?=[\s>/])/g, (_, slash: string, name: string) =>
+                name === 't' ? `<${slash}w:delText` : `<${slash}w:delInstrText`,
+              )
+            : body
+        xml = `${head}<w:${revision.kind}${attrs}>${held}</w:${revision.kind}>${tail}`
       }
     }
     if (fbDocxIndex !== undefined && fb.kind !== 'original') {
@@ -3948,8 +3962,8 @@ function removeQualifiedAttributes(
 
 /**
  * settings.xml removeDateAndTime: Word saves comments and tracked changes with no
- * w:date (none of the user files carrying the flag has one) and no comment
- * dateUtc. Only the attributes go; a content control's <w:date> element stays.
+ * w:date and no comment dateUtc while the flag is set. Only the attributes go;
+ * a content control's <w:date> element stays.
  */
 async function scrubCommentAndRevisionDates(zip: JSZip): Promise<void> {
   for (const [name, entry] of Object.entries(zip.files)) {
@@ -4101,12 +4115,42 @@ export function nextBookmarkIdAllocator(documentXml: string): (name: string) => 
  * drops the paragraph, reject keeps it. An existing record of the same kind
  * is left alone.
  */
+const RUN_TAG = /<(\/?)w:r(?=[\s>/])[^>]*?(\/?)>/g
+
+/** one paragraph with no paragraph inside it */
+export function isLoneParagraph(xml: string): boolean {
+  return /^<w:p[\s>]/.test(xml) && !/<w:p[\s>]/.test(xml.slice(4))
+}
+
+/** each outermost run of a fragment between `open` and `close` */
+export function wrapRuns(xml: string, open: string, close: string): string {
+  let out = ''
+  let kept = 0
+  let depth = 0
+  for (const tag of xml.matchAll(RUN_TAG)) {
+    const closing = tag[1] === '/'
+    if (tag[2] === '/' || (closing && depth === 0)) continue
+    if (!closing && depth++ === 0) {
+      out += xml.slice(kept, tag.index) + open
+      kept = tag.index
+    } else if (closing && --depth === 0) {
+      const end = tag.index + tag[0].length
+      out += xml.slice(kept, end) + close
+      kept = end
+    }
+  }
+  return out + xml.slice(kept)
+}
+
 function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs: string): string {
   const record = `<w:${kind}${attrs}/>`
   const selfClosed = /^<w:p\/>/.test(paragraphXml)
   const open = selfClosed ? '<w:p>' : paragraphXml.slice(0, paragraphXml.indexOf('>') + 1)
   const rest = selfClosed ? paragraphXml.slice('<w:p/>'.length) : paragraphXml.slice(open.length)
-  const pPrAt = rest.search(/<w:pPr(?:\s|>)/)
+  const pPrAt = rest.search(/<w:pPr(?:\s|>|\/)/)
+  const empty = pPrAt === -1 ? null : /^<w:pPr(?:\s[^>]*)?\/>/.exec(rest.slice(pPrAt))
+  if (empty)
+    return `${open}${rest.slice(0, pPrAt)}<w:pPr><w:rPr>${record}</w:rPr></w:pPr>${rest.slice(pPrAt + empty[0].length)}`
   if (pPrAt !== -1) {
     // already marked: a redline saved again must not grow a second record
     const marked = new RegExp(`<w:rPr[\\s>]((?:(?!</w:rPr>)[\\s\\S])*)<w:${kind}[\\s/]`).test(rest)
@@ -4120,6 +4164,8 @@ function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs:
   if (rPrAt !== -1 && (pPrCloseAt === -1 || rPrAt < pPrCloseAt)) {
     // CT_ParaRPr order: w:ins/w:del come first
     const rPrOpenEnd = rest.indexOf('>', rPrAt) + 1
+    if (rest[rPrOpenEnd - 2] === '/')
+      return `${open}${rest.slice(0, rPrOpenEnd - 2)}>${record}</w:rPr>${rest.slice(rPrOpenEnd)}`
     return open + rest.slice(0, rPrOpenEnd) + record + rest.slice(rPrOpenEnd)
   }
   // no rPr yet: it goes before a pPrChange if one is there (CT_PPr order),

@@ -1,5 +1,11 @@
+import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
 import { basename, join } from 'node:path'
 import { realpathSync } from 'node:fs'
+import {
+  createWhiteboardView,
+  requestWhiteboardClose,
+  whiteboardIsDirty,
+} from '../../../whiteboard/src/main/whiteboard-main'
 import { app, BrowserWindow, shell, WebContentsView } from 'electron'
 import type { Rectangle, WebContents } from 'electron'
 
@@ -374,6 +380,8 @@ export class TabManager {
         return markdownIsDirty(wc.id)
       case 'html':
         return htmlIsDirty(wc.id)
+      case 'whiteboard':
+        return whiteboardIsDirty(wc.id)
       case 'slides':
         return slidesIsDirty(wc.id)
       case 'docs':
@@ -545,6 +553,42 @@ export class TabManager {
     return id
   }
 
+  openWhiteboardTab(openPath?: string, folder?: string): string {
+    const view = createWhiteboardView(openPath, folder)
+    const id = `t${this.nextId++}`
+    this.shellWindow.contentView.addChildView(view)
+    view.setVisible(false)
+    this.tabs.push({
+      id,
+      lastActiveAt: Date.now(),
+      kind: 'whiteboard',
+      view,
+      title: openPath ? basename(openPath) : this.untitled('whiteboard', WHITEBOARD_NAME),
+      filePath: openPath,
+    })
+    this.activateTab(id)
+    return id
+  }
+
+  activeWhiteboardTab() {
+    const tab = this.tabs.find((item) => item.id === this.activeId)
+    return tab?.kind === 'whiteboard' && tab.view
+      ? { id: tab.id, webContents: tab.view.webContents, filePath: tab.filePath }
+      : undefined
+  }
+
+  findWhiteboardTabByPath(path: string): string | undefined {
+    return this.findTabOfKindByPath('whiteboard', path)
+  }
+
+  dirtyWhiteboardTabs(): Array<{ id: string; webContents: WebContents }> {
+    return this.tabs.flatMap((tab) =>
+      tab.kind === 'whiteboard' && tab.view && whiteboardIsDirty(tab.view.webContents.id)
+        ? [{ id: tab.id, webContents: tab.view.webContents }]
+        : [],
+    )
+  }
+
   openHtmlTab(openPath?: string): string {
     const view = createHtmlView(openPath)
     const id = `t${this.nextId++}`
@@ -603,6 +647,14 @@ export class TabManager {
     this.onChanged()
   }
 
+  /** ⇧⌘] / Ctrl+Tab and back (tab-keys.ts): the next tab in strip order, wrapping round */
+  activateAdjacentTab(step: 1 | -1): void {
+    if (this.tabs.length < 2) return
+    const index = this.tabs.findIndex((t) => t.id === this.activeId)
+    const next = this.tabs[(index + step + this.tabs.length) % this.tabs.length]!
+    this.activateTab(next.id)
+  }
+
   /** Hand keyboard focus to the active tab's view. The click that opened or
    *  switched a tab lands on the chrome webContents (tab strip, Home list),
    *  and a WebContentsView made visible does not take focus on its own — so
@@ -626,7 +678,11 @@ export class TabManager {
   refreshActiveTargets(): void {
     const target = this.tabs.find((t) => t.id === this.activeId)
     if (!target) return
-    setActiveDocsResolver(target.kind === 'docs' ? () => target.view!.webContents : () => null)
+    setActiveDocsResolver(() => {
+      // the window's `closed` teardown nulls views while the docs tab stays active
+      const wc = target.kind === 'docs' ? target.view?.webContents : undefined
+      return wc && !wc.isDestroyed() ? wc : null
+    })
     if (target.kind === 'sheets' && target.view) setActiveSheetsWebContents(target.view.webContents)
     if (target.kind === 'slides' && target.view) setActiveSlidesWebContents(target.view.webContents)
     this.applyMenuFor(target.present ? 'home' : target.kind)
@@ -772,7 +828,9 @@ export class TabManager {
               ? requestHtmlClose
               : tab.kind === 'slides' && slidesIsDirty(tab.view.webContents.id)
                 ? requestSlidesClose
-                : null)
+                : tab.kind === 'whiteboard' && whiteboardIsDirty(tab.view.webContents.id)
+                  ? requestWhiteboardClose
+                  : null)
     // docs dirty state lives in the renderer and needs an async query; skip the guard when clean (avoids a flash activation)
     if (!closeGuard && tab.kind === 'docs' && tab.view) {
       this.closingIds.add(id)
@@ -1119,6 +1177,8 @@ function createViewFor(kind: TabKind, filePath: string | undefined): WebContents
       return createMarkdownView(filePath)
     case 'html':
       return createHtmlView(filePath)
+    case 'whiteboard':
+      return createWhiteboardView(filePath)
     default:
       return null
   }

@@ -22,7 +22,7 @@
   "dependencies": {
     "@onedesk/pptx-engine": "*",
     "@onedesk/zip-gate": "*",
-    "fast-xml-parser": "^5.12.0",
+    "fast-xml-parser": "^5.12.1",
     "jszip": "^3.10.1",
     "utif2": "^4.1.0",
     "@onedesk/agent-core": "*"

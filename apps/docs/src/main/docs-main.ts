@@ -2682,7 +2682,7 @@ const tMain = createI18n({
     btnCloseAnyway: 'Trotzdem schließen',
     autosaveFoundTitle: 'Wiederhergestellte Version gefunden',
     autosaveDiskNewer:
-      'Hinweis: Die Datei auf dem Datenträger wurde nach dem Speichern dieser Wiederherstellungskopie geändert. Beim Wiederherstellen werden diese neueren Änderungen ersetzt.',
+      'Hinweis: Die Datei auf dem Datenträger wurde nach dem Speichern dieser Wiederherstellunonedeskopie geändert. Beim Wiederherstellen werden diese neueren Änderungen ersetzt.',
     autosaveFoundBody:
       'Es gibt ungespeicherte Änderungen. Automatisch gespeicherte Version wiederherstellen?',
     autosaveRestore: 'Wiederherstellen',
@@ -7439,9 +7439,15 @@ async function archiveOriginal(filePath: string, hash: string, size: number): Pr
   // a copy larger than the whole cap would only evict every other original
   if (size > ORIGINALS_MAX_BYTES) return
   const dir = userDataPath('originals')
-  await mkdir(dir, { recursive: true })
-  const target = join(dir, `${hash}.docx`)
-  if (!existsSync(target)) await copyFile(filePath, target)
+  try {
+    await mkdir(dir, { recursive: true })
+    const target = join(dir, `${hash}.docx`)
+    if (!existsSync(target)) await copyFile(filePath, target)
+  } catch (err) {
+    // a safety copy only: a full disk or read-only profile must not fail the open
+    console.warn('[docs] original archive write failed:', err)
+    return
+  }
   void pruneOriginals(dir)
 }
 
@@ -7934,7 +7940,7 @@ async function loadDocx(
   // the archive keeps the on-disk original as-is (encrypted ones included: they
   // reopen with the user's password), so a bad save never loses the source file
   const hash = lazy?.hash ?? sha256Hex(original)
-  await archiveOriginal(filePath, hash, size)
+  if (!isHiddenExportPath(filePath)) await archiveOriginal(filePath, hash, size)
   const recovery = await maybeRecoverDocBytes(filePath, plainBytes)
   let bytes = recovery.bytes
   let recovered = recovery.recovered
