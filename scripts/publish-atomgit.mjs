@@ -12,11 +12,29 @@
 //   GET  /repos/{owner}/{repo}/releases/{tag}/upload_url?file_name=... -> {url, headers}
 //   PUT  {url} with those headers                           -> attach asset
 // Re-running is a no-op for files already attached under the same name.
+//
+// When any of the uploaded files is an electron-updater channel file
+// (latest-mac.yml / latest.yml / latest-linux.yml) the script additionally
+// refreshes the ROLLING FEED release (tag `latest`, override with
+// ATOMGIT_FEED_TAG): the same channel files, rewritten so their `path:`/`url:`
+// entries point at the versioned tag directory this run mirrored, replace the
+// previous ones there. That gives the packaged app's generic-provider feed a
+// base URL that stays valid across releases
+// (https://atomgit.com/<owner>/<repo>/releases/download/latest/) while the
+// installers themselves keep downloading from their real tag directory.
+// Old channel files on the feed release are deleted before the new ones go
+// up, so a re-run converges instead of piling up duplicates.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { rewriteFeedAssetUrls } = require('./update-feed-utils.cjs');
 
 const API = 'https://api.atomgit.com/api/v5';
+const WEB = 'https://atomgit.com';
 
 function die(msg) {
   console.error(`::error::${msg}`);
@@ -104,41 +122,26 @@ if (found.status === 200 && found.json?.tag_name) {
   die(`release lookup failed: HTTP ${found.status} ${found.text.slice(0, 500)}`);
 }
 
-// 2. Attach every file that is not already on the release under its name.
-const attached = new Set((release.assets || []).map((a) => a.name));
-for (const file of files) {
-  const fileName = path.basename(file);
-  if (attached.has(fileName)) {
-    console.log(`skip ${fileName} (already attached)`);
-    continue;
-  }
-  const up = await api(
-    `/repos/${owner}/${repo}/releases/${encodeURIComponent(tag)}/upload_url` +
-      `?access_token=${encodeURIComponent(token)}&file_name=${encodeURIComponent(fileName)}`,
-  );
-  if (up.status !== 200 || !up.json?.url) {
-    die(`upload_url for ${fileName} failed: HTTP ${up.status} ${up.text.slice(0, 500)}`);
-  }
-  const { url, headers } = up.json;
-  const size = fs.statSync(file).size;
-  // AtomGit intermittently answers 502 on the storage PUT; retry per file
-  // with a fresh upload_url each time before giving up on the mirror
+// The documented upload_url -> PUT handshake, with the storage backend's
+// intermittent 502s/stalls retried per file using a fresh upload_url each
+// time before giving up.
+async function putAsset(releaseTag, fileName, filePath) {
+  const size = fs.statSync(filePath).size;
   let put;
   for (let attempt = 1; ; attempt++) {
-    let target = { url, headers };
-    if (attempt > 1) {
-      const fresh = await api(
-        `/repos/${owner}/${repo}/releases/${encodeURIComponent(tag)}/upload_url` +
-          `?access_token=${encodeURIComponent(token)}&file_name=${encodeURIComponent(fileName)}`,
-      );
-      target = fresh.json || {};
+    const up = await api(
+      `/repos/${owner}/${repo}/releases/${encodeURIComponent(releaseTag)}/upload_url` +
+        `?access_token=${encodeURIComponent(token)}&file_name=${encodeURIComponent(fileName)}`,
+    );
+    if (up.status !== 200 || !up.json?.url) {
+      die(`upload_url for ${fileName} failed: HTTP ${up.status} ${up.text.slice(0, 500)}`);
     }
-    let put;
+    const { url, headers } = up.json;
     try {
-      put = await fetch(target.url, {
+      put = await fetch(url, {
         method: 'PUT',
-        headers: { ...target.headers, 'Content-Length': String(size) },
-        body: Readable.toWeb(fs.createReadStream(file)),
+        headers: { ...headers, 'Content-Length': String(size) },
+        body: Readable.toWeb(fs.createReadStream(filePath)),
         duplex: 'half',
         // the storage backend intermittently stalls mid-PUT and node fetch has
         // no default timeout; a hung attempt must not eat the retry budget
@@ -158,4 +161,91 @@ for (const file of files) {
   console.log(`uploaded ${fileName} (${(size / 1024 / 1024).toFixed(1)} MB)`);
 }
 
-console.log(`AtomGit release ready: https://atomgit.com/${owner}/${repo}/releases`);
+// 2. Attach every file that is not already on the release under its name.
+const attached = new Set((release.assets || []).map((a) => a.name));
+for (const file of files) {
+  const fileName = path.basename(file);
+  if (attached.has(fileName)) {
+    console.log(`skip ${fileName} (already attached)`);
+    continue;
+  }
+  await putAsset(tag, fileName, file);
+}
+
+// 3. Rolling update-feed release (tag `latest`): electron-updater's generic
+//    provider reads `{feed base}/latest-mac.yml` etc., and a versioned release
+//    directory goes stale the moment the next version ships. This release is
+//    the one stable path: its channel files are copies rewritten to absolute
+//    asset URLs under the tag directory mirrored above, and the previous
+//    channel files are deleted first so reruns converge. Installations baked
+//    with ONEDESK_UPDATE_URL=<...>/releases/download/latest/ therefore keep
+//    seeing the newest release forever, while downloads still come from the
+//    real per-tag directory.
+const channelFiles = files.filter((f) => /^latest[^/]*\.yml$/.test(path.basename(f)));
+if (channelFiles.length > 0) {
+  const feedTag = process.env.ATOMGIT_FEED_TAG || 'latest';
+  const feedDir = `${WEB}/${owner}/${repo}/releases/download/${tag}/`;
+  const foundFeed = await api(`/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}`);
+  let feed;
+  if (foundFeed.status === 200 && foundFeed.json?.tag_name) {
+    feed = foundFeed.json;
+    // delete the channel files this run replaces; anything else left on the
+    // feed release (should there be any) stays untouched
+    const replaceNames = new Set(channelFiles.map((f) => path.basename(f)));
+    for (const asset of feed.assets || []) {
+      if (!replaceNames.has(asset.name)) continue;
+      const del = await api(
+        `/repos/${owner}/${repo}/releases/${encodeURIComponent(feedTag)}/attach_files/${asset.id}` +
+          `?access_token=${encodeURIComponent(token)}`,
+        { method: 'DELETE' },
+      );
+      if (del.status !== 200) {
+        console.warn(`warn: could not delete stale feed asset ${asset.name}: HTTP ${del.status}`);
+      } else {
+        console.log(`deleted stale feed asset ${asset.name}`);
+      }
+    }
+  } else if (foundFeed.status === 404) {
+    const created = await api(
+      `/repos/${owner}/${repo}/releases?access_token=${encodeURIComponent(token)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tag_name: feedTag,
+          name: 'OneDesk 更新通道（滚动）',
+          body:
+            'electron-updater 滚动更新通道：每个版本发布时替换其中的 latest*.yml，指向最新版本的安装文件。普通下载请用带版本号的发行版。',
+          release_status: 'latest',
+          ...(commitish ? { target_commitish: commitish } : {}),
+        }),
+      },
+    );
+    if (created.status !== 200 || !created.json?.tag_name) {
+      die(`create feed release failed: HTTP ${created.status} ${created.text.slice(0, 500)}`);
+    }
+    feed = created.json;
+    console.log(`Created AtomGit feed release ${feedTag}`);
+  } else {
+    die(`feed release lookup failed: HTTP ${foundFeed.status} ${foundFeed.text.slice(0, 500)}`);
+  }
+  const keep = new Set((feed.assets || []).map((a) => a.name));
+  for (const file of channelFiles) {
+    const fileName = path.basename(file);
+    if (keep.has(fileName)) {
+      // the stale copy above could not be deleted; uploading under the same
+      // name would duplicate it on the release — leave the old one and say so
+      console.warn(`warn: stale feed asset ${fileName} still present, not replaced`);
+      continue;
+    }
+    const rewritten = rewriteFeedAssetUrls(fs.readFileSync(file, 'utf8'), feedDir);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-feed-'));
+    const tmp = path.join(tmpDir, fileName);
+    fs.writeFileSync(tmp, rewritten);
+    await putAsset(feedTag, fileName, tmp);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+  console.log(`update feed ready: ${WEB}/${owner}/${repo}/releases/download/${feedTag}/`);
+}
+
+console.log(`AtomGit release ready: ${WEB}/${owner}/${repo}/releases`);

@@ -59,6 +59,8 @@ jobs:
           ls -l artifacts
 
       - name: Publish to AtomGit releases
+        # also refreshes the rolling update-feed release (tag `latest`) when
+        # the downloaded assets carry latest*.yml, same as release.yml's leg
         if: steps.gate.outputs.present == '1'
         env:
           TAG: ${{ inputs.tag }}
