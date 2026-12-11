@@ -101,10 +101,28 @@ function refreshFeedEntries(text, filesByName) {
   return lines.join('\n')
 }
 
+/** Point a generated latest*.yml at one fixed release directory even though
+ * its assets live under a different (versioned) one: the rolling AtomGit feed
+ * release serves the channel file from a stable path, while electron-updater
+ * resolves the yml's relative `path:`/`url:` entries against the channel
+ * file's own directory. Making them absolute there keeps the downloads aimed
+ * at the real tag directory. Entries that already carry a scheme pass through
+ * untouched; indentation, sha512 and size lines are preserved as-is. */
+function rewriteFeedAssetUrls(text, assetBaseUrl) {
+  const base = `${String(assetBaseUrl).replace(/\/+$/, '')}/`
+  // matches the yaml list marker too: files entries look like `  - url: x`
+  return text.replace(
+    /^([ \t]*(?:-[ \t]+)?)((?:url|path):)[ \t]*([^\s#]+)/gm,
+    (match, prefix, key, value) =>
+      value.includes('://') ? match : `${prefix}${key} ${base}${value}`,
+  )
+}
+
 module.exports = {
   ymlVersion,
   semverNewer,
   assertPromotable,
   releaseUploadDecision,
   refreshFeedEntries,
+  rewriteFeedAssetUrls,
 }

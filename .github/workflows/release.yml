@@ -17,12 +17,18 @@
 #   Windows ONEDESK_WIN_SIGN_MODE ("test" | "production") plus the
 #           scripts/win-sign.cjs env contract enables in-package signing;
 #           unset keeps everything unsigned.
-#   Feed    ONEDESK_UPDATE_URL points the packaged app's electron-updater at a
-#           generic CDN feed. Until jiulu.ltd serves its own /releases/
-#           directory this stays unset: builds carry no auto-update feed and
-#           the updater falls back to the download page. The generated
-#           latest*.yml files ride along on each release so a future static
-#           feed (or a sync job to onedesk.jiulu.ltd) can consume them verbatim.
+#   Feed    ONEDESK_UPDATE_URL points the packaged app's electron-updater at
+#           its generic static feed. Every build job now defaults it to the
+#           rolling AtomGit feed release
+#           (https://atomgit.com/futuremeng/OneDesk/releases/download/latest/),
+#           a non-secret URL that stays valid across releases: the
+#           atomgit-release job's scripts/publish-atomgit.mjs keeps the
+#           latest*.yml channel files on that release pointed at each new
+#           version's tag directory (the versioned release directories keep
+#           their own plain copies as artifacts). Set the repo variable
+#           ONEDESK_UPDATE_URL to override the default (e.g. while migrating
+#           to a self-hosted jiulu.ltd feed); without any of it the build
+#           still packages, just with no auto-update feed.
 #
 # Linux arm64 and Windows arm64 have config support only (ONEDESK_LINUX_ARM64
 # / ONEDESK_WIN_ARM64 in electron-builder.cjs) and are deliberately not in the
@@ -101,6 +107,10 @@ jobs:
       # APPLE_ID: ${{ secrets.APPLE_ID }}
       # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       # APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      # Auto-update feed base baked into app-update.yml by electron-builder
+      # (generic provider). Default: the rolling AtomGit feed release that
+      # publish-atomgit.mjs refreshes per release — see the header comment.
+      ONEDESK_UPDATE_URL: ${{ vars.ONEDESK_UPDATE_URL || 'https://atomgit.com/futuremeng/OneDesk/releases/download/latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,8 +173,8 @@ jobs:
     timeout-minutes: 90
     env:
       # ONEDESK_WIN_SIGN_MODE: production  # plus the scripts/win-sign.cjs env contract
-      # ONEDESK_UPDATE_URL: ${{ secrets.ONEDESK_UPDATE_URL }}
-      {}
+      # Auto-update feed base (default: rolling AtomGit feed release, see header).
+      ONEDESK_UPDATE_URL: ${{ vars.ONEDESK_UPDATE_URL || 'https://atomgit.com/futuremeng/OneDesk/releases/download/latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -227,8 +237,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
-      # ONEDESK_UPDATE_URL: ${{ secrets.ONEDESK_UPDATE_URL }}
-      {}
+      # Auto-update feed base (default: rolling AtomGit feed release, see header).
+      ONEDESK_UPDATE_URL: ${{ vars.ONEDESK_UPDATE_URL || 'https://atomgit.com/futuremeng/OneDesk/releases/download/latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -418,6 +428,9 @@ jobs:
           ls -l artifacts
 
       - name: Publish to AtomGit releases
+        # Also refreshes the rolling update-feed release (tag `latest`) when
+        # the artifacts carry latest*.yml — that release is the stable feed
+        # base baked into the app by ONEDESK_UPDATE_URL above.
         if: steps.gate.outputs.present == '1'
         env:
           TAG: ${{ needs.version.outputs.tag }}

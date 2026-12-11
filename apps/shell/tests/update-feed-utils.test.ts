@@ -10,6 +10,7 @@ const {
   assertPromotable,
   releaseUploadDecision,
   refreshFeedEntries,
+  rewriteFeedAssetUrls,
 } = require('../../../scripts/update-feed-utils.cjs')
 
 /** Promote-workflow guard: stable may only move forward (unless forced). */
@@ -116,5 +117,37 @@ describe('update-feed-utils', () => {
     expect(out).toContain('  - url: OneDesk-0.12.29-arm64.dmg\n    sha512: NEW==\n    size: 2')
     expect(out).toContain('  - url: OneDesk-0.12.29-mac.zip\n    sha512: ZIP==\n    size: 10')
     expect(out).toContain('path: OneDesk-0.12.29-mac.zip\nsha512: ZIP==')
+  })
+
+  it('points rolling-feed yml assets at their real release directory', () => {
+    const feed = [
+      'version: 0.14.3',
+      'files:',
+      '  - url: OneDesk-0.14.3-arm64-mac.zip',
+      '    sha512: ZIP==',
+      '    size: 10',
+      'path: OneDesk.Setup.0.14.3.exe',
+    ].join('\n')
+    const out = rewriteFeedAssetUrls(
+      feed,
+      'https://atomgit.com/futuremeng/OneDesk/releases/download/v0.14.3/',
+    )
+    expect(out).toContain(
+      '  - url: https://atomgit.com/futuremeng/OneDesk/releases/download/v0.14.3/OneDesk-0.14.3-arm64-mac.zip\n    sha512: ZIP==',
+    )
+    expect(out).toContain(
+      'path: https://atomgit.com/futuremeng/OneDesk/releases/download/v0.14.3/OneDesk.Setup.0.14.3.exe',
+    )
+  })
+
+  it('leaves already-absolute entries and non-asset keys alone', () => {
+    const feed = [
+      'version: 0.14.3',
+      'path: https://example.com/already/absolute.exe',
+      'sha512: KEEP==',
+    ].join('\n')
+    expect(rewriteFeedAssetUrls(feed, 'https://atomgit.com/futuremeng/OneDesk')).toBe(feed)
+    // a base URL with a trailing slash must not double one
+    expect(rewriteFeedAssetUrls('path: x.exe', 'https://b/')).toBe('path: https://b/x.exe')
   })
 })

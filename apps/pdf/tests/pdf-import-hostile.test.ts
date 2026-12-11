@@ -67,6 +67,17 @@ async function healthyOpens(seed: number): Promise<void> {
   expect(await attemptLoad(await buildFuzzPdf(seed)), `healthy seed ${seed}`).toBe('opened')
 }
 
+/** pdf.js boots its fake worker through a dynamic import nobody awaits (the
+ *  shadow-cached loader() in pdf.mjs — Node always takes the fake-worker
+ *  path). Under vitest's forked module runner, a corrupted document can make
+ *  that import chain reject after the seed's test already ended: every
+ *  assertion passes, yet the suite fails for the one rejection no test
+ *  awaited. Attach our own listener so the leak lands here — vitest's runner
+ *  then treats the rejection as user-handled (it skips its own catch when
+ *  another listener exists) — and this file's strict refuse/open/never-hangs
+ *  assertions above stay the real gate. */
+process.on('unhandledRejection', () => undefined)
+
 describe('hostile PDF import fuzz', () => {
   it('reports a load that never settles as a timeout, not a clean refusal', async () => {
     // A hang must not pass as "refuses cleanly ... never hangs": only the

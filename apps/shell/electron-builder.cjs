@@ -4,10 +4,14 @@
  * the repo).
  *
  * ONEDESK_UPDATE_URL — public base URL of the update channel (the generic
- * provider prefix that serves latest.yml / latest-mac.yml). Required for
- * release builds; CI provides it as a repository secret. For local release
- * builds put it in apps/shell/electron-builder.env (gitignored) — the
- * electron-builder CLI loads that file automatically.
+ * provider prefix that serves latest.yml / latest-mac.yml). Release CI
+ * defaults it to the rolling AtomGit feed release
+ * (https://atomgit.com/futuremeng/OneDesk/releases/download/latest/) — a
+ * non-secret URL whose channel files scripts/publish-atomgit.mjs refreshes
+ * per release; override with the repo variable ONEDESK_UPDATE_URL when a
+ * self-hosted feed takes over. For local release builds put it in
+ * apps/shell/electron-builder.env (gitignored) — the electron-builder CLI
+ * loads that file automatically.
  *
  * When the variable is unset (forks, PR smoke builds, plain local packaging)
  * the publish config is omitted: electron-builder then bakes no
@@ -34,7 +38,15 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, writeFileSync } = require('node:fs')
+const {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs')
 const { join } = require('node:path')
 
 function normalizeHttpsBaseUrl(name, value) {
@@ -53,10 +65,7 @@ function normalizeHttpsBaseUrl(name, value) {
 const updateUrl = process.env.ONEDESK_UPDATE_URL
 const ga4MeasurementId = process.env.ONEDESK_GA4_MEASUREMENT_ID
 const ga4ApiSecret = process.env.ONEDESK_GA4_API_SECRET
-const fontCdnUrl = normalizeHttpsBaseUrl(
-  'ONEDESK_FONT_CDN_URL',
-  process.env.ONEDESK_FONT_CDN_URL,
-)
+const fontCdnUrl = normalizeHttpsBaseUrl('ONEDESK_FONT_CDN_URL', process.env.ONEDESK_FONT_CDN_URL)
 const onedeskAppId = (process.env.ONEDESK_ONEDESK_APP_ID || '').trim()
 
 // ONEDESK_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
@@ -406,7 +415,7 @@ function ensureThirdPartyNotices() {
 const fileAssocData = require('./file-associations.json')
 // `note` is prose for maintainers and fails electron-builder's entry schema;
 // the runtime reader (src/main/file-associations.ts) ignores it either way
-const FILE_ASSOCIATIONS = fileAssocData.associations.map(({ note, ...a }) => a)
+const FILE_ASSOCIATIONS = fileAssocData.associations.map(({ note: _note, ...a }) => a)
 const WIN_OPEN_WITH_ONLY_EXTS = new Set(fileAssocData.winOpenWithOnly)
 const FILE_ASSOC_ICONS = [...new Set(FILE_ASSOCIATIONS.map((a) => a.icon))]
 
@@ -591,8 +600,7 @@ const config = {
     // Slides' Slide Show > Record: the hardened runtime refuses the microphone without the
     // audio-input entitlement, and macOS asks for it with this text
     extendInfo: {
-      NSMicrophoneUsageDescription:
-        'OneDesk records your narration when you record a slide show.',
+      NSMicrophoneUsageDescription: 'OneDesk records your narration when you record a slide show.',
     },
     notarize: true,
     extraResources: [
