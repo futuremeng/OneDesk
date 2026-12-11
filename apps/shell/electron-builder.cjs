@@ -415,7 +415,7 @@ function ensureThirdPartyNotices() {
 const fileAssocData = require('./file-associations.json')
 // `note` is prose for maintainers and fails electron-builder's entry schema;
 // the runtime reader (src/main/file-associations.ts) ignores it either way
-const FILE_ASSOCIATIONS = fileAssocData.associations.map(({ note, ...a }) => a)
+const FILE_ASSOCIATIONS = fileAssocData.associations.map(({ note: _note, ...a }) => a)
 const WIN_OPEN_WITH_ONLY_EXTS = new Set(fileAssocData.winOpenWithOnly)
 const FILE_ASSOC_ICONS = [...new Set(FILE_ASSOCIATIONS.map((a) => a.icon))]
 
