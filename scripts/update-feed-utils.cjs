@@ -111,8 +111,10 @@ function refreshFeedEntries(text, filesByName) {
 function rewriteFeedAssetUrls(text, assetBaseUrl) {
   const base = `${String(assetBaseUrl).replace(/\/+$/, '')}/`
   // matches the yaml list marker too: files entries look like `  - url: x`
-  return text.replace(/^([ \t]*(?:-[ \t]+)?)((?:url|path):)[ \t]*([^\s#]+)/gm, (match, prefix, key, value) =>
-    value.includes('://') ? match : `${prefix}${key} ${base}${value}`,
+  return text.replace(
+    /^([ \t]*(?:-[ \t]+)?)((?:url|path):)[ \t]*([^\s#]+)/gm,
+    (match, prefix, key, value) =>
+      value.includes('://') ? match : `${prefix}${key} ${base}${value}`,
   )
 }
 

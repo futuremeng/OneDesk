@@ -38,7 +38,15 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, writeFileSync } = require('node:fs')
+const {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs')
 const { join } = require('node:path')
 
 function normalizeHttpsBaseUrl(name, value) {
@@ -57,10 +65,7 @@ function normalizeHttpsBaseUrl(name, value) {
 const updateUrl = process.env.ONEDESK_UPDATE_URL
 const ga4MeasurementId = process.env.ONEDESK_GA4_MEASUREMENT_ID
 const ga4ApiSecret = process.env.ONEDESK_GA4_API_SECRET
-const fontCdnUrl = normalizeHttpsBaseUrl(
-  'ONEDESK_FONT_CDN_URL',
-  process.env.ONEDESK_FONT_CDN_URL,
-)
+const fontCdnUrl = normalizeHttpsBaseUrl('ONEDESK_FONT_CDN_URL', process.env.ONEDESK_FONT_CDN_URL)
 const onedeskAppId = (process.env.ONEDESK_ONEDESK_APP_ID || '').trim()
 
 // ONEDESK_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
@@ -595,8 +600,7 @@ const config = {
     // Slides' Slide Show > Record: the hardened runtime refuses the microphone without the
     // audio-input entitlement, and macOS asks for it with this text
     extendInfo: {
-      NSMicrophoneUsageDescription:
-        'OneDesk records your narration when you record a slide show.',
+      NSMicrophoneUsageDescription: 'OneDesk records your narration when you record a slide show.',
     },
     notarize: true,
     extraResources: [
