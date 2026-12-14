@@ -353,7 +353,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  *  chosen provider, its endpoint ids. */
 function changedProviderIds(fragment: Record<string, unknown>): string[] {
   const ids = new Set<string>()
-  if (isPlainObject(fragment.providers)) for (const id of Object.keys(fragment.providers)) ids.add(id)
+  if (isPlainObject(fragment.providers))
+    for (const id of Object.keys(fragment.providers)) ids.add(id)
   if (typeof fragment.provider === 'string') ids.add(fragment.provider)
   if (Array.isArray(fragment.customEndpoints)) {
     for (const e of fragment.customEndpoints) {
