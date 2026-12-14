@@ -219,8 +219,9 @@ for (const [name, asset] of attached) {
 //    directory goes stale the moment the next version ships. This release is
 //    the one stable path and now the SOLE holder of latest*.yml (see above):
 //    its channel files are copies rewritten to absolute asset URLs under the
-//    tag directory mirrored above, and stale copies are deleted first so
-//    reruns converge. Installations baked with
+//    tag directory mirrored above, and the release is deleted and recreated on
+//    every publish so reruns converge AND the fresh creation carries
+//    release_status latest again. Installations baked with
 //    ONEDESK_UPDATE_URL=<...>/releases/download/latest/ therefore keep seeing
 //    the newest release forever, while downloads still come from the real
 //    per-tag directory.
@@ -230,83 +231,54 @@ if (channelFiles.length > 0) {
   const foundFeed = await api(
     `/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}`,
   )
-  // channel-file names left on the feed after the deletion pass; the upload
-  // loop warns and skips a name still present rather than duplicating it
-  const keep = new Set()
-  if (foundFeed.status === 200 && foundFeed.json?.tag_name) {
-    const replaceNames = new Set(channelNames)
-    for (const name of (foundFeed.json.assets || []).map((a) => a.name)) keep.add(name)
-    for (const asset of foundFeed.json.assets || []) {
-      if (!replaceNames.has(asset.name)) continue
-      const del = await api(
-        `/repos/${owner}/${repo}/releases/${encodeURIComponent(feedTag)}/attach_files/${asset.id}` +
-          `?access_token=${encodeURIComponent(token)}`,
-        { method: 'DELETE' },
-      )
-      // 204 No Content is this endpoint's success answer — treating only 200
-      // as success once declared a deleted asset still present and skipped
-      // the replacement upload entirely
-      if (del.status >= 200 && del.status < 300) {
-        console.log(`deleted stale feed asset ${asset.name}`)
-        keep.delete(asset.name)
-      } else {
-        console.warn(`warn: could not delete stale feed asset ${asset.name}: HTTP ${del.status}`)
-      }
-    }
-  } else if (foundFeed.status === 404) {
-    const created = await api(
-      `/repos/${owner}/${repo}/releases?access_token=${encodeURIComponent(token)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tag_name: feedTag,
-          name: 'OneDesk 更新通道（滚动）',
-          body: 'electron-updater 滚动更新通道：每个版本发布时替换其中的 latest*.yml，指向最新版本的安装文件。普通下载请用带版本号的发行版。',
-          release_status: 'latest',
-          ...(commitish ? { target_commitish: commitish } : {}),
-        }),
-      },
+  // Re-pin: /releases/download resolution only considers release_status=latest
+  // releases (named tag first, then newest), and every new per-tag release
+  // published with latest status demotes the feed to none — which made
+  // `download/latest/latest-mac.yml` 404 even while the feed was the sole
+  // holder of the name (observed 2026-12-14). A status PATCH on the existing
+  // release is not offered by the live API (HTTP 405 on the tag route; PUT is
+  // 404 Route Not Found), so the feed release is deleted and recreated
+  // instead: creation via POST is the one route that carries release_status,
+  // and a fresh release has no stale assets to clean up.
+  if (foundFeed.status === 200 && foundFeed.json?.id) {
+    const del = await api(
+      `/repos/${owner}/${repo}/releases/${foundFeed.json.id}?access_token=${encodeURIComponent(token)}`,
+      { method: 'DELETE' },
     )
-    if (created.status !== 200 || !created.json?.tag_name) {
-      die(`create feed release failed: HTTP ${created.status} ${created.text.slice(0, 500)}`)
+    // 204 No Content is this endpoint's success answer
+    if (!(del.status >= 200 && del.status < 300)) {
+      die(`delete feed release failed: HTTP ${del.status} ${del.text.slice(0, 500)}`)
     }
-    console.log(`Created AtomGit feed release ${feedTag}`)
-  } else {
+    console.log(`deleted feed release ${feedTag} for fresh recreation`)
+  } else if (foundFeed.status !== 404) {
     die(`feed release lookup failed: HTTP ${foundFeed.status} ${foundFeed.text.slice(0, 500)}`)
   }
+  const created = await api(
+    `/repos/${owner}/${repo}/releases?access_token=${encodeURIComponent(token)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tag_name: feedTag,
+        name: 'OneDesk 更新通道（滚动）',
+        body: 'electron-updater 滚动更新通道：每个版本发布时替换其中的 latest*.yml，指向最新版本的安装文件。普通下载请用带版本号的发行版。',
+        release_status: 'latest',
+        ...(commitish ? { target_commitish: commitish } : {}),
+      }),
+    },
+  )
+  if (created.status !== 200 || !created.json?.tag_name) {
+    die(`create feed release failed: HTTP ${created.status} ${created.text.slice(0, 500)}`)
+  }
+  console.log(`Created AtomGit feed release ${feedTag}`)
   for (const file of channelFiles) {
     const fileName = path.basename(file)
-    if (keep.has(fileName)) {
-      // the stale copy above could not be deleted; uploading under the same
-      // name would duplicate it on the release — leave the old one and say so
-      console.warn(`warn: stale feed asset ${fileName} still present, not replaced`)
-      continue
-    }
     const rewritten = rewriteFeedAssetUrls(fs.readFileSync(file, 'utf8'), feedDir)
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-feed-'))
     const tmp = path.join(tmpDir, fileName)
     fs.writeFileSync(tmp, rewritten)
     await putAsset(feedTag, fileName, tmp)
     fs.rmSync(tmpDir, { recursive: true, force: true })
-  }
-  // Restore `release_status: latest` on the feed release. Only latest-status
-  // releases participate in /releases/download resolution (named tag first,
-  // then newest) — and any newer release created with latest status demotes
-  // the feed to none, which made `download/latest/latest-mac.yml` 404 even
-  // while the feed was the sole holder of the name (observed 2026-12-14).
-  // PATCH-by-tag is the one status-setting route on an existing release.
-  const patched = await api(
-    `/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}` +
-      `?access_token=${encodeURIComponent(token)}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ release_status: 'latest' }),
-    },
-  )
-  if (!(patched.status >= 200 && patched.status < 300)) {
-    die(`feed release status patch failed: HTTP ${patched.status} ${patched.text.slice(0, 500)}`)
   }
   console.log(`update feed ready: ${WEB}/${owner}/${repo}/releases/download/${feedTag}/`)
 }
