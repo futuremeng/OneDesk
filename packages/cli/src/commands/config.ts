@@ -133,7 +133,7 @@ function apply(args: ParsedArgs, ctx: CommandContext) {
   const detail: Record<string, unknown> = {
     path,
     provider: String(merged.provider ?? ''),
-    changed: changedProviderIds(existing, fragment as Record<string, unknown>),
+    changed: changedProviderIds(fragment as Record<string, unknown>),
     ...(Object.keys(secrets).length > 0 ? { api_keys: secrets } : {}),
   }
   return {
@@ -349,16 +349,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function changedProviderIds(
-  existing: Record<string, unknown>,
-  fragment: Record<string, unknown>,
-): string[] {
+/** Provider ids the fragment itself touched: the providers block it sends, its
+ *  chosen provider, its endpoint ids. */
+function changedProviderIds(fragment: Record<string, unknown>): string[] {
   const ids = new Set<string>()
-  const fromProviders = (obj: unknown) => {
-    if (isPlainObject(obj)) for (const id of Object.keys(obj)) ids.add(id)
-  }
-  fromProviders(existing.providers)
-  fromProviders(fragment.providers)
+  if (isPlainObject(fragment.providers)) for (const id of Object.keys(fragment.providers)) ids.add(id)
   if (typeof fragment.provider === 'string') ids.add(fragment.provider)
   if (Array.isArray(fragment.customEndpoints)) {
     for (const e of fragment.customEndpoints) {
