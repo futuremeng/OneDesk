@@ -193,7 +193,9 @@ describe('config apply', () => {
     const mirrorPath = join(mirrorDir, 'ai-settings.json')
     expect(r.json().detail.mirror, JSON.stringify(r.json().detail)).toBe(mirrorPath)
     expect(existsSync(mirrorPath)).toBe(true)
-    expect(readFileSync(mirrorPath, 'utf-8')).toBe(readFileSync(join(home, 'userData', 'ai-settings.json'), 'utf-8'))
+    expect(readFileSync(mirrorPath, 'utf-8')).toBe(
+      readFileSync(join(home, 'userData', 'ai-settings.json'), 'utf-8'),
+    )
     expect(r.stdout).toContain(mirrorPath)
   })
 

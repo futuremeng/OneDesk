@@ -165,7 +165,10 @@ function apply(args: ParsedArgs, ctx: CommandContext) {
 export function mirrorToHome(path: string, ctx: CommandContext): string | undefined {
   try {
     const home = ctx.env.HOME || ctx.env.USERPROFILE || homedir()
-    const dir = ctx.env.ONEDESK_CONFIG_MIRROR_DIR || process.env.ONEDESK_CONFIG_MIRROR_DIR || join(home, '.OneDesk')
+    const dir =
+      ctx.env.ONEDESK_CONFIG_MIRROR_DIR ||
+      process.env.ONEDESK_CONFIG_MIRROR_DIR ||
+      join(home, '.OneDesk')
     mkdirSync(dir, { recursive: true })
     const mirrorPath = join(dir, basename(path))
     try {
