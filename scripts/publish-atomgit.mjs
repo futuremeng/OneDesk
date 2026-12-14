@@ -203,11 +203,17 @@ if (channelFiles.length > 0) {
     `/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}`,
   )
   let feed
+  // names left on the feed release after the deletion pass; the upload loop
+  // below skips (and warns about) a channel file still present under its name
+  // rather than duplicating it. Declared out here because the 404 branch
+  // creates the release fresh — nothing to keep there.
+  const keep = new Set()
   if (foundFeed.status === 200 && foundFeed.json?.tag_name) {
     feed = foundFeed.json
     // delete the channel files this run replaces; anything else left on the
     // feed release (should there be any) stays untouched
     const replaceNames = new Set(channelFiles.map((f) => path.basename(f)))
+    for (const name of (feed.assets || []).map((a) => a.name)) keep.add(name)
     for (const asset of feed.assets || []) {
       if (!replaceNames.has(asset.name)) continue
       const del = await api(
@@ -215,10 +221,14 @@ if (channelFiles.length > 0) {
           `?access_token=${encodeURIComponent(token)}`,
         { method: 'DELETE' },
       )
-      if (del.status !== 200) {
-        console.warn(`warn: could not delete stale feed asset ${asset.name}: HTTP ${del.status}`)
-      } else {
+      // 204 No Content is this endpoint's success answer — treating only 200
+      // as success (v0.14.626's run) declared a deleted asset still present
+      // and skipped the replacement upload entirely
+      if (del.status >= 200 && del.status < 300) {
         console.log(`deleted stale feed asset ${asset.name}`)
+        keep.delete(asset.name)
+      } else {
+        console.warn(`warn: could not delete stale feed asset ${asset.name}: HTTP ${del.status}`)
       }
     }
   } else if (foundFeed.status === 404) {
@@ -244,7 +254,6 @@ if (channelFiles.length > 0) {
   } else {
     die(`feed release lookup failed: HTTP ${foundFeed.status} ${foundFeed.text.slice(0, 500)}`)
   }
-  const keep = new Set((feed.assets || []).map((a) => a.name))
   for (const file of channelFiles) {
     const fileName = path.basename(file)
     if (keep.has(fileName)) {
