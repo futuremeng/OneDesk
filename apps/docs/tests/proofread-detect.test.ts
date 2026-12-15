@@ -1,18 +1,11 @@
 /**
- * The detect path's pure helpers: the service reports spans as BYTE offsets
- * into the submitted text, so the byte→UTF-16 walk and the error filtering
- * are where a CJK-span bug would land.
+ * The Word-only half of the proofread detect path: the ProseMirror-dependent
+ * locator. The byte→UTF-16 walk and error filtering moved to
+ * @onedesk/proofread-core when they were shared with the pdf app.
  */
 import { describe, expect, it } from 'vitest'
 import { Schema } from 'prosemirror-model'
 
-import {
-  detectEdits,
-  errorTypeLabelKey,
-  matchFeedbackEdit,
-  minimalEdits,
-  proofreadLangHint,
-} from '@onedesk/proofread-core'
 import { locateProofreadLanding, type ProofreadSuggestion } from '../src/renderer/editor/proofread'
 
 // The detect/minimalEdits/lang-hint/error-type/feedback pure helpers moved to
