@@ -16,7 +16,7 @@ import { parsePagesLocal, type PdfParsedDoc, type PdfPageTextInput } from '@oned
 import type { ProofreadDetectResult } from '@onedesk/proofread-core'
 import type { SearchIndex } from '../src/renderer/search'
 
-/** one 11pt line of '要充分的重视这项工作。' at x=100, baseline y */
+/** one 11pt CJK line (the 11-char sentence below, a string literal) at x=100, baseline y */
 function pageInput(y: number): PdfPageTextInput {
   const text = '要充分的重视这项工作。'
   return {
@@ -45,7 +45,7 @@ const okErrors = (): ProofreadDetectResult => ({
     {
       lang: 'zh',
       error_type: 'grammar',
-      span: [3, 12], // 「充分的」 in UTF-8 bytes
+      span: [3, 12], // the quoted 3-char span, in UTF-8 bytes
       original: '充分的',
       correction: '充分地',
       source: 'llm',
@@ -139,7 +139,7 @@ describe('runPdfProofreadPass', () => {
     expect(s.paraText).toBe('要充分的重视这项工作。')
     expect(s.original).toBe('充分的')
     expect(s.correction).toBe('充分地')
-    expect(s.start).toBe(1) // 充分 starts at UTF-16 index 1
+    expect(s.start).toBe(1) // the span starts at UTF-16 index 1
     expect(s.end).toBe(4)
     expect(s.typeKey).toBe('aiRevTypeGrammar')
     expect(s.lang).toBe('zh')

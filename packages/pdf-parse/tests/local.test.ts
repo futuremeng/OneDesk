@@ -117,7 +117,7 @@ describe('quadsForRange', () => {
   it("clips a span inside one item to that item's box, proportional in x", () => {
     const p = page([{ text: '各部门要重视。', x0: 100, y: 800 }])
     const range: [number, number] = [0, p.text.length]
-    const quads = quadsForRange(p, range, 3, 5) // 「要重」
+    const quads = quadsForRange(p, range, 3, 5) // clip the span's 2 chars
     expect(quads).toHaveLength(1)
     const q = quads[0]!
     const it = p.items[0]!
