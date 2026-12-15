@@ -5674,3 +5674,109 @@ button {
   color: var(--text-secondary);
   text-align: center;
 }
+
+/* ── Phase two: on-page pending annotations, accept/reject actions ── */
+
+/* Clickable counterpart of .pdf-markup: a session-only overlay per unresolved
+   suggestion; resolving a row moves it out of this layer */
+.pdf-proofread-pending {
+  position: absolute;
+  z-index: 4;
+  cursor: pointer;
+}
+
+.pdf-proofread-pending-wave {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  overflow: visible;
+}
+
+.pdf-proofread-pending-selected {
+  outline: 1px solid var(--pdf-select);
+  outline-offset: 1px;
+}
+
+.pdf-proofread-pending-flash {
+  animation: pdf-proofread-flash 1.6s ease-out;
+}
+
+@keyframes pdf-proofread-flash {
+  0%,
+  55% {
+    outline: 2px solid var(--pdf-select);
+    outline-offset: 1px;
+  }
+  100% {
+    outline: 1px solid transparent;
+    outline-offset: 1px;
+  }
+}
+
+.pdf-proofread-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pdf-proofread-switch input {
+  accent-color: var(--accent);
+}
+
+.pdf-proofread-item {
+  position: relative;
+  border-radius: 6px;
+}
+
+.pdf-proofread-item-selected {
+  background: var(--active-bg);
+}
+
+.pdf-proofread-item .pdf-proofread-row {
+  padding-right: 52px;
+}
+
+.pdf-proofread-actions {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.pdf-proofread-item:hover .pdf-proofread-actions,
+.pdf-proofread-item-selected .pdf-proofread-actions {
+  opacity: 1;
+}
+
+.pdf-proofread-accept,
+.pdf-proofread-reject {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--text-secondary);
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.pdf-proofread-accept:hover {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.pdf-proofread-reject:hover {
+  color: var(--text);
+  background: var(--hover);
+}

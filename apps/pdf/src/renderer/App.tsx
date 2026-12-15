@@ -433,6 +433,12 @@ import {
   runPdfProofreadPass,
   type PdfProofreadSuggestion,
 } from './proofread/pass'
+import {
+  suggestionFeedbackRequest,
+  suggestionMarkupInput,
+  suggestionTextEdit,
+} from './proofread/landing'
+import { ProofreadPendingLayer } from './proofread/PendingLayer'
 import { ProofreadDock, type ProofreadDockUiState } from './proofread/ProofreadDock'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -2626,6 +2632,19 @@ export default function App() {
   })
   const [proofreadSuggestions, setProofreadSuggestions] = useState<PdfProofreadSuggestion[]>([])
   const proofreadAbortRef = useRef<AbortController | null>(null)
+  // ── Phase two: annotation landing + accept/reject ──
+  /** rows resolved this session (annotation landed via accept, or dismissed) */
+  const [proofreadResolvedCount, setProofreadResolvedCount] = useState(0)
+  /** the row a picked on-page annotation highlighted in the dock */
+  const [proofreadSelectedId, setProofreadSelectedId] = useState<number | null>(null)
+  /** the annotation a picked row flashes on its page (timeout-cleared) */
+  const [proofreadFlashId, setProofreadFlashId] = useState<number | null>(null)
+  const proofreadFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** rewrite-on-accept switch (dock checkbox): session-only, default off —
+      the default landing is annotation-only, per the phase-two design */
+  const [proofreadEditTexts, setProofreadEditTexts] = useState(false)
+  /** the endpoint the running/reviewed pass validated, for per-row feedback */
+  const proofreadEndpointRef = useRef<{ baseUrl: string; token: string } | null>(null)
 
   const startPdfProofread = useCallback(async (): Promise<void> => {
     if (!doc || proofreadAbortRef.current) return
@@ -2636,6 +2655,7 @@ export default function App() {
       return
     }
     const token = settings.proofread?.token ?? ''
+    proofreadEndpointRef.current = { baseUrl, token }
     // deep scan (level-2) and the unconditional AI recheck default on; only an
     // explicit false in the settings file turns them off (same as the docs pass)
     const deepScan = settings.proofread?.deepScan !== false
@@ -2665,6 +2685,8 @@ export default function App() {
       void window.pdfApi.proofreadDetectCancel(requestId)
     })
     setProofreadSuggestions([])
+    setProofreadResolvedCount(0)
+    setProofreadSelectedId(null)
     setProofreadUi({ phase: 'running', done: 0, total: flattenProofreadBlocks(parsed).length })
     let sawFatal = false
     const res = await runPdfProofreadPass({
@@ -2715,7 +2737,63 @@ export default function App() {
 
   const closeProofreadDock = useCallback(() => {
     setProofreadUi({ phase: 'idle', done: 0, total: 0 })
+    // Closing ends the session: the unresolved rows' on-page overlay rides the
+    // suggestion list, so it goes out with it (accepted annotations live on in
+    // the markup pipeline); the next open starts a fresh pass
+    setProofreadSuggestions([])
+    setProofreadResolvedCount(0)
+    setProofreadSelectedId(null)
+    setProofreadFlashId(null)
+    if (proofreadFlashTimerRef.current) clearTimeout(proofreadFlashTimerRef.current)
   }, [])
+
+  // ── Phase two: resolution handlers. Accept lands the annotation through the
+  // addMarkup op (undo-backed, validated in the plan), plus a putTextEdit op
+  // while the rewrite switch is on — both in one op batch, so one Undo step
+  // reverses a whole accept. Reject just dismisses. Both send the row's raw
+  // error to /gec/feedback once.
+  const sendProofreadFeedback = (s: PdfProofreadSuggestion, action: 'adopt' | 'reject') => {
+    const endpoint = proofreadEndpointRef.current
+    if (!endpoint) return
+    const req = suggestionFeedbackRequest(s, action, endpoint.baseUrl, endpoint.token)
+    if (!req) return
+    void window.pdfApi.proofreadFeedback(req).catch(() => undefined)
+  }
+
+  const resolveProofreadSuggestion = (s: PdfProofreadSuggestion, accept: boolean) => {
+    setProofreadSuggestions((prev) => prev.filter((x) => x.id !== s.id))
+    setProofreadResolvedCount((n) => n + 1)
+    setProofreadSelectedId((cur) => (cur === s.id ? null : cur))
+    if (accept) {
+      const ops: Op[] = []
+      const markup = suggestionMarkupInput(s)
+      if (markup) ops.push({ op: 'addMarkup', markup })
+      const edit = proofreadEditTexts ? suggestionTextEdit(s) : null
+      if (edit) ops.push({ op: 'putTextEdit', input: edit })
+      if (ops.length > 0) applyEditOps(ops)
+    }
+    sendProofreadFeedback(s, accept ? 'adopt' : 'reject')
+  }
+
+  /** Row clicked: jump to its page and flash the annotation there */
+  const flashProofreadSpot = (s: PdfProofreadSuggestion) => {
+    if (s.quads.length === 0) return
+    const el = scrollRef.current
+    if (el) {
+      const visIdx = visList.indexOf(s.pageIndex)
+      if (visIdx >= 0) {
+        const box = pdfRectToCss(pageGeom(s.pageIndex), quadToRect(s.quads[0]!), scale)
+        el.scrollTop = Math.max(0, pageTop(visIdx) + box.top - el.clientHeight * 0.35)
+      } else {
+        void aiApi.gotoPage(s.page)
+      }
+    }
+    setProofreadFlashId(s.id)
+    if (proofreadFlashTimerRef.current) clearTimeout(proofreadFlashTimerRef.current)
+    proofreadFlashTimerRef.current = setTimeout(() => setProofreadFlashId(null), 1600)
+    // t is deliberately not a dep per project rule; aiApi/gotoPage ride the
+    // closure like the other AI entries do
+  }
 
   // Auto-OCR for scanned pages (issue #119): once the base index shows pages with
   // no extractable text, recognize them sequentially in the background, starting
@@ -9668,9 +9746,16 @@ export default function App() {
         <ProofreadDock
           ui={proofreadUi}
           suggestions={proofreadSuggestions}
-          onJump={(page) => {
-            void aiApi.gotoPage(page)
+          resolvedCount={proofreadResolvedCount}
+          selectedId={proofreadSelectedId}
+          editTexts={proofreadEditTexts}
+          onPick={(s) => {
+            flashProofreadSpot(s)
           }}
+          onAccept={(s) => resolveProofreadSuggestion(s, true)}
+          onReject={(s) => resolveProofreadSuggestion(s, false)}
+          onSelect={setProofreadSelectedId}
+          onToggleEditTexts={setProofreadEditTexts}
           onStop={stopPdfProofread}
           onClose={closeProofreadDock}
         />
@@ -11229,6 +11314,19 @@ export default function App() {
                                 geom={geom}
                                 scale={scale}
                                 selectedId={selected?.kind === 'markup' ? selected.id : null}
+                              />
+                              {/* Unresolved proofread suggestions: clickable session
+                                overlay; resolving a row moves it out (accept → the
+                                markup pipeline above, reject → gone) */}
+                              <ProofreadPendingLayer
+                                suggestions={proofreadSuggestions.filter(
+                                  (s) => s.pageIndex === origIdx && s.quads.length > 0,
+                                )}
+                                geom={geom}
+                                scale={scale}
+                                selectedId={proofreadSelectedId}
+                                flashId={proofreadFlashId}
+                                onPick={(id) => setProofreadSelectedId(id)}
                               />
                               {/* Selection outline for a saved markup annotation (the markup
                                 itself is painted in the canvas raster) */}
