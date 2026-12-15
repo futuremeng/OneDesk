@@ -14,12 +14,12 @@ import { SettingsModal } from '../src/renderer/src/SettingsModal'
 /**
  * Two contracts of the settings → AI model pane, pinned in the real modal:
  *
- *   1. 思考强度 renders directly AFTER its provider's 模型 field (on a
- *      user-hosted endpoint that is after Base URL too) — not before the
- *      credential fields the way it used to sit.
+ *   1. The thinking-effort dropdown renders directly AFTER its provider's
+ *      model field (on a user-hosted endpoint that is after Base URL too) —
+ *      not before the credential fields the way it used to sit.
  *   2. A transport-level connection-test failure ('TypeError: fetch failed')
- *      reads as bare app breakage; the pane swaps it for the localized network
- *      hint, while a server answer (HTTP 4xx…) still shows verbatim.
+ *      reads as bare app breakage; the pane swaps it for the localized
+ *      network hint, while a server answer (HTTP 4xx…) still shows verbatim.
  */
 
 const actEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
