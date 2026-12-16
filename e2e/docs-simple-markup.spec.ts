@@ -166,6 +166,7 @@ test.describe('docs Simple Markup view', () => {
       await expect(page.locator('.layout-menu button')).toHaveText([
         'Insertions and Deletions ✓',
         'Formatting ✓',
+        'Compare Side by Side',
         'Show Revisions in Balloons ✓',
         'Show All Revisions Inline',
         'Show Only Comments and Formatting in Balloons',

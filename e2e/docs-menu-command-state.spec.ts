@@ -1108,6 +1108,14 @@ test('Ribbon, Footnotes, Reset Ignored Words, Properties, Always Open Read-Only 
     const readOnly = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
       hasText: 'Always Open Read-Only',
     })
+    // Word's last rung: the widened Review band may fold its Protect group
+    // into a group menu at this window size (the Linux CI runner measures it
+    // folded where a local pass sees it open). Unfold first so the control is
+    // on screen; the span twin when unfolded never matches "button".
+    const protectMenu = page.locator('[data-ribbon-body] button.rb-group-menu-button', {
+      hasText: 'Protect',
+    })
+    if (await protectMenu.count()) await protectMenu.first().click()
     await expect(readOnly).toHaveClass(/active/)
     await readOnly.scrollIntoViewIfNeeded()
     await page.screenshot({ path: test.info().outputPath('always-read-only.png') })
