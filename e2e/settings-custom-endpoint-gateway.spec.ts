@@ -94,7 +94,12 @@ async function drive(
   await expect(modelPicker).toBeVisible({ timeout: 10_000 })
   await modelPicker.click()
   await page.getByRole('option', { name: 'local-model-b', exact: true }).click()
-  await page.getByRole('button', { name: 'Test connection', exact: true }).click()
+  // the proofread card below carries a second "Test connection" button of
+  // its own: click the chat pane's head button, never the strict-mode pair
+  await page
+    .locator('.set-pane-head')
+    .getByRole('button', { name: 'Test connection', exact: true })
+    .click()
   await expect(page.locator('.set-pane-actions .set-ai-status.ok')).toHaveText('Connection OK', {
     timeout: 20_000,
   })

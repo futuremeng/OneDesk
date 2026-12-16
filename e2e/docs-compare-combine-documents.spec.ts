@@ -339,30 +339,36 @@ test.describe('docs Compare Documents and Combine Documents', () => {
 
       const pane = await openReviewingPane(page)
       const cards = pane.locator('.review-row')
-      await expect(cards).toHaveCount(5)
+      // the rewrite of "thirty" → "sixty" (one deletion next to one insertion,
+      // same author, one pass) is Word's single "Replace" change: the pane
+      // folds it into one row, so 5 tracked changes list as 4 rows
+      await expect(cards).toHaveCount(4)
       await expect(pane.locator('.review-pane-author')).toHaveText([REVISER])
       await expect(cards.nth(0)).toContainText('brown')
       await expect(cards.nth(1)).toContainText('This clause goes away.')
       await expect(cards.nth(2)).toContainText('thirty')
-      await expect(cards.nth(3)).toContainText('sixty')
-      await expect(cards.nth(4)).toContainText('A new closing clause.')
+      await expect(cards.nth(2)).toContainText('sixty')
+      await expect(cards.nth(3)).toContainText('A new closing clause.')
 
-      // accept the deletion of "thirty", reject the new closing paragraph
+      // accept the Replace row — one Accept carries both halves, so "thirty"
+      // is deleted and "sixty" stays as accepted plain text — then reject the
+      // new closing paragraph
       await cards.nth(2).click()
       await expect(cards.nth(2)).toHaveClass(/active/)
       await cards
         .nth(2)
         .getByRole('button', { name: /Accept/ })
         .click()
-      await expect(cards).toHaveCount(4)
+      await expect(cards).toHaveCount(3)
       await expect(page.locator('.doc-page p', { hasText: 'thirty' })).toHaveCount(0)
-      await cards.nth(3).click()
-      await expect(cards.nth(3)).toHaveClass(/active/)
+      await expect(page.locator('.doc-page .doc-ins', { hasText: 'sixty' })).toHaveCount(0)
+      await cards.nth(2).click()
+      await expect(cards.nth(2)).toHaveClass(/active/)
       await cards
-        .nth(3)
+        .nth(2)
         .getByRole('button', { name: /Reject/ })
         .click()
-      await expect(cards).toHaveCount(3)
+      await expect(cards).toHaveCount(2)
       await expect(page.locator('.doc-page p', { hasText: 'A new closing clause.' })).toHaveCount(0)
 
       await saveFromMenu(app)
@@ -375,9 +381,9 @@ test.describe('docs Compare Documents and Combine Documents', () => {
               new RegExp(
                 `<w:ins [^>]*${by}[^>]*><w:r>(?:<w:rPr>.*?</w:rPr>)?<w:t[^>]*>brown </w:t>`,
               ),
-              new RegExp(
-                `<w:ins [^>]*${by}[^>]*><w:r>(?:<w:rPr>.*?</w:rPr>)?<w:t[^>]*>sixty</w:t>`,
-              ),
+              // the Replace row's accept made "sixty" plain text: the sentence
+              // ships merged as ordinary text, no longer inside an insertion
+              new RegExp(`<w:t[^>]*>[^<]*sixty[^<]*</w:t>`),
               new RegExp(
                 `<w:del [^>]*${by}[^>]*><w:r>(?:<w:rPr>.*?</w:rPr>)?<w:delText[^>]*>This clause goes away\\.</w:delText>`,
               ),
@@ -389,7 +395,7 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       const saved = await documentXml(docPath)
       expect(saved).not.toContain('thirty')
       expect(saved).not.toContain('A new closing clause.')
-      expect(saved.match(/<w:ins /g)).toHaveLength(2)
+      expect(saved.match(/<w:ins /g)).toHaveLength(1)
 
       await closeAndSaveVideo(launched)
       launched = await launchShell({
@@ -404,8 +410,10 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       await expect(reopened.locator('.doc-page .doc-ins').filter({ hasText: 'brown' })).toHaveCount(
         1,
       )
+      // the accepted Replace left "sixty" as plain, unmarked text
+      await expect(reopened.locator('.doc-page p', { hasText: 'due in sixty days' })).toHaveCount(1)
       await expect(reopened.locator('.doc-page .doc-ins').filter({ hasText: 'sixty' })).toHaveCount(
-        1,
+        0,
       )
       await expect(
         reopened.locator('.doc-page .doc-del').filter({ hasText: 'This clause goes away.' }),
@@ -805,7 +813,9 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       await expect(result.locator('.doc-ins').filter({ hasText: 'old' })).toHaveCount(1)
       const pane = await openReviewingPane(result)
       await expect.poll(authorsIn(pane)).toEqual(['Abe Origin', 'Bea Revise', REVISER])
-      await expect(pane.locator('.review-row')).toHaveCount(4)
+      // Bea's "on the mat" → "by the door" rewrite is one Replace row in the
+      // pane: 4 tracked changes list as 3 rows (the document still holds 4)
+      await expect(pane.locator('.review-row')).toHaveCount(3)
       if (process.env.CMP_SHOTS)
         await result.screenshot({ path: join(process.env.CMP_SHOTS, 'combine-authors.png') })
       await saveAs(app, outPath)
@@ -848,7 +858,9 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       ).toHaveCount(1)
       const pane = await openReviewingPane(page)
       await expect.poll(authorsIn(pane)).toEqual(['Abe Origin', 'Bea Revise', REVISER])
-      await expect(pane.locator('.review-row')).toHaveCount(4)
+      // same Replace folding as the new-document combine: 4 tracked changes,
+      // 3 pane rows (the saved document keeps all 4)
+      await expect(pane.locator('.review-row')).toHaveCount(3)
       await saveFromMenu(app)
       await expect
         .poll(async () => (await documentXml(docPath)).includes('by the door'), { timeout: 30_000 })
