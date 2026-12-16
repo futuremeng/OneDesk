@@ -849,7 +849,11 @@
       "group": "Proofing",
       "controls": [
         {
-          "name": "Editor",
+          "name": "Pro Mode",
+          "tag": "button"
+        },
+        {
+          "name": "AI Proofread",
           "tag": "button"
         },
         {
@@ -976,6 +980,11 @@
         {
           "name": "Compare",
           "tag": "button"
+        },
+        {
+          "name": "Collate",
+          "tag": "button",
+          "disabled": true
         }
       ]
     },
