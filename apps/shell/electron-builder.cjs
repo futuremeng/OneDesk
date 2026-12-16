@@ -752,6 +752,14 @@ const config = {
   nsis: {
     oneClick: false,
     allowToChangeInstallationDirectory: true,
+    // The default NSIS template is "${productName} Setup ${version}.exe":
+    // GitHub stores release-asset names with spaces intact but serves them
+    // dot-escaped ("OneDesk.Setup.0.14.4.exe"), so latest.yml's path entry
+    // and the real asset disagree — harmless while the feed rides AtomGit
+    // (which keeps the template verbatim), a guaranteed 404 once
+    // ONEDESK_UPDATE_URL moves back to GitHub. A space-free template keeps
+    // latest.yml and the shipped asset identical on both feeds.
+    artifactName: 'OneDesk-${version}.exe',
     // uninstall cleanup for the associations the main process registers at
     // first run — generated from file-associations.json at beforePack
     include: 'nsis-file-associations.nsh',
