@@ -3,11 +3,7 @@
  * steps (@onedesk/ui ribbon-group-fit) in PowerPoint for Mac's order where
  * it has one. What a tab leaves out follows, rightmost group first.
  */
-import {
-  fitOrder,
-  installRibbonGroupFit,
-  type RibbonFitOrder,
-} from '@onedesk/ui/ribbon-group-fit'
+import { fitOrder, installRibbonGroupFit, type RibbonFitOrder } from '@onedesk/ui/ribbon-group-fit'
 
 export const SPACING = ['rb-band-tight', 'rb-band-snug'] as const
 

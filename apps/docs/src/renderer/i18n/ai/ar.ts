@@ -147,7 +147,8 @@ export const ar = {
   aiRevTypeNumeral: 'الأرقام',
   aiRevTypeQuantityUnit: 'الوحدات',
   aiRevTypeSerialNo: 'الترقيم',
-  aiRevTypeOther: 'أخرى',  aiTurnLimit:
+  aiRevTypeOther: 'أخرى',
+  aiTurnLimit:
     '(تم بلوغ الحد الأقصى لجولات استدعاء الأدوات لهذا الطلب؛ الإجابة أعلاه تستند إلى الخطوات المكتملة وقد تكون غير كاملة.)',
   aiStopped: '(تم الإيقاف)',
   aiNoReply: 'لم يُرجع الذكاء الاصطناعي أي محتوى.',

@@ -30,7 +30,10 @@ const PROJECTS = [
 describe('cloud projects store account binding', () => {
   let dir: string
   let storePath: string
-  const envBefore = { key: process.env.ONEDESK_API_KEY, disable: process.env.AI_SEARCH_DISABLE_ONEDESK }
+  const envBefore = {
+    key: process.env.ONEDESK_API_KEY,
+    disable: process.env.AI_SEARCH_DISABLE_ONEDESK,
+  }
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'cloud-store-'))
@@ -92,7 +95,10 @@ describe('cloud projects store account binding', () => {
 describe('cloud projects sync account isolation', () => {
   let dir: string
   let storePath: string
-  const envBefore = { key: process.env.ONEDESK_API_KEY, disable: process.env.AI_SEARCH_DISABLE_ONEDESK }
+  const envBefore = {
+    key: process.env.ONEDESK_API_KEY,
+    disable: process.env.AI_SEARCH_DISABLE_ONEDESK,
+  }
 
   const pageFor = (title: string): OneDeskPastProjectsPage => ({
     projects: [

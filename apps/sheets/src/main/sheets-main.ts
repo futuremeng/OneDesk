@@ -3172,7 +3172,7 @@ export function registerSheetsIpc(): void {
     const senderId = event.sender.id
     const wasDirty = (pendingEditCounts.get(senderId) ?? 0) > 0
     pendingEditCounts.set(senderId, Math.floor(count))
-    if (wasDirty !== (Math.floor(count) > 0)) notifyTabDirtyChanged()
+    if (wasDirty !== Math.floor(count) > 0) notifyTabDirtyChanged()
     if (!trackedEditSenders.has(senderId)) {
       trackedEditSenders.add(senderId)
       event.sender.once('destroyed', () => {
@@ -3199,8 +3199,7 @@ export function registerSheetsIpc(): void {
   ipcMain.removeHandler('sheets:get-number-locale')
   ipcMain.handle(
     'sheets:get-number-locale',
-    () =>
-      process.env.ONEDESK_NUMBER_LOCALE ?? (isHeadlessMode() ? 'en-US' : app.getSystemLocale()),
+    () => process.env.ONEDESK_NUMBER_LOCALE ?? (isHeadlessMode() ? 'en-US' : app.getSystemLocale()),
   )
   // the same rule for month names, the long date and the default currency
   ipcMain.removeHandler('sheets:is-headless-export')

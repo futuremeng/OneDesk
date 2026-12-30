@@ -56,7 +56,7 @@
   --pdf-redaction-stripe-dark: rgba(0, 0, 0, 0.72);
   --pdf-redaction-stripe-light: rgba(58, 58, 58, 0.78);
   --pdf-redaction-border: #d93333;
-  /* "Select region for AI" (onedesk#3161): the dragged region on the page */
+  /* "Select region for AI" (genoffice#3161): the dragged region on the page */
   --pdf-ai-region-border: #2b66ff;
   --pdf-ai-region-fill: rgb(43 102 255 / 8%);
   --pdf-form-border: rgb(60 120 216 / 55%);
@@ -1406,115 +1406,14 @@ button {
   color: var(--text-muted);
 }
 
-
-/* ── Encrypted document password ── */
-/* ---- encrypted-PDF password dialog (OneDesk DS form dialog, matching the
-   docs PasswordDialog and mockups/protect-dialogs-onedesk.html §1/2) ---- */
-/* base .pdf-modal-mask (defined below) top-aligns dialogs; this one centers */
-.pdf-modal-mask.pdf-pwd-mask {
-  align-items: center;
-}
-.pdf-modal.pdf-pwd-dialog {
-  margin-top: 0;
-  width: 440px;
-  padding: 24px;
-  gap: 0;
-  border: none;
-  box-shadow: var(--pdf-shadow-modal-gs);
-.pdf-pwd-dialog h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--color-text-primary);
-.pdf-pwd-desc {
-  margin: 0 0 20px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-.pdf-pwd-fld {
-  display: block;
-  font-weight: 500;
-.pdf-pwd-wrap {
-  position: relative;
-  margin-top: 6px;
-.pdf-pwd-wrap input {
-  width: 100%;
-  height: 38px;
-  border: 1px solid var(--color-border-default);
-  border-radius: 12px;
-  padding: 0 40px 0 12px;
-  background: var(--surface);
-  outline: none;
-  transition:
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast);
-.pdf-pwd-wrap input:hover:not(:focus):not(.invalid) {
-  border-color: var(--border-strong);
-.pdf-pwd-wrap input:focus {
-  border-color: var(--pdf-input-focus);
-  box-shadow: 0 0 0 3px var(--pdf-input-ring);
-.pdf-pwd-wrap input.invalid {
-  border-color: var(--color-error);
-.pdf-pwd-wrap input.invalid:focus {
-  box-shadow: 0 0 0 3px var(--pdf-error-ring);
-/* wrong password: shake the field */
-.pdf-pwd-fld.has-error .pdf-pwd-wrap {
-  animation: pdf-pwd-shake 0.4s ease;
-@keyframes pdf-pwd-shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20% {
-    transform: translateX(-6px);
-  40% {
-    transform: translateX(6px);
-  60% {
-    transform: translateX(-4px);
-  80% {
-    transform: translateX(4px);
-/* show/hide toggle inside the field */
-.pdf-pwd-eye {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
-  display: flex;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-    color var(--transition-fast),
-    background var(--transition-fast);
-.pdf-pwd-eye:hover {
-  background: var(--color-bg-subtle);
-.pdf-pwd-eye:focus-visible {
-  box-shadow: 0 0 0 3px var(--pdf-focus-ring);
-.pdf-pwd-error {
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-error);
-.pdf-pwd-error svg {
-  flex-shrink: 0;
-/* mockup g-actions spec: 36px buttons, 12px gap, 24px above the footer */
-.pdf-pwd-dialog .pdf-modal-actions {
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 24px;
-.pdf-pwd-dialog .pdf-modal-btn {
-  height: 36px;
-  padding: 0 18px;.tb-readonly {
+.tb-readonly {
   color: var(--text-dim);
   font-size: 12px;
   margin-right: 6px;
 }
 
+/* ---- encrypted-PDF password dialog (OneDesk DS form dialog, matching the
+   docs PasswordDialog and mockups/protect-dialogs-onedesk.html §1/2) ---- */
 /* ── Small controls of the side panels and notes ── */
 
 .pdf-modal-hint {
@@ -1604,22 +1503,8 @@ button {
 
 /* Bates preview: a page outline with the number strips where the position puts them */
 
-/* OneDesk DS buttons of the side panels and notes: secondary = bg-subtle, primary = black (#232425) */
-
-.pdf-bates-preview-page {
-  height: 64px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 4px;
-}
-.pdf-bates-preview-strip {
-  font-family: ui-monospace, monospace;
-  white-space: nowrap;
-  overflow: hidden;
-.pdf-bates-positions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 16px;
-/* OneDesk DS modal footer buttons: secondary = bg-subtle, primary = black (#232425) */.pdf-modal-btn {
+/* Genspark DS buttons of the side panels and notes: secondary = bg-subtle, primary = black (#232425) */
+.pdf-modal-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2195,6 +2080,23 @@ button {
   border-left: 2px solid var(--border);
 }
 
+/* OneDesk DS modal footer buttons: secondary = bg-subtle, primary = black (#232425) */
+.pdf-modal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 12px;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
 .pdf-note-comment-head {
   display: flex;
   align-items: baseline;
@@ -2587,7 +2489,7 @@ button {
   white-space: nowrap;
 }
 
-/* the font and size fields are .gs-controls (@onedesk/ui/dialog.css), as high as the buttons */
+/* the font and size fields are .gs-controls (@genoffice/ui/dialog.css), as high as the buttons */
 .pdf-textedit-bar.gs-controls {
   --ctl-height: 22px;
   --ctl-radius: 4px;
@@ -2599,8 +2501,7 @@ button {
   width: 60px;
 }
 
-
-/* Font picker: shared dropdown (@onedesk/ui gs-dd) sized to the 22px bar row */.pdf-textedit-fontsel {
+.pdf-textedit-fontsel {
   max-width: 130px;
 }
 
@@ -2813,67 +2714,107 @@ button {
   outline: 1px dashed var(--pdf-page-hover-outline);
 }
 
-
 .pdf-modal-wide {
   min-width: 440px;
   max-height: 78vh;
   overflow-y: auto;
 }
+
 .pdf-field {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
   color: var(--text);
+}
+
 .pdf-field > span:first-child {
   flex-shrink: 0;
   min-width: 74px;
   color: var(--text-dim);
+}
+
 .pdf-field .pdf-modal-input {
   flex: 1;
   min-width: 0;
+}
+
 /* Shared dropdown (@onedesk/ui gs-dd) in modal field rows: matches the
  * .pdf-modal-input frame (28px, radius 4, 13px) */
 .pdf-field .pdf-modal-dd {
+  flex: 1;
+  min-width: 0;
+}
+
 .pdf-modal-dd .gs-dd-btn {
   height: 28px;
   border-radius: 4px;
   padding: 0 6px 0 8px;
   font-size: 13px;
+}
+
 .pdf-field input[type='range'] {
+  flex: 1;
   accent-color: var(--accent);
+}
+
 .pdf-field em {
   font-style: normal;
   font-size: 11.5px;
+  color: var(--text-dim);
   min-width: 40px;
   text-align: right;
+}
+
 .pdf-input-sm {
   max-width: 84px;
+}
+
 .pdf-field-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px 12px;
+}
+
 .pdf-field-grid .pdf-field > span:first-child {
   min-width: 56px;
+}
+
 .pdf-color-field {
   position: relative;
+}
+
 .pdf-color-trigger {
+  display: flex;
+  flex: 1;
+  min-width: 0;
   height: 30px;
+  align-items: center;
   gap: 7px;
   padding: 0 8px;
   border: 1px solid var(--border-strong);
+  border-radius: 4px;
   background: var(--surface);
+  color: var(--text);
   cursor: pointer;
+}
+
 .pdf-color-trigger-swatch {
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
+  border: 1px solid var(--border-strong);
   border-radius: 3px;
+}
+
 .pdf-form-color-popup {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 4;.pdf-text-color-popup {
+  z-index: 4;
+}
+
+.pdf-text-color-popup {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 0;
@@ -3249,15 +3190,15 @@ button {
   white-space: nowrap;
 }
 
-/* OneDesk brand logo (shared by the collapsed entry and the AI panel title) */
-.onedesk-badge {
+/* Genspark brand logo (shared by the collapsed entry and the AI panel title) */
+.genspark-badge {
   display: block;
   width: 22px;
   height: 22px;
   border-radius: 50%;
 }
 
-.ai-panel-title .onedesk-badge {
+.ai-panel-title .genspark-badge {
   width: 18px;
   height: 18px;
 }
@@ -3449,11 +3390,24 @@ button {
   margin-bottom: 7px;
 }
 
+/* OneDesk brand logo (shared by the collapsed entry and the AI panel title) */
+.onedesk-badge {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+
+.ai-panel-title .onedesk-badge {
+  width: 18px;
+  height: 18px;
+}
+
 .ai-scope-row .ai-scope-preview {
   flex-basis: 100%;
 }
 
-/* "Selection only" pill beside the scope chip (onedesk#3161): quiet when off, accent-tinted when on */
+/* "Selection only" pill beside the scope chip (genoffice#3161): quiet when off, accent-tinted when on */
 .ai-scope-only-btn {
   display: inline-flex;
   align-items: center;
@@ -3783,7 +3737,7 @@ button {
   justify-content: space-between;
   align-items: center;
   /* Docs' Word for Mac status bar (STATUS_BAR / STATUS_FONT in
-     @onedesk/ui/ribbon-metrics): a 27px bar under a 1px hairline, 12px text,
+     @genoffice/ui/ribbon-metrics): a 27px bar under a 1px hairline, 12px text,
      25px insets, ~22px between readouts, on the ribbon's band colour */
   box-sizing: border-box;
   height: 28px;
@@ -3901,8 +3855,6 @@ button {
   display: flex;
   flex: 1;
   min-height: 0;
-  /* the proofread dock anchors to this frame */
-  position: relative;
 }
 
 .app-content {
@@ -4140,7 +4092,7 @@ button {
   color: var(--pdf-caret-ink);
 }
 
-/* The OneDesk mark is a solid brand badge, not a line glyph: in the grey
+/* The Genspark mark is a solid brand badge, not a line glyph: in the grey
    glyph ink it read as a disabled control. It keeps full-strength text ink. */
 .ribbon-body .rb-big-icon svg[viewBox='0 0 130 130.025'] {
   color: var(--text);
@@ -4237,8 +4189,8 @@ button {
 }
 
 /* ---- glyphs: the Docs ribbon's ----
- * Fluent UI glyphs (.fl-icon, @onedesk/ui/fluent-icon) and the hand-drawn
- * ones (.wd-icon, @onedesk/ui/word-glyph) at the shared sizes: 32px on big
+ * Fluent UI glyphs (.fl-icon, @genoffice/ui/fluent-icon) and the hand-drawn
+ * ones (.wd-icon, @genoffice/ui/word-glyph) at the shared sizes: 32px on big
  * buttons (FL_BIG), 16px in stacks and menus (FL_STACK). They carry their size
  * inline, so none of the old stroke re-pinning applies; both draw in Word's
  * near-black ink, colour only from the --wd-ico-* tokens. */
@@ -4276,7 +4228,7 @@ button {
   height: auto;
 }
 
-/* OneDesk's mark is a solid badge: 24px on the 32px plate, as on Docs */
+/* Genspark's mark is a solid badge: 24px on the 32px plate, as on Docs */
 .ribbon-body .rb-big-icon svg[viewBox='0 0 130 130.025'] {
   width: 24px;
   height: 24px;
@@ -4312,7 +4264,7 @@ button {
   transform: translateX(-50%);
 }
 
-/* ---- split buttons (Highlight, OneDesk AI): as in Docs ----
+/* ---- split buttons (Highlight, Genspark AI): as in Docs ----
  * Glyph and ⌄ side by side, the caption centred under both; the ⌄ plate as
  * tall as the glyph plate. The two halves do two different things, so only the
  * one under the pointer lights up, on its own round plate; the ⌄ stays pressed
@@ -4375,6 +4327,16 @@ button {
 .ribbon-body .rb-big-split > .rb-big:hover:not(:disabled) > .rb-big-icon,
 .ribbon-body .rb-big-split > .rb-big-split-caret:hover:not(:disabled) {
   background: var(--toolbar-hover);
+}
+
+/* body row (AI dock + content column) — the status bar spans only the content
+   column so the dock runs the full height of the window */
+.app-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* the proofread dock anchors to this frame */
+  position: relative;
 }
 
 .ribbon-body .rb-big-split > .rb-big-split-caret.active,
@@ -4576,7 +4538,7 @@ button {
 
 /* ---- no scrollbar under the band ----
  * An overflowing band is reached through the edge arrows
- * (@onedesk/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
+ * (@genoffice/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
  * the scrollbar kept reserved goes back into the bottom padding, so the
  * content box, and with it every row line, stays where it was. */
 .ribbon-body::-webkit-scrollbar {
@@ -4590,7 +4552,7 @@ button {
 
 /* ---- a band short of room (ribbon-fit.ts) ----
  * Spacing gives first, one class on the band per step; then the groups take
- * the shared Office steps (@onedesk/ui ribbon-group.css). Only horizontal
+ * the shared Office steps (@genoffice/ui ribbon-group.css). Only horizontal
  * values change here, so the band keeps its height and every row line. Compact
  * density takes no step. */
 
@@ -4625,7 +4587,7 @@ button {
   border-bottom-color: var(--toolbar-hairline);
 }
 
-/* ---- the OneDesk entry holds still across editors ----
+/* ---- the Genspark entry holds still across editors ----
  * It leads the band in every editor, so switching tabs must not move it: a
  * tight band keeps the entry's own inset, and compact density draws the mark
  * at 20px on the same spot everywhere. Change these numbers in all six. */
@@ -4660,6 +4622,7 @@ button {
   height: auto;
   margin: 0;
   padding: 0;
+}
 
 /* ── AI proofread review dock (phase one: progress + suggestion list) ── */
 .pdf-proofread-dock {
@@ -4667,75 +4630,151 @@ button {
   top: 48px;
   right: 16px;
   z-index: 40;
+  display: flex;
   flex-direction: column;
   width: 320px;
   max-height: 70vh;
   background: var(--surface);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: var(--pdf-shadow-toast);
   overflow: hidden;
+}
+
 .pdf-proofread-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
 .pdf-proofread-title {
+  font-weight: 600;
   font-size: 13px;
   flex: 1;
+}
+
 .pdf-proofread-progress {
   font-size: 12px;
   color: var(--text-secondary);
+}
+
 .pdf-proofread-close {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
   padding: 2px 6px;
   border-radius: 4px;
+}
+
 .pdf-proofread-close:hover {
   background: var(--hover);
+  color: var(--text);
+}
+
 .pdf-proofread-bar {
   height: 3px;
   background: var(--active-bg);
+}
+
 .pdf-proofread-bar-fill {
   height: 100%;
   background: var(--accent);
   transition: width 160ms ease;
+}
+
 .pdf-proofread-list {
   list-style: none;
+  margin: 0;
   padding: 4px;
   overflow-y: auto;
+}
+
 .pdf-proofread-row {
+  display: block;
   width: 100%;
   text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
   padding: 6px 8px;
   border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
 .pdf-proofread-row:hover {
+  background: var(--hover);
+}
+
 .pdf-proofread-row-meta {
+  display: flex;
+  align-items: center;
   gap: 6px;
   margin-bottom: 3px;
+}
+
 .pdf-proofread-badge {
+  font-size: 11px;
   padding: 0 5px;
+  border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent-dark);
+}
+
 .pdf-proofread-page {
+  font-size: 11px;
   color: var(--text-tertiary);
+}
+
 .pdf-proofread-row-body del {
   color: var(--danger);
   text-decoration: line-through;
+}
+
 .pdf-proofread-row-body ins {
+  color: var(--text);
   text-decoration: underline;
   text-decoration-color: var(--accent);
+}
+
 .pdf-proofread-empty {
   padding: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
 /* ── Phase two: on-page pending annotations, accept/reject actions ── */
+
 /* Clickable counterpart of .pdf-markup: a session-only overlay per unresolved
    suggestion; resolving a row moves it out of this layer */
 .pdf-proofread-pending {
+  position: absolute;
   z-index: 4;
+  cursor: pointer;
+}
+
 .pdf-proofread-pending-wave {
+  position: absolute;
   bottom: 0;
   left: 0;
+  overflow: visible;
+}
+
 .pdf-proofread-pending-selected {
   outline: 1px solid var(--pdf-select);
   outline-offset: 1px;
+}
+
 .pdf-proofread-pending-flash {
   animation: pdf-proofread-flash 1.6s ease-out;
+}
+
 @keyframes pdf-proofread-flash {
   0%,
   55% {
@@ -4744,27 +4783,74 @@ button {
   }
   100% {
     outline: 1px solid transparent;
+    outline-offset: 1px;
+  }
+}
+
 .pdf-proofread-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 10px 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
   user-select: none;
+}
+
 .pdf-proofread-switch input {
   accent-color: var(--accent);
+}
+
 .pdf-proofread-item {
+  position: relative;
+  border-radius: 6px;
+}
+
 .pdf-proofread-item-selected {
+  background: var(--active-bg);
+}
+
 .pdf-proofread-item .pdf-proofread-row {
   padding-right: 52px;
+}
+
 .pdf-proofread-actions {
+  position: absolute;
   top: 4px;
   right: 4px;
+  display: flex;
   gap: 2px;
   opacity: 0;
   transition: opacity 120ms ease;
+}
+
 .pdf-proofread-item:hover .pdf-proofread-actions,
 .pdf-proofread-item-selected .pdf-proofread-actions {
   opacity: 1;
+}
+
 .pdf-proofread-accept,
 .pdf-proofread-reject {
   border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--text-secondary);
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  font-size: 12px;
   line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
 .pdf-proofread-accept:hover {
-.pdf-proofread-reject:hover {}
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.pdf-proofread-reject:hover {
+  color: var(--text);
+  background: var(--hover);
+}

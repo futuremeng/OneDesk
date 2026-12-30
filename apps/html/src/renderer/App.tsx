@@ -1944,7 +1944,8 @@ export default function App() {
             >
               <OneDeskMark size={18} />
             </button>
-          )}          {/* stays mounted while collapsed: an in-flight run, its snapshots and the loop context survive */}
+          )}{' '}
+          {/* stays mounted while collapsed: an in-flight run, its snapshots and the loop context survive */}
           <AiPanel
             deps={aiDeps}
             filePath={path}

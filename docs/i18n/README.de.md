@@ -121,10 +121,10 @@ wurden von einem Skript an das Sprachfenster geschickt.
   **"Make the buttons green."** sie weiter.
 
 |                   | OneDesk-Sprachsteuerung                                                          | OpenAI Skydive                   |
-| ----------------- | ---------------------------------------------------------------------------------- | -------------------------------- |
-| Läuft auf         | macOS, Windows, Linux                                                              | macOS (Windows in Arbeit)        |
-| Quellcode         | Offen, Apache-2.0                                                                  | Geschlossen                      |
-| Zugang            | Kostenlose App; mit OneDesk anmelden oder eigene Modelle nutzen                   | ChatGPT Pro und Business Premium |
+| ----------------- | -------------------------------------------------------------------------------- | -------------------------------- |
+| Läuft auf         | macOS, Windows, Linux                                                            | macOS (Windows in Arbeit)        |
+| Quellcode         | Offen, Apache-2.0                                                                | Geschlossen                      |
+| Zugang            | Kostenlose App; mit OneDesk anmelden oder eigene Modelle nutzen                  | ChatGPT Pro und Business Premium |
 | Womit es arbeitet | Das in OneDesk geöffnete Dokument und andere Anwendungen unter macOS und Windows | Die Anwendungen auf deinem Mac   |
 
 **Experimentell und standardmäßig ausgeschaltet.** Schalte sie unter

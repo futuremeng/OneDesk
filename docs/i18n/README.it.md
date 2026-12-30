@@ -121,10 +121,10 @@ stati inviati alla finestra vocale da uno script.
   **"Make the buttons green."** continuano a modificarla.
 
 |                 | Controllo vocale di OneDesk                                            | OpenAI Skydive                 |
-| --------------- | ------------------------------------------------------------------------ | ------------------------------ |
-| Funziona su     | macOS, Windows, Linux                                                    | macOS (Windows in arrivo)      |
-| Codice sorgente | Aperto, Apache-2.0                                                       | Chiuso                         |
-| Accesso         | App gratuita; accedi con OneDesk o usa i tuoi modelli                   | ChatGPT Pro e Business Premium |
+| --------------- | ---------------------------------------------------------------------- | ------------------------------ |
+| Funziona su     | macOS, Windows, Linux                                                  | macOS (Windows in arrivo)      |
+| Codice sorgente | Aperto, Apache-2.0                                                     | Chiuso                         |
+| Accesso         | App gratuita; accedi con OneDesk o usa i tuoi modelli                  | ChatGPT Pro e Business Premium |
 | Su cosa agisce  | Il documento aperto in OneDesk e altre applicazioni su macOS e Windows | Le applicazioni sul tuo Mac    |
 
 **Sperimentale e disattivato per impostazione predefinita.** Attivalo in

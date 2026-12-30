@@ -70,8 +70,8 @@ test('sheets: rows are complete again in the file after their deletion is undone
     /** Deletes rows and undoes it, or only reads A3. */
     const third = (rows?: readonly [number, number]): Promise<unknown> =>
       sheets.evaluate(async (rows) => {
-        const api = (window as unknown as { __onedeskDebug?: { univerAPI: Facade } })
-          .__onedeskDebug?.univerAPI
+        const api = (window as unknown as { __onedeskDebug?: { univerAPI: Facade } }).__onedeskDebug
+          ?.univerAPI
         const sheet = api?.getActiveWorkbook()?.getActiveSheet()
         if (rows) {
           sheet!.deleteRows(...rows)
@@ -87,8 +87,8 @@ test('sheets: rows are complete again in the file after their deletion is undone
       expect(await third(rows)).toBe('third')
     }
     await sheets.evaluate(() => {
-      const api = (window as unknown as { __onedeskDebug: { univerAPI: Facade } })
-        .__onedeskDebug.univerAPI
+      const api = (window as unknown as { __onedeskDebug: { univerAPI: Facade } }).__onedeskDebug
+        .univerAPI
       api.getActiveWorkbook()!.getActiveSheet().getRange('A1').setValue('edited')
     })
     await launched.app.evaluate(({ webContents }) => {

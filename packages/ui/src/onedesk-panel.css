@@ -1,15 +1,16 @@
-/* OneDesk panel chrome and composer, shared by the editors that host it. */
-
 /* OneDesk panel chrome and composer from the Docs editor. */
 :root {
   --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 8%);
 }
 :root[data-theme='dark'] {
   --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
   }
+}
+
 .ai-panel {
   position: relative;
   width: 360px;
@@ -63,7 +64,10 @@
   color: var(--color-text-secondary);
   cursor: pointer;
   padding: 0;
-  transition: all var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    filter var(--transition-fast);
 }
 
 .ai-header-btn:hover {
@@ -80,6 +84,59 @@
   /* uniform 16px flex gap between blocks, messages carry no margin */
   gap: 16px;
   font-family: var(--gs-font-sans);
+}
+
+.ai-chat-empty {
+  margin-top: 36px;
+  padding: 0 10px;
+  text-align: center;
+}
+
+.ai-chat-empty-title {
+  font-size: var(--text-body-lg);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-bottom: 8px;
+}
+
+.ai-chat-empty-body {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+.ai-starter-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.ai-starter {
+  padding: 8px 16px;
+  border-radius: var(--radius-30);
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-page);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    filter var(--transition-fast);
+}
+
+.ai-starter:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-subtle);
+}
+
+.ai-starter:active {
+  filter: brightness(0.88);
+  transform: scale(0.98);
 }
 
 .ai-msg {
@@ -138,8 +195,8 @@
 }
 
 .ai-msg-tool-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 .ai-msg-tool-btn:hover:not(:disabled) {
@@ -153,7 +210,7 @@
 
 .ai-msg-tool-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--ai-focus-ring);
+  box-shadow: 0 0 0 3px var(--docs-focus-ring-blue);
 }
 
 .ai-msg-tool-btn:active {
@@ -163,8 +220,106 @@
 
 .ai-msg-error {
   margin-top: 6px;
-  color: var(--ai-error);
+  color: var(--docs-ai-error, var(--danger));
   font-size: 13px;
+}
+
+.ai-composer {
+  border-top: none;
+  padding: 8px 12px 12px;
+  background: var(--color-bg-page);
+}
+
+.ai-input-box {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-16);
+  background: var(--color-bg-page);
+  box-shadow: var(--docs-shadow-composer, var(--ai-composer-shadow));
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.ai-input-box textarea {
+  display: block;
+  width: 100%;
+  resize: none;
+  border: none;
+  background: none;
+  border-radius: var(--radius-16) var(--radius-16) 0 0;
+  /* vertical gaps live on margin, not padding: textarea padding scrolls away
+   * with the content, so clipped lines would sit flush against chips/footer */
+  padding: 0 14px;
+  margin: 12px 0 4px;
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 24px;
+  outline: none;
+  color: var(--color-text-primary);
+  min-height: 48px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.ai-input-box textarea::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.ai-input-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px 8px 10px;
+}
+
+.ai-input-footer .ai-send-btn {
+  margin-left: auto;
+}
+
+.ai-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 35%;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    filter var(--transition-fast);
+}
+
+.ai-send-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ai-send-btn:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.ai-send-btn:active:not(:disabled) {
+  filter: brightness(0.88);
+  transform: scale(0.98);
+}
+
+.ai-send-btn:disabled {
+  cursor: default;
+}
+
+.ai-send-btn.ai-stop-btn {
+  background: transparent;
+}
+
+.ai-send-btn.ai-stop-btn:hover {
+  filter: brightness(0.92);
 }
 
 .ai-login-btn {
@@ -174,7 +329,7 @@
   background: var(--accent);
   padding: 4px 14px;
   font-size: 13px;
-  color: var(--on-accent);
+  color: var(--docs-on-accent, var(--on-accent));
   cursor: pointer;
 }
 
@@ -205,14 +360,14 @@
   font-size: 14px;
   line-height: 1;
   letter-spacing: 0.01em;
-  color: var(--ai-shimmer-base);
+  color: var(--docs-shimmer-base, var(--color-text-secondary));
   -webkit-text-fill-color: transparent;
-  background: var(--ai-shimmer-base)
+  background: var(--docs-shimmer-base, var(--color-text-secondary))
     linear-gradient(
       to left,
-      var(--ai-shimmer-base),
-      var(--ai-shimmer-hi) 50%,
-      var(--ai-shimmer-base)
+      var(--docs-shimmer-base, var(--color-text-secondary)),
+      var(--docs-shimmer-hi, var(--color-text-primary)) 50%,
+      var(--docs-shimmer-base, var(--color-text-secondary))
     );
   background-clip: text;
   -webkit-background-clip: text;

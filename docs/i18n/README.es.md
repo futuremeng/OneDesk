@@ -119,10 +119,10 @@ comandos a la ventana de voz.
   **"Make the buttons green."** la siguen editando.
 
 |                   | Control por voz de OneDesk                                              | OpenAI Skydive                 |
-| ----------------- | ------------------------------------------------------------------------- | ------------------------------ |
-| Funciona en       | macOS, Windows, Linux                                                     | macOS (Windows en preparación) |
-| Código fuente     | Abierto, Apache-2.0                                                       | Cerrado                        |
-| Acceso            | App gratuita; inicia sesión con OneDesk o usa tus propios modelos        | ChatGPT Pro y Business Premium |
+| ----------------- | ----------------------------------------------------------------------- | ------------------------------ |
+| Funciona en       | macOS, Windows, Linux                                                   | macOS (Windows en preparación) |
+| Código fuente     | Abierto, Apache-2.0                                                     | Cerrado                        |
+| Acceso            | App gratuita; inicia sesión con OneDesk o usa tus propios modelos       | ChatGPT Pro y Business Premium |
 | Sobre qué trabaja | El documento abierto en OneDesk y otras aplicaciones en macOS y Windows | Las aplicaciones de tu Mac     |
 
 **Experimental y desactivado por defecto.** Actívalo en

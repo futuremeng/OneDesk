@@ -121,10 +121,10 @@ een script naar het spraakvenster gestuurd.
   **"Make the buttons green."** die verder bewerken.
 
 |                   | OneDesk-spraakbesturing                                                           | OpenAI Skydive                  |
-| ----------------- | ----------------------------------------------------------------------------------- | ------------------------------- |
-| Draait op         | macOS, Windows, Linux                                                               | macOS (Windows in de maak)      |
-| Broncode          | Open, Apache-2.0                                                                    | Gesloten                        |
-| Toegang           | Gratis app; log in met OneDesk of gebruik je eigen modellen                        | ChatGPT Pro en Business Premium |
+| ----------------- | --------------------------------------------------------------------------------- | ------------------------------- |
+| Draait op         | macOS, Windows, Linux                                                             | macOS (Windows in de maak)      |
+| Broncode          | Open, Apache-2.0                                                                  | Gesloten                        |
+| Toegang           | Gratis app; log in met OneDesk of gebruik je eigen modellen                       | ChatGPT Pro en Business Premium |
 | Waar het op werkt | Het document dat in OneDesk geopend is, en andere applicaties op macOS en Windows | De applicaties op je Mac        |
 
 **Experimenteel, en standaard uitgeschakeld.** Zet het aan onder **Settings ›

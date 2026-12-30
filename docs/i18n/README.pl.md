@@ -121,12 +121,12 @@ głosowego skrypt.
   strona, a potem **"Change the shop name to Blue Door Coffee."** i **"Make
   the buttons green."** edytują ją dalej.
 
-|                | Sterowanie głosem OneDesk                                             | OpenAI Skydive                  |
-| -------------- | ----------------------------------------------------------------------- | ------------------------------- |
-| Działa na      | macOS, Windows, Linux                                                   | macOS (Windows w przygotowaniu) |
-| Kod źródłowy   | Otwarty, Apache-2.0                                                     | Zamknięty                       |
+|                | Sterowanie głosem OneDesk                                              | OpenAI Skydive                  |
+| -------------- | ---------------------------------------------------------------------- | ------------------------------- |
+| Działa na      | macOS, Windows, Linux                                                  | macOS (Windows w przygotowaniu) |
+| Kod źródłowy   | Otwarty, Apache-2.0                                                    | Zamknięty                       |
 | Dostęp         | Darmowa aplikacja; zaloguj się przez OneDesk albo użyj własnych modeli | ChatGPT Pro i Business Premium  |
-| Na czym działa | Dokument otwarty w OneDesk oraz inne aplikacje na macOS i Windows     | Aplikacje na Twoim Macu         |
+| Na czym działa | Dokument otwarty w OneDesk oraz inne aplikacje na macOS i Windows      | Aplikacje na Twoim Macu         |
 
 **Funkcja eksperymentalna, domyślnie wyłączona.** Włącz ją w **Settings ›
 General › Experimental › Voice control**; na pasku kart pojawi się przycisk

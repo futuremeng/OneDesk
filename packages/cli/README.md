@@ -5,7 +5,7 @@ to scripts and AI agents without opening a window: the packaged app runs the
 bundled CLI on its own Node runtime (`ELECTRON_RUN_AS_NODE`), so nothing extra
 has to be installed.
 
-```
+````
 onedesk info report.docx
 onedesk convert scan.pdf --to docx
 onedesk convert data.csv --to xlsx --out out/data.xlsx
@@ -137,7 +137,7 @@ only starts, hidden, for the conversions that need its renderer.
 
 ```bash
 claude mcp add --transport stdio onedesk -- onedesk mcp
-```
+````
 
 ```json
 { "mcpServers": { "onedesk": { "command": "onedesk", "args": ["mcp"] } } }

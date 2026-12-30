@@ -149,7 +149,8 @@ export const ko = {
   aiRevTypeNumeral: '숫자 표기',
   aiRevTypeQuantityUnit: '단위',
   aiRevTypeSerialNo: '번호',
-  aiRevTypeOther: '기타',  aiTurnLimit:
+  aiRevTypeOther: '기타',
+  aiTurnLimit:
     '(요청당 도구 호출 한도에 도달하여, 지금까지 완료한 내용을 기반으로 한 답변입니다. 불완전할 수 있습니다.)',
   aiStopped: '(중지됨)',
   aiNoReply: 'AI가 응답을 반환하지 않았습니다.',

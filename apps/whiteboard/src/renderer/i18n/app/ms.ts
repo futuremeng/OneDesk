@@ -133,8 +133,7 @@ export const ms = {
   aiRequestFailed: 'OneDesk tidak dapat menyelesaikan permintaan.',
   aiTimeout: 'OneDesk tidak memberi respons dalam masa yang ditetapkan.',
   aiCredits: 'Kredit OneDesk anda telah habis.',
-  aiIncomplete:
-    'OneDesk memulangkan jawapan yang tidak lengkap. Cuba permintaan yang lebih kecil.',
+  aiIncomplete: 'OneDesk memulangkan jawapan yang tidak lengkap. Cuba permintaan yang lebih kecil.',
   aiUnreadable: 'Tidak dapat membaca jawapan OneDesk. Cuba lagi.',
   aiNewChat: 'Sembang baharu',
   aiClosePanel: 'Tutup panel AI',

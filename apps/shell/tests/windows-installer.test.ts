@@ -82,9 +82,7 @@ describe('Windows NSIS installer script', () => {
     })
 
     it('puts back an app left under the retired name by an interrupted swap', () => {
-      expect(macro('customInit')).toContain(
-        'Rename "$INSTDIR${ONEDESK_RETIRED_SUFFIX}" "$INSTDIR"',
-      )
+      expect(macro('customInit')).toContain('Rename "$INSTDIR${ONEDESK_RETIRED_SUFFIX}" "$INSTDIR"')
     })
   })
 
@@ -109,9 +107,9 @@ describe('Windows NSIS installer script', () => {
         'WriteRegStr SHELL_CONTEXT "${ONEDESK_CAPABILITIES}\\FileAssociations" "$R1" "$R3"',
       )
       // entries of a type dropped by a newer version do not linger
-      expect(
-        register.indexOf('DeleteRegKey SHELL_CONTEXT "${ONEDESK_CAPABILITIES}"'),
-      ).toBeLessThan(register.indexOf('WriteRegStr'))
+      expect(register.indexOf('DeleteRegKey SHELL_CONTEXT "${ONEDESK_CAPABILITIES}"')).toBeLessThan(
+        register.indexOf('WriteRegStr'),
+      )
     })
 
     it('drops only a choice that names the type-less class of our own exe', () => {

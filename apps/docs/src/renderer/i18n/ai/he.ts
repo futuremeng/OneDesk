@@ -145,7 +145,8 @@ export const he = {
   aiRevTypeNumeral: 'מספרים',
   aiRevTypeQuantityUnit: 'יחידות',
   aiRevTypeSerialNo: 'מספור',
-  aiRevTypeOther: 'אחר',  aiTurnLimit:
+  aiRevTypeOther: 'אחר',
+  aiTurnLimit:
     '(הגעתם למגבלת סבבי קריאות הכלים לבקשה זו; התשובה שלמעלה מבוססת על השלבים שהושלמו עד כה ועשויה להיות חלקית.)',
   aiStopped: '(נעצר)',
   aiNoReply: 'ה-AI לא החזיר תוכן.',

@@ -582,7 +582,6 @@ export interface AiCatalogEntry extends AiProviderMeta {
   defaultBaseUrl: string
 }
 
-
 export type CloudProjectKind = 'docs' | 'sheets' | 'slides'
 
 /** a OneDesk web project shown in the home cloud section */

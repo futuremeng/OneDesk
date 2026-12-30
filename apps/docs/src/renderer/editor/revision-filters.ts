@@ -44,7 +44,6 @@ export function revisionGroup(kind: RevisionRange['kind']): RevisionGroup {
   return FORMAT_KINDS.has(kind) ? 'format' : 'insDel'
 }
 
-
 export function capExcerpt(text: string): string {
   return text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS - 1)}…` : text
 }
@@ -259,7 +258,9 @@ export function buildReviewEntries(
       out.push({
         rev,
         index: out.length,
-        excerpt: rev.story ? rev.story.text.slice(0, EXCERPT_CHARS) : (rev.preview ?? revisionExcerpt(doc, rev)),
+        excerpt: rev.story
+          ? rev.story.text.slice(0, EXCERPT_CHARS)
+          : (rev.preview ?? revisionExcerpt(doc, rev)),
         inkIndex: authorInkIndex(authors, rev.author),
       })
     }

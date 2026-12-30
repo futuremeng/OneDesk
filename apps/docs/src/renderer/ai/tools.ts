@@ -1099,8 +1099,7 @@ export async function embeddablePicture(
 ): Promise<{ base64: string; mime: StoredPictureMime } | null> {
   const mime = sniffImageMime(base64)
   if (!mime) return null
-  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif')
-    return { base64, mime }
+  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif') return { base64, mime }
   const url = await storablePictureUrl(`data:${mime};base64,${base64}`)
   if (!url) return null
   return { base64: url.slice(url.indexOf(',') + 1), mime: 'image/png' }

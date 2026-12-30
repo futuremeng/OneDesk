@@ -96,10 +96,10 @@ Windows 與 Linux。它能開啟並儲存原生的 `.docx`、`.xlsx` 與 `.pptx`
 - **"Make a landing page for a small neighborhood coffee shop."** 先寫出一個頁面，接著 **"Change the shop name to Blue Door Coffee."** 與 **"Make the buttons green."** 繼續修改它。
 
 |          | OneDesk 語音控制                                             | OpenAI Skydive                  |
-| -------- | -------------------------------------------------------------- | ------------------------------- |
-| 執行平台 | macOS、Windows、Linux                                          | macOS（Windows 版開發中）       |
-| 原始碼   | 開源，Apache-2.0                                               | 閉源                            |
-| 使用方式 | 應用程式免費；登入 OneDesk 或自帶模型                         | ChatGPT Pro 與 Business Premium |
+| -------- | ------------------------------------------------------------ | ------------------------------- |
+| 執行平台 | macOS、Windows、Linux                                        | macOS（Windows 版開發中）       |
+| 原始碼   | 開源，Apache-2.0                                             | 閉源                            |
+| 使用方式 | 應用程式免費；登入 OneDesk 或自帶模型                        | ChatGPT Pro 與 Business Premium |
 | 操作對象 | OneDesk 中開啟的文件，以及 macOS 與 Windows 上的其他應用程式 | 你 Mac 上的應用程式             |
 
 **實驗性功能，預設關閉。** 在 **Settings › General › Experimental › Voice control** 中開啟後，分頁列上會出現一個麥克風按鈕。可以直接說，也可以把同樣的指令輸入語音視窗。登入 OneDesk 時，你的語音與指令會傳送到 OneDesk 進行辨識與執行；否則請在 **Settings › General › Voice control models** 中填入你自己的模型。每句指令怎麼執行由模型決定，所以同一句話不一定每次都走同一條路——某一步不是你要的，就說 "undo that"。操作其他應用程式需要系統的輔助使用與螢幕錄製權限，在 macOS 與 Windows 上可用。

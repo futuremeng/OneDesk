@@ -190,9 +190,7 @@ export function VoiceModelsSettings({ api }: { api: VoiceShellApi }) {
   const section = (block: VoiceModelBlock) => {
     const provider = choice[block]
     const options = (
-      block === 'fast'
-        ? (['onedesk', 'main', 'custom'] as const)
-        : (['onedesk', 'custom'] as const)
+      block === 'fast' ? (['onedesk', 'main', 'custom'] as const) : (['onedesk', 'custom'] as const)
     ).map((value) => ({ value, label: s[value] }))
     return (
       <section key={block} data-voice-block={block}>

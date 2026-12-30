@@ -416,7 +416,8 @@
 /* lists and number fields are .gs-controls (@onedesk/ui/dialog.css); here only their place in a row */
 
 /* Shared dropdown (@onedesk/ui gs-dd) in settings rows: borderless text
- * trigger matching the old .set-select-wrap look */.set-dd {
+ * trigger matching the old .set-select-wrap look */
+.set-dd {
   flex-shrink: 0;
 }
 

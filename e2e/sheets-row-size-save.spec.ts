@@ -59,8 +59,8 @@ test.describe('sheets: row sizes survive a save', () => {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
       await sheets.evaluate(async () => {
-        const api = (window as unknown as { __onedeskDebug: { univerAPI: Facade } })
-          .__onedeskDebug.univerAPI
+        const api = (window as unknown as { __onedeskDebug: { univerAPI: Facade } }).__onedeskDebug
+          .univerAPI
         const sheet = api.getActiveWorkbook().getActiveSheet()
         const cell = sheet.getRange(7, 5)
         cell.setValue('a wrapped note that needs several lines in a narrow column')
@@ -77,9 +77,7 @@ test.describe('sheets: row sizes survive a save', () => {
         }
       })
       const fitted = await sheets.evaluate(() =>
-        (
-          window as unknown as { __onedeskDebug: { univerAPI: Facade } }
-        ).__onedeskDebug.univerAPI
+        (window as unknown as { __onedeskDebug: { univerAPI: Facade } }).__onedeskDebug.univerAPI
           .getActiveWorkbook()
           .getActiveSheet()
           .getRowHeight(7),
@@ -95,9 +93,7 @@ test.describe('sheets: row sizes survive a save', () => {
 
       await waitForWorkbook(sheets)
       const reopened = await sheets.evaluate(() =>
-        (
-          window as unknown as { __onedeskDebug: { univerAPI: Facade } }
-        ).__onedeskDebug.univerAPI
+        (window as unknown as { __onedeskDebug: { univerAPI: Facade } }).__onedeskDebug.univerAPI
           .getActiveWorkbook()
           .getActiveSheet()
           .getRowHeight(7),
@@ -115,9 +111,7 @@ test.describe('sheets: row sizes survive a save', () => {
       await waitForWorkbook(sheets)
       const rowHeight = () =>
         sheets.evaluate(() =>
-          (
-            window as unknown as { __onedeskDebug: { univerAPI: Facade } }
-          ).__onedeskDebug.univerAPI
+          (window as unknown as { __onedeskDebug: { univerAPI: Facade } }).__onedeskDebug.univerAPI
             .getActiveWorkbook()
             .getActiveSheet()
             .getRowHeight(7),
@@ -157,8 +151,8 @@ test.describe('sheets: row sizes survive a save', () => {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
       await sheets.evaluate(async () => {
-        const api = (window as unknown as { __onedeskDebug: { univerAPI: Facade } })
-          .__onedeskDebug.univerAPI
+        const api = (window as unknown as { __onedeskDebug: { univerAPI: Facade } }).__onedeskDebug
+          .univerAPI
         const sheet = api.getActiveWorkbook().getActiveSheet()
         const rows = (startRow: number, endRow: number) => ({
           startRow,

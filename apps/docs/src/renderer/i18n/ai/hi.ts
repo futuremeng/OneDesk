@@ -150,7 +150,8 @@ export const hi = {
   aiRevTypeNumeral: 'संख्याएँ',
   aiRevTypeQuantityUnit: 'इकाइयाँ',
   aiRevTypeSerialNo: 'क्रमांक',
-  aiRevTypeOther: 'अन्य',  aiTurnLimit:
+  aiRevTypeOther: 'अन्य',
+  aiTurnLimit:
     '(इस अनुरोध के लिए टूल कॉल की सीमा पूरी हो गई; ऊपर का उत्तर अब तक पूर्ण हुए चरणों पर आधारित है और अधूरा हो सकता है।)',
   aiStopped: '(रोका गया)',
   aiNoReply: 'AI ने कोई सामग्री नहीं लौटाई।',

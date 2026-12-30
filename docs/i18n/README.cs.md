@@ -116,12 +116,12 @@ Vše ve videu je záznam aplikace, která provádí příkaz uvedený v titulku;
   napíše a pak ji dál upravují příkazy **"Change the shop name to Blue Door Coffee."**
   a **"Make the buttons green."**
 
-|               | Hlasové ovládání OneDesk                                                | OpenAI Skydive                 |
-| ------------- | ------------------------------------------------------------------------- | ------------------------------ |
-| Běží na       | macOS, Windows, Linux                                                     | macOS (Windows se připravuje)  |
-| Zdrojový kód  | Otevřený, Apache-2.0                                                      | Uzavřený                       |
+|               | Hlasové ovládání OneDesk                                                 | OpenAI Skydive                 |
+| ------------- | ------------------------------------------------------------------------ | ------------------------------ |
+| Běží na       | macOS, Windows, Linux                                                    | macOS (Windows se připravuje)  |
+| Zdrojový kód  | Otevřený, Apache-2.0                                                     | Uzavřený                       |
 | Přístup       | Aplikace zdarma; přihlaste se přes OneDesk, nebo použijte vlastní modely | ChatGPT Pro a Business Premium |
-| S čím pracuje | Dokument otevřený v OneDesk a další aplikace na macOS a Windows         | Aplikace na vašem Macu         |
+| S čím pracuje | Dokument otevřený v OneDesk a další aplikace na macOS a Windows          | Aplikace na vašem Macu         |
 
 **Experimentální a ve výchozím stavu vypnuté.** Zapněte ho v
 **Settings › General › Experimental › Voice control**; na panelu karet se

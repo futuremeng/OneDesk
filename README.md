@@ -112,10 +112,10 @@ window by a script.
   buttons green."** keep editing it.
 
 |                  | OneDesk voice control                                                     | OpenAI Skydive                   |
-| ---------------- | --------------------------------------------------------------------------- | -------------------------------- |
-| Runs on          | macOS, Windows, Linux                                                       | macOS (Windows in the works)     |
-| Source           | Open, Apache-2.0                                                            | Closed                           |
-| Access           | Free app; sign in with OneDesk or bring your own models                    | ChatGPT Pro and Business Premium |
+| ---------------- | ------------------------------------------------------------------------- | -------------------------------- |
+| Runs on          | macOS, Windows, Linux                                                     | macOS (Windows in the works)     |
+| Source           | Open, Apache-2.0                                                          | Closed                           |
+| Access           | Free app; sign in with OneDesk or bring your own models                   | ChatGPT Pro and Business Premium |
 | What it works on | The document open in OneDesk, and other applications on macOS and Windows | The applications on your Mac     |
 
 **Experimental, and off by default.** Turn it on under

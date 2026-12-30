@@ -1,5 +1,6 @@
+@import '@onedesk/ui/onedesk-panel.css';
 
-@import '@onedesk/ui/onedesk-panel.css';/* Per-app accent (word-blue family) + docs-only tokens.
+/* Per-app accent (word-blue family) + docs-only tokens.
  * Chrome tokens (surface/text/border/…, AI panel --color-*) come from
  * @onedesk/ui/tokens.css; nothing here may shadow those names. */
 :root {
@@ -1733,7 +1734,7 @@ html.onedesk-popover-open .ribbon-tabs {
   height: 24px;
 }
 
-/* Home ▸ OneDesk AI ⌄ menu: the one-click AI actions, in their brand glyphs */
+/* Home ▸ Genspark AI ⌄ menu: the one-click AI actions, in their brand glyphs */
 .spacing-menu.ai-menu button > svg {
   width: 16px;
   height: 16px;
@@ -3647,7 +3648,7 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
-/* onedesk#2809: a paragraph ending in a line break (an empty one too) has
+/* genoffice#2809: a paragraph ending in a line break (an empty one too) has
    its last line closed by the break. In flow the mark would open one more
    line, so it is lifted out of flow onto that line */
 .show-marks .doc-page :is(p, h1, h2, h3, h4):has(> br.ProseMirror-trailingBreak:last-child)::after {
@@ -3690,7 +3691,7 @@ th[data-rev-fmt] {
   content: '\2193';
 }
 
-/* non-breaking space mark (onedesk-ai/onedesk#2809): Word's ° over the
+/* non-breaking space mark (genspark-ai/genoffice#2809): Word's ° over the
    character (formatting-marks.ts decorates it only while marks are on), out of
    flow so the space keeps its width */
 .show-marks .doc-page .doc-fmt-nbsp {
@@ -3714,7 +3715,7 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
-/* space mark (onedesk#2809): Word's dot in every ordinary space, one path
+/* space mark (genoffice#2809): Word's dot in every ordinary space, one path
    for the spaces near the viewport (space-marks.ts), laid over the text */
 .doc-fmt-spaces {
   display: none;
@@ -3742,7 +3743,7 @@ th[data-rev-fmt] {
   content: none;
 }
 
-/* header and footer marks (onedesk#2809): drawn over the strips from the
+/* header and footer marks (genoffice#2809): drawn over the strips from the
    rendered text (hf-marks.ts), above a strip that is open for editing */
 .doc-fmt-hf {
   display: none;
@@ -3764,7 +3765,7 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
-/* tab mark (onedesk-ai/onedesk#2809): Word's arrow at the start of each tab's
+/* tab mark (genspark-ai/genoffice#2809): Word's arrow at the start of each tab's
    gap. Drawn over the gap, out of flow, so the tab keeps its advance and the
    line its height; ::before belongs to the tab's leader and wrap break. */
 .show-marks .doc-page .doc-tab {
@@ -9923,7 +9924,7 @@ body.docs-pic-turning * {
 
 /* an exact line is the rule's height whatever sits on it (Word): a capped run
    box still sits on the run's own baseline-relative centre, so a larger run's
-   box rose above the strut and grew the line (onedesk issue 2798). A zero box
+   box rose above the strut and grew the line (genoffice issue 2798). A zero box
    keeps the run's glyphs where they were and leaves the line to the strut.
    Text runs only (doc-style-css EXACT_RUN): a run laid out as a box of its own
    (horizontal in vertical, two lines in one, fitted text) and the stacked rows
@@ -12297,7 +12298,7 @@ body.docs-crop-active
   color: var(--color-brand-secondary);
 }
 
-/* in the composer footer the pill is one of the 36px controls (OneDesk's
+/* in the composer footer the pill is one of the 36px controls (Genspark's
    toggle pill: a mark, then the label); the one in the selection row above
    keeps the small size */
 .ai-input-footer .ai-track-btn {
@@ -12314,7 +12315,7 @@ body.docs-crop-active
   flex-shrink: 0;
 }
 
-/* switched off it is still a live control: the secondary ink of OneDesk's
+/* switched off it is still a live control: the secondary ink of Genspark's
    Auto Prompt toggle, a step darker than the grey kept for hints and disabled things */
 .ai-input-footer .ai-track-btn:not(.on) {
   border-color: var(--ai-chip-border);
@@ -12327,7 +12328,7 @@ body.docs-crop-active
   color: var(--color-text-secondary);
 }
 
-/* switched on: OneDesk's active toggle — a tenth of the blue behind, the blue itself on the outline and ink */
+/* switched on: Genspark's active toggle — a tenth of the blue behind, the blue itself on the outline and ink */
 .ai-input-footer .ai-track-btn.on {
   border-color: var(--color-brand-secondary);
   background: color-mix(in srgb, var(--color-brand-secondary) 10%, transparent);
@@ -12569,23 +12570,33 @@ body.docs-crop-active
   white-space: nowrap;
 }
 
-/* accept / reject sit at the row's end and show for
-   the row under the pointer, the current row and keyboard focus. They carry
-   the row's fill, with a short fade ahead of them, so the text runs out under
-   them instead of being cut */
-
 /* proofread suggestion diff rows: both rows render the same segment stream so
  * matching characters and the ellipsis point align; only the differing runs
  * are decorated, the counterpart run stays invisible to hold its width */
 .ai-revision-row-text .diff-del {
   color: var(--danger);
+  text-decoration: line-through;
+}
+
 .ai-revision-row-text .diff-ins {
   color: var(--success);
   text-decoration: underline;
+}
+
 .ai-revision-row-text .diff-ghost {
   visibility: hidden;
+}
+
 /* the second line of a folded 修改 row */
-.ai-revision-row-text.ins {.ai-revision-row-actions {
+.ai-revision-row-text.ins {
+  text-decoration: underline;
+}
+
+/* accept / reject sit at the row's end and show for
+   the row under the pointer, the current row and keyboard focus. They carry
+   the row's fill, with a short fade ahead of them, so the text runs out under
+   them instead of being cut */
+.ai-revision-row-actions {
   position: absolute;
   inset-block: 0;
   inset-inline-end: 0;
@@ -13057,15 +13068,16 @@ body.docs-crop-active
 
 /* ================= modal ================= */
 
-/* the shared picture dialogs (crop / remove background) follow the same rule
-   in Docs: the page stays visible, unblurred, behind them */
-.gs-imgdlg-mask {
-  background: none;
-  backdrop-filter: none;
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--docs-overlay);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
 }
-
-.gs-imgdlg-mask > .gs-imgdlg {
-  box-shadow: var(--dlg-shadow);
 
 .modal {
   width: 440px;
@@ -13074,15 +13086,21 @@ body.docs-crop-active
   padding: 22px 24px;
   box-shadow: var(--docs-shadow-modal);
 }
+
 .modal h2 {
   margin: 0 0 16px;
   font-size: 17px;
+}
+
 .modal label {
   display: block;
   font-size: 12px;
   color: var(--text-dim);
   margin-bottom: 12px;
+}
+
 .modal input {
+  display: block;
   width: 100%;
   margin-top: 4px;
   height: 34px;
@@ -13091,10 +13109,25 @@ body.docs-crop-active
   padding: 0 10px;
   font-size: 13px;
   outline: none;
+}
+
 .modal input:focus {
   border-color: var(--word-blue);
+}
+
 .modal select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
   padding: 0 6px;
+  font-size: 13px;
+  outline: none;
+  background: var(--surface);
+}
+
 /* OneDesk DS modal footer buttons: secondary = bg-subtle, primary = black (#232425) */
 .modal-actions button {
   display: inline-flex;
@@ -13106,28 +13139,49 @@ body.docs-crop-active
   border-radius: 12px;
   background: var(--color-bg-page);
   color: var(--color-text-primary);
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: all var(--transition-fast);
+}
+
 .modal-actions button:hover:not(:disabled) {
   background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
 .modal-actions button:active:not(:disabled) {
   filter: brightness(0.88);
   transform: scale(0.98);
+}
+
 .modal-actions button:focus-visible {
+  outline: none;
   box-shadow: 0 0 0 3px var(--docs-focus-ring);
+}
+
 .modal-actions button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
 .modal-actions button.primary,
 .modal-actions .btn-primary {
   border-color: var(--color-btn-primary);
   background: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
-.modal-actions button.primary:hover:not(:disabled),
-.modal-actions .btn-primary:hover:not(:disabled) {
-  border-color: var(--color-btn-primary-hover);
-  background: var(--color-btn-primary-hover);}
+}
+
+/* the shared picture dialogs (crop / remove background) follow the same rule
+   in Docs: the page stays visible, unblurred, behind them */
+.gs-imgdlg-mask {
+  background: none;
+  backdrop-filter: none;
+}
+
+.gs-imgdlg-mask > .gs-imgdlg {
+  box-shadow: var(--dlg-shadow);
+}
 
 /* ---- keyboard shortcuts sheet ---- */
 
@@ -13205,101 +13259,166 @@ body.docs-crop-active
   color: var(--text-dim);
 }
 
-/* Shared dropdown (@onedesk/ui gs-dd) app sizing: ribbon/table/page-number rows
-   scope their own width/height; dialogs get theirs from dialog-base.css */
-
 .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 18px;
 }
+
 /* ---- OneDesk DS form dialogs (password prompts + Protect Document) ---- */
+
 .modal.gs-form {
   padding: 24px;
   box-shadow: var(--docs-shadow-modal-gs);
+}
+
 .modal.gs-form h2 {
   margin: 0 0 8px;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
 .gs-form .modal-desc {
   font-size: 13px;
   line-height: 1.6;
   color: var(--color-text-secondary);
   margin: 0 0 20px;
+}
+
 .gs-form label.fld {
   display: block;
+  font-size: 13px;
   font-weight: 500;
   color: var(--color-text-primary);
   margin-bottom: 16px;
+}
+
 /* the "(optional)" suffix stays lighter than the label itself */
 .gs-form .fld-opt {
   font-weight: 400;
   color: var(--color-text-tertiary);
+}
+
 .gs-form .fld input {
+  display: block;
   width: 100%;
   margin-top: 0;
   height: 38px;
   border: 1px solid var(--color-border-default);
   border-radius: 12px;
   padding: 0 12px;
+  font-size: 13px;
   background: var(--surface);
+  color: var(--color-text-primary);
   outline: none;
   transition:
     border-color var(--transition-fast),
     box-shadow var(--transition-fast);
+}
+
 .gs-form .fld input:hover:not(:focus):not(.invalid) {
   border-color: var(--border-strong);
+}
+
 .gs-form .fld input:focus {
   border-color: var(--docs-input-focus);
   box-shadow: 0 0 0 3px var(--docs-input-ring);
+}
+
 .gs-form .fld input.invalid {
   border-color: var(--color-error);
+}
+
 .gs-form .fld input.invalid:focus {
   box-shadow: 0 0 0 3px var(--docs-error-ring);
+}
+
 /* side-by-side password + confirm pair */
 .gs-form .fld-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+
 /* wrapper positioning the shared .pwd-eye toggle (defined below) inside a
    gs-form field */
 .pwd-wrap {
   position: relative;
+  display: block;
   margin-top: 6px;
+}
+
 .gs-form .pwd-wrap input {
   padding-right: 40px;
+}
+
 .fld-error {
+  display: flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
   color: var(--color-error);
   margin: 6px 0 0;
+}
+
 .fld-error svg {
   flex-shrink: 0;
+}
+
 .gs-form .fld-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-tertiary);
   margin: -8px 0 16px;
+}
+
 /* mockup g-actions spec: 36px buttons, 12px gap, 24px above the footer */
 .gs-form .modal-actions {
+  gap: 12px;
   margin-top: 24px;
+}
+
 .gs-form .modal-actions button {
   height: 36px;
   padding: 0 18px;
+}
+
 .modal select {
+  display: block;
+  width: 100%;
   margin-top: 4px;
   height: 34px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   padding: 0 6px;
+  font-size: 13px;
+  outline: none;
+  background: var(--surface);
+}
+
 .modal select:focus {
   border-color: var(--word-blue);
+}
+
 /* Shared dropdown (@onedesk/ui gs-dd) app sizing: modal dialogs keep the old
    `.modal select` footprint; ribbon/table/page-number rows scope their own
    width/height below */
 .modal .gs-dd {
+  display: flex;
+  width: 100%;
+  margin-top: 4px;
+}
+
 .modal .gs-dd-btn {
-  padding: 0 6px 0 8px;.pgnum-row .gs-dd {
+  height: 34px;
+  border-radius: 4px;
+  padding: 0 6px 0 8px;
+  font-size: 13px;
+}
+
+.pgnum-row .gs-dd {
   width: 180px;
   flex-shrink: 0;
 }
@@ -14585,11 +14704,10 @@ body.docs-crop-active
 .read-mode .nav-pane,
 .read-mode .find-panel,
 .read-mode .comments-pane,
-.read-mode .picture-pane-slot,
-.read-mode .split-pane {
-
 .read-mode .split-pane,
-.read-mode .collate-pane {  display: none !important;
+.read-mode .collate-pane,
+.read-mode .picture-pane-slot {
+  display: none !important;
 }
 
 /* Focus: the same bare window, with the document still editable */
@@ -14598,11 +14716,10 @@ body.docs-crop-active
 .focus-mode .nav-pane,
 .focus-mode .find-panel,
 .focus-mode .comments-pane,
-.focus-mode .picture-pane-slot,
-.focus-mode .split-pane {
-
 .focus-mode .split-pane,
-.focus-mode .collate-pane {  display: none !important;
+.focus-mode .collate-pane,
+.focus-mode .picture-pane-slot {
+  display: none !important;
 }
 
 .read-mode .editor-scroll {
@@ -21732,7 +21849,7 @@ span[data-ea-brackets='curly']::after {
   color: var(--docs-pg-label);
 }
 
-/* The OneDesk mark is a solid brand badge (fill: currentColor), not a line
+/* The Genspark mark is a solid brand badge (fill: currentColor), not a line
    glyph: in the grey glyph ink above it read as a disabled control, worst on
    the pressed plate. Keep it full-strength text ink. Only the bare mark — the
    AI feature icons beside it sit in .ai-feature-icon and keep their colours. */
@@ -21746,7 +21863,7 @@ span[data-ea-brackets='curly']::after {
 }
 
 /* AI pane: a white reading surface, as the assistant panes of Word, Google
-   Docs and OneDesk are; the hairlines are the chrome's */
+   Docs and Genspark are; the hairlines are the chrome's */
 .ai-panel {
   border-left-color: var(--docs-pg-hairline);
   border-right-color: var(--docs-pg-hairline);
@@ -21940,7 +22057,7 @@ span[data-ea-brackets='curly']::after {
 }
 
 /* fixed glyph row (22px glyph + 3px plate padding each side), so a smaller
-   glyph (OneDesk, Styles) centres on the same line and never lifts its
+   glyph (Genspark, Styles) centres on the same line and never lifts its
    caption */
 .ribbon-body .rb-big-icon {
   min-height: 28px;
@@ -22205,7 +22322,7 @@ span[data-ea-brackets='curly']::after {
   stroke: currentColor;
 }
 
-/* OneDesk's mark is a solid square: at 22px it outweighs the ~14px line
+/* Genspark's mark is a solid square: at 22px it outweighs the ~14px line
    glyphs around it. 18px reads at the same weight (width unchanged). */
 .ribbon-body .rb-big-icon > svg[width='26'] {
   width: 18px;
@@ -22213,7 +22330,7 @@ span[data-ea-brackets='curly']::after {
   margin: 0 4px;
 }
 
-/* …except on the OneDesk AI entry itself: the brand badge leads the band
+/* …except on the Genspark AI entry itself: the brand badge leads the band
    at 24px, on a 32px plate like its Fluent neighbours (Convert, Paste) */
 .ribbon-body .rb-big.ai-entry .rb-big-icon > svg[width='26'] {
   width: 24px;
@@ -22690,7 +22807,7 @@ span[data-ea-brackets='curly']::after {
 
 /* ---- no scrollbar under the band ----
  * An overflowing band is reached through the edge arrows
- * (@onedesk/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
+ * (@genoffice/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
  * the scrollbar kept reserved goes back into the bottom padding, so the
  * content box, and with it every row line, stays where it was. */
 .ribbon-body::-webkit-scrollbar {
@@ -23092,7 +23209,7 @@ span[data-ea-brackets='curly']::after {
 }
 
 /* the glyphs' fill and stroke classes (.wd-f-* / .wd-s-*) live in
-   @onedesk/ui/word-glyph.css with the --wd-ico-* tokens */
+   @genoffice/ui/word-glyph.css with the --wd-ico-* tokens */
 
 /* Insert > Pages / Links: the wide stacks carry Word's 32px glyph like the big
    buttons beside them; collapsed to a plain stack they draw it at 16px on the
@@ -23450,7 +23567,7 @@ span[data-ea-brackets='curly']::after {
   background: var(--docs-pg-hover);
 }
 
-/* ---- Home ▸ OneDesk AI split ----
+/* ---- Home ▸ Genspark AI split ----
  * Its caption is wider than its glyph, so as a Paste-style split the glyph
  * button took the caption's width and the ⌄ landed a caption-width away from
  * the badge. Here glyph and ⌄ sit side by side and the caption
@@ -23975,7 +24092,7 @@ span[data-ea-brackets='curly']::after {
   padding-bottom: 2px;
 }
 
-/* ---- the OneDesk entry holds still across editors ----
+/* ---- the Genspark entry holds still across editors ----
  * It leads the band in every editor, so switching tabs must not move it: a
  * tight band keeps the entry's own inset, and compact density draws the mark
  * at 20px on the same spot everywhere. Change these numbers in all six. */
