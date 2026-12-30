@@ -3,8 +3,26 @@ import { execSync } from 'node:child_process'
 import { copyFile, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { cellCentre, cellRect } from './sheets-grid'
+
+// the cell positions are read through Univer's Facade
+process.env.ONEDESK_DEBUG_HOOKS = '1'
+
+/// A narrow window folds ribbon groups into one button (Excel's ribbon
+/// scaling); open the control's group first when it is folded away.
+async function reveal(sheets: Page, control: Locator): Promise<Locator> {
+  // The groups fold in the frame after a tab switch. Asked before that, a
+  // control that is about to be folded away still counts as visible.
+  await control.waitFor({ state: 'attached' })
+  await sheets.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
+  if (await control.isVisible()) return control
+  await sheets.locator('.ribbon-group', { has: control }).locator('.ribbon-group-fold').click()
+  return control
+}
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -15,24 +33,52 @@ async function waitForWorkbook(page: Page): Promise<void> {
   await page.waitForTimeout(1_500)
 }
 
-/** center of cell A1: right of the ~46px row header, below the ~24px column header */
-async function gridOrigin(page: Page): Promise<{ x: number; y: number }> {
-  const grid = await page.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return { x: grid.x + 46, y: grid.y + 24 }
-}
-
 function sheetXml(workbookPath: string): string {
   return execSync(`unzip -p "${workbookPath}" xl/worksheets/sheet1.xml`).toString()
 }
 
 test.describe('sheets: ribbon batch-1 features', () => {
+  test('a folded group opened in a narrow window stays closed after the window widens and narrows again', async () => {
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'sheets-ribbon-fold-resize',
+      openFile: FIXTURE,
+    })
+    try {
+      const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
+      await waitForWorkbook(sheets)
+      const setWidth = (width: number): Promise<void> =>
+        launched.app.evaluate(({ BrowserWindow }, w) => {
+          for (const win of BrowserWindow.getAllWindows()) win.setContentSize(w, 800)
+        }, width)
+      const folded = (): Promise<string[]> =>
+        sheets
+          .locator('.ribbon-group.ribbon-collapsed[data-group]:visible')
+          .evaluateAll((groups) => groups.map((group) => group.getAttribute('data-group') ?? ''))
+
+      await setWidth(1600)
+      await sheets.waitForTimeout(500)
+      const foldedWide = await folded()
+      await setWidth(760)
+      let id: string | undefined
+      await expect
+        .poll(async () => (id = (await folded()).find((key) => !foldedWide.includes(key))))
+        .toBeTruthy()
+      const group = sheets.locator(`.ribbon-group[data-group="${id}"]:visible`)
+
+      await group.locator('.ribbon-group-fold').click()
+      await expect(group).toHaveAttribute('data-group-open', /.*/)
+      await setWidth(1600)
+      await expect(group).not.toHaveClass(/ribbon-collapsed/)
+      await expect(group).not.toHaveAttribute('data-group-open', /.*/)
+      await setWidth(760)
+      await expect(group).toHaveClass(/ribbon-collapsed/)
+      await expect(group).not.toHaveAttribute('data-group-open', /.*/)
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-ribbon-fold-resize')
+    }
+  })
+
   test('headings toggle, zoom to selection, names, watch window, calc options', async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'onedesk-ribbon-e2e-'))
     const workbook = join(scratch, 'ribbon-batch.xlsx')
@@ -46,27 +92,35 @@ test.describe('sheets: ribbon batch-1 features', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const status = sheets.locator('.workbook-status')
+      const status = sheets.locator('.status-msg')
 
       // ── Formulas > Create from Selection: drag A1:B3, create names from top row ──
-      const origin = await gridOrigin(sheets)
-      await sheets.mouse.move(origin.x + 43, origin.y + 12)
+      const a1 = await cellCentre(sheets, 0, 0)
+      const b3 = await cellCentre(sheets, 2, 1)
+      await sheets.mouse.move(a1.x, a1.y)
       await sheets.mouse.down()
-      await sheets.mouse.move(origin.x + 87 + 43, origin.y + 20 * 2 + 10, { steps: 8 })
+      await sheets.mouse.move(b3.x, b3.y, { steps: 8 })
       await sheets.mouse.up()
-      await sheets.getByRole('button', { name: 'Formulas' }).click()
-      await sheets.locator('span.styles-row', { hasText: 'Create from Selection' }).click()
+      await sheets.getByRole('button', { name: 'Formulas', exact: true }).click()
+      await (
+        await reveal(
+          sheets,
+          sheets.locator('span.styles-row', { hasText: 'Create from Selection' }),
+        )
+      ).click()
       await sheets.getByRole('option', { name: 'From top row' }).click()
       await expect(status).toContainText('Created 2 names', { timeout: 5_000 })
 
       // ── Use in Formula lists the new names ──
-      await sheets.locator('span.styles-row', { hasText: 'Use in Formula' }).click()
+      await (
+        await reveal(sheets, sheets.locator('span.styles-row', { hasText: 'Use in Formula' }))
+      ).click()
       await expect(sheets.getByRole('listbox')).toBeVisible()
       await sheets.keyboard.press('Escape')
 
       // ── Watch Window: open, add the selection, a row appears ──
       await sheets.getByRole('button', { name: 'Watch Window' }).click()
-      const watch = sheets.locator('.watch-window')
+      const watch = sheets.getByRole('dialog', { name: 'Watch Window' })
       await expect(watch).toBeVisible()
       await watch.getByRole('button', { name: 'Add watch' }).click()
       await expect(watch.locator('tbody tr')).toHaveCount(6)
@@ -114,7 +168,7 @@ test.describe('sheets: ribbon batch-1 features', () => {
       const headingsBox = sheets
         .locator('button.check-item', { hasText: 'Headings' })
         .locator('.check-box')
-      await expect(headingsBox).toHaveText('')
+      await expect(headingsBox).not.toHaveClass(/\bon\b/)
       await sheets.screenshot({ path: screenshotPath('sheets-headings-reopen') })
     } finally {
       await closeAndSaveVideo(second, 'sheets-ribbon-reopen')
@@ -136,15 +190,11 @@ test.describe('sheets: ribbon batch-2 features', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const status = sheets.locator('.workbook-status')
-      const origin = await gridOrigin(sheets)
-      const cell = (column: number, row: number): { x: number; y: number } => ({
-        x: origin.x + 74 * column + 37,
-        y: origin.y + 20 * row + 10,
-      })
+      const status = sheets.locator('.status-msg')
 
       // ── seed: D1 = 1/0 (error), D2 = D3*2 (goal-seek target) ──
-      await sheets.mouse.click(cell(3, 0).x, cell(3, 0).y)
+      const d1 = await cellCentre(sheets, 0, 3)
+      await sheets.mouse.click(d1.x, d1.y)
       await sheets.keyboard.type('=1/0', { delay: 30 })
       await sheets.keyboard.press('Enter')
       await sheets.keyboard.type('=D3*2', { delay: 30 })
@@ -152,7 +202,7 @@ test.describe('sheets: ribbon batch-2 features', () => {
       await sheets.waitForTimeout(500)
 
       // ── Formulas > Error Checking finds and selects D1 ──
-      await sheets.getByRole('button', { name: 'Formulas' }).click()
+      await sheets.getByRole('button', { name: 'Formulas', exact: true }).click()
       await sheets.getByRole('button', { name: 'Error Checking' }).click()
       await expect(status).toContainText('1 errors — at D1: #DIV/0!')
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('D1')
@@ -166,12 +216,15 @@ test.describe('sheets: ribbon batch-2 features', () => {
       await dialog.getByPlaceholder('0').fill('40')
       await dialog.getByPlaceholder('B2').fill('D3')
       await dialog.getByRole('button', { name: 'Solve' }).click()
-      await expect(dialog.getByText(/Found a solution/)).toBeVisible({ timeout: 30_000 })
+      // a hidden copy of the sentence, with zeros, keeps the room for the answer
+      await expect(
+        dialog.getByText('Found a solution: changing cell = 20 (reached 40)'),
+      ).toBeVisible({ timeout: 30_000 })
       await sheets.screenshot({ path: screenshotPath('sheets-goal-seek') })
       await dialog.getByRole('button', { name: 'Close' }).click()
 
       // ── Data > Refresh All on a pivot-less workbook reports cleanly ──
-      await sheets.locator('button.styles-row', { hasText: 'Refresh All' }).click()
+      await sheets.locator('.ribbon-tool.large', { hasText: 'Refresh All' }).click()
       await expect(status).toContainText('No pivot tables')
     } finally {
       await closeAndSaveVideo(launched, 'sheets-ribbon-batch2')
@@ -216,11 +269,11 @@ test.describe('sheets: ribbon batch-3 features', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const status = sheets.locator('.workbook-status')
-      const origin = await gridOrigin(sheets)
+      const status = sheets.locator('.status-msg')
 
       // ── Page Layout > Breaks: insert a break at B3 ──
-      await sheets.mouse.click(origin.x + 87 + 43, origin.y + 20 * 2 + 10)
+      const b3 = await cellCentre(sheets, 2, 1)
+      await sheets.mouse.click(b3.x, b3.y)
       await sheets.getByRole('button', { name: 'Page Layout' }).click()
       await sheets.locator('.ribbon-tool', { hasText: 'Breaks' }).click()
       await sheets.getByRole('option', { name: 'Insert Page Break' }).click()
@@ -242,7 +295,8 @@ test.describe('sheets: ribbon batch-3 features', () => {
       const grabY = handleBox.y + handleBox.height / 2
       await sheets.mouse.move(handleBox.x + 3, grabY)
       await sheets.mouse.down()
-      await sheets.mouse.move(handleBox.x + 3 + 87, grabY, { steps: 8 })
+      const columnB = await cellRect(sheets, 0, 1)
+      await sheets.mouse.move(handleBox.x + 3 + columnB.width, grabY, { steps: 8 })
       await expect(sheets.locator('.page-break-drag-guide')).toHaveCount(1)
       await sheets.mouse.up()
       await expect(status).toContainText('page break removed')

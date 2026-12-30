@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { PrintJobOptions } from '../shared/ipc'
+import { jobPaper, placeOnJobPaper, type PageBox } from '../shared/print-layout'
 
 /**
  * Whether a named-printer job may spool the flushed PDF file itself. A
@@ -23,6 +24,10 @@ const TARGET_DPI = 200
  * instead of pushing the renderer out of memory on long scanned PDFs.
  */
 const MAX_PRINT_PIXELS = 150_000_000
+/** Hardware margins common to Windows printers (~5mm per edge): a silent print
+ *  has no Chromium "Fit to printable area" control, so shrink the raster into
+ *  this safe box instead of letting 100%/100vh overrun the paper (#3437). */
+const PRINT_SAFE_INSET_PT = 18
 
 /** How long to wait for the dialog to report back before giving up. Chromium
     and Electron both fire `afterprint`, but a suppressed print (blocked popup,
@@ -104,7 +109,7 @@ export async function printPdf(
     /** Print in grayscale, for the raster route (a named queue also gets color: false) */
     grayscale?: boolean
     /** laid-out sheets (booklet, multiple pages per sheet): the system dialog opens on
-     *  their paper and orientation instead of Letter portrait */
+     *  their paper instead of Letter */
     sheetPaper?: boolean
   } = {},
 ): Promise<void> {
@@ -130,25 +135,23 @@ export async function printPdf(
   // Stream one page at a time so no PDFPageProxy outlives its render — the
   // previous two-pass held all pages alive plus 2× viewports.
   const areas: number[] = []
-  // the document's own paper for the CUPS print route: the first target
-  // page's size in inches (printToPDF bakes its pages at it instead of
-  // Chromium's Letter default, which would rescale every sheet)
-  let firstPageSizeIn: { width: number; height: number } | undefined
+  const boxes: (PageBox | undefined)[] = []
+  // the job's one paper: the first target page's (printToPDF and print() take
+  // it instead of Chromium's Letter default, which would rescale every sheet)
+  let paper: PageBox | undefined
   for (const n of targets) {
     const page = await doc.getPage(n)
     try {
       const unit = page.getViewport({ scale: 1 })
       const area = unit.width * unit.height
       areas.push(Number.isFinite(area) && area > 0 ? area : 0)
-      if (
-        firstPageSizeIn === undefined &&
+      const measured =
         Number.isFinite(unit.width) &&
         unit.width > 0 &&
         Number.isFinite(unit.height) &&
         unit.height > 0
-      ) {
-        firstPageSizeIn = { width: unit.width / 72, height: unit.height / 72 }
-      }
+      boxes.push(measured ? { width: unit.width, height: unit.height } : undefined)
+      if (measured) paper ??= jobPaper(unit)
     } finally {
       try {
         page.cleanup()
@@ -162,10 +165,17 @@ export async function printPdf(
   // pixel budget so a single huge drawing (e.g. 200in² at 150 DPI → >1Bpx)
   // cannot OOM the renderer even at the floor scale.
   const MAX_PAGE_PIXELS = MAX_PRINT_PIXELS
-  for (const n of targets) {
+  for (const [i, n] of targets.entries()) {
     const page = await doc.getPage(n)
     try {
-      let viewport = page.getViewport({ scale })
+      // a page lying the other way from the paper is drawn turned, so it fills
+      // the sheet instead of shrinking onto it (onedesk#3250)
+      const box = boxes[i]
+      const turned =
+        box && paper && placeOnJobPaper(box, paper).rotate
+          ? { rotation: ((page.rotate ?? 0) + 270) % 360 }
+          : {}
+      let viewport = page.getViewport({ scale, ...turned })
       let w = Math.floor(viewport.width)
       let h = Math.floor(viewport.height)
       if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
@@ -176,7 +186,7 @@ export async function printPdf(
         // A missing page is worse than a softer one: render this page at its
         // own reduced scale instead of dropping it.
         const pageScale = scale * Math.sqrt(MAX_PAGE_PIXELS / (w * h))
-        viewport = page.getViewport({ scale: pageScale })
+        viewport = page.getViewport({ scale: pageScale, ...turned })
         w = Math.floor(viewport.width)
         h = Math.floor(viewport.height)
         if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
@@ -200,25 +210,36 @@ export async function printPdf(
   canvas.width = 0
   canvas.height = 0
   document.body.appendChild(root)
-  const paper =
-    options.sheetPaper && !job && firstPageSizeIn ? document.createElement('style') : null
-  if (paper && firstPageSizeIn) {
-    paper.textContent = `@page { size: ${firstPageSizeIn.width}in ${firstPageSizeIn.height}in; margin: 0 }`
-    document.head.appendChild(paper)
+  const pageSizeIn = paper && { width: paper.width / 72, height: paper.height / 72 }
+  // Silent named/default printer jobs (the Windows default) never show the
+  // preview's fit control, so state the exact @page size and fit the raster
+  // inside the printable area ourselves. A system-dialog print keeps the
+  // paper choice in the user's hands.
+  const fixedPaper = !!pageSizeIn && (!!job || !!options.sheetPaper)
+  const pageRule = fixedPaper ? document.createElement('style') : null
+  if (pageRule && pageSizeIn) {
+    pageRule.textContent = `@page { size: ${pageSizeIn.width}in ${pageSizeIn.height}in; margin: 0 }`
+    document.head.appendChild(pageRule)
+  }
+  if (job && pageSizeIn && paper) {
+    const fitWidth = ((paper.width - 2 * PRINT_SAFE_INSET_PT) / 72).toFixed(3)
+    const fitHeight = ((paper.height - 2 * PRINT_SAFE_INSET_PT) / 72).toFixed(3)
+    for (const img of root.querySelectorAll<HTMLImageElement>('img')) {
+      img.style.width = `${fitWidth}in`
+      img.style.height = `${fitHeight}in`
+      img.style.margin = `${(PRINT_SAFE_INSET_PT / 72).toFixed(3)}in auto 0`
+    }
   }
   try {
     await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode()))
     if (job) {
-      const r = await window.pdfApi.print({
-        ...job,
-        ...(firstPageSizeIn ? { pageSizeIn: firstPageSizeIn } : {}),
-      })
+      const r = await window.pdfApi.print({ ...job, ...(pageSizeIn ? { pageSizeIn } : {}) })
       if (!r.ok && r.error) throw new Error(r.error)
     } else {
       await waitForPrintDialog(PRINT_DIALOG_TIMEOUT_MS)
     }
   } finally {
     root.remove()
-    paper?.remove()
+    pageRule?.remove()
   }
 }

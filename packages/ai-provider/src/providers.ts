@@ -58,10 +58,14 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // (live-verified 2026-09-15). gpt-6-astra: chat, tool call and image
     // input all live-verified through the proxy 2026-09-17; claude-opus-5-5,
     // gpt-6-sol and gpt-6-luna the same way 2026-09-24. Opus 4.7/4.8 dropped
-    // 2026-10-09: 5.5 is cheaper and supersedes both.
+    // 2026-10-09: 5.5 is cheaper and supersedes both. claude-opus-5-6,
+    // claude-sonnet-5-6 and gpt-6.3-astra live-verified the same way 2026-12-22.
     models: [
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-sonnet-4-6',
+      'gpt-6.3-astra',
       'gpt-6-astra',
       'gpt-6-sol',
       'gpt-6-luna',
@@ -85,44 +89,50 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'anthropic',
     label: 'Claude',
-    // current lineup per platform.claude.com models overview (2026-10-27):
-    // Sonnet 5.5 (2026-09-28) replaces Sonnet 5 as the speed/intelligence
-    // default; it accepts only tool_choice auto/none, which is all this
+    // current lineup per platform.claude.com models overview (2026-12-22):
+    // Opus 5.6 and Sonnet 5.6 (2026-12-21) succeed the 5.5 pair at the same
+    // prices. Sonnet 5.6 is the speed/intelligence default; like 5.5 it takes
+    // only tool_choice auto/none and no sampling field, which is all this
     // adapter sends. Fable 5.2 (2026-11) supersedes 5.1 at a lower price.
-    // Fable needs data retention enabled on the org, otherwise the API
-    // answers model_not_available; every other id is served to any key.
+    // Opus 5.6 and Fable need data retention enabled on the org, otherwise
+    // the API refuses the request; every other id is served to any key.
     models: [
-      'claude-opus-5-5',
-      'claude-sonnet-5-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-fable-5-2',
       'claude-haiku-5-5',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
       'claude-fable-5-1',
       'claude-sonnet-5',
       'claude-opus-5',
       'claude-fable-5',
       'claude-sonnet-4-6',
     ],
-    defaultModel: 'claude-sonnet-5-5',
+    defaultModel: 'claude-sonnet-5-6',
     keyPlaceholder: 'sk-ant-api03-...',
   },
   {
     id: 'gemini',
     label: 'Gemini',
-    // Lineup per ai.google.dev/gemini-api/docs/models (2026-10-27). 4 Argon is
-    // the stable flagship (1M context, image/video/audio/PDF input); 3.8 Flash
-    // stays default as the model Google recommends for new projects; 3.1 Pro
-    // is still preview-only.
+    // Lineup per aistudio.google.com/docs/models (2026-12-25). Gemini Helium
+    // (2026-12-18) succeeds 4 Hydrogen on the free tier; 4 Neon is the frontier
+    // daily driver and 4 Carbon the long-horizon specialist; 3.1 Pro is still
+    // preview-only. 4 Argon (routed to Carbon since 2026-12-15) and 3.7 Flash
+    // (routed to 3.8 Flash) are no longer offered as picks.
     models: [
-      'gemini-4-argon',
+      'gemini-helium',
+      'gemini-4-neon',
+      'gemini-4-hydrogen',
+      'gemini-4-carbon',
       'gemini-3.8-flash',
-      'gemini-3.7-flash',
-      'gemini-3.1-pro-preview',
       'gemini-3.6-flash',
       'gemini-3.5-flash-lite',
       'gemini-3.1-flash-lite',
+      'gemini-3.1-pro-preview',
     ],
-    defaultModel: 'gemini-3.8-flash',
-    keyPlaceholder: 'AIza...',
+    defaultModel: 'gemini-helium',
+    keyPlaceholder: 'AQ....',
   },
   {
     id: 'deepseek',
@@ -141,14 +151,19 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'openai',
     label: 'OpenAI',
+    // Settings also lists the other chat models the key can reach (GET /v1/models,
+    // filtered by liveModelList); these stay first as the tuned set (onedesk#3038).
+    liveModels: true,
     // Tier names: astra/sol = flagship, terra = balanced cost/intelligence,
     // luna = high-volume. GPT-5.4+ and GPT-6 run on the Responses API (see
     // modelUsesResponsesApi), which is the only route where they call tools
     // with reasoning on (live-verified 2026-10-27). 6.1 Terra (2026-10-26,
     // $1/$5) is the default: cheaper than 5.6 Terra, and the 5.6 tiers have
-    // left OpenAI's models page.
+    // left OpenAI's models page. 6.3 Astra (2026-12-11) is the flagship at
+    // 6.2 Astra's price.
     models: [
       'gpt-6.1-terra',
+      'gpt-6.3-astra',
       'gpt-6.2-sol',
       'gpt-6.2-astra',
       'gpt-6.1-sol',
@@ -222,28 +237,34 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'hunyuan',
     label: 'Hunyuan',
-    // Tencent's TokenHub chat models (docs 1823/132252, read 2026-09-30).
-    // hy4-preview is the 1M-context flagship and has deep thinking on by
-    // default; hy3 is the 256k balanced tier. Every other provider here
-    // defaults to its flagship, so this does too.
-    models: ['hy4-preview', 'hy3'],
-    defaultModel: 'hy4-preview',
+    // Tencent's TokenHub chat models (docs 1823/132252, read 2026-12-25).
+    // Hy4 is the 1M-context flagship with deep thinking on by default and
+    // image input; hy4-flash is the cheap tier (Hy4.1 flash since
+    // 2026-12-24 — TokenHub upgraded it silently, the id did not change).
+    // hy4-preview was the August preview of the same weights and hy3 is the
+    // 256k balanced tier. Every other provider here defaults to its
+    // flagship, so this does too.
+    models: ['hy4', 'hy4-flash', 'hy4-preview', 'hy3'],
+    defaultModel: 'hy4',
     keyPlaceholder: 'sk-...',
   },
   {
     id: 'ling',
     label: 'Ling',
-    // Ids as listed by developer.ant-ling.com (Ring = reasoning line); only
-    // Ling-3.0-flash-VL takes images, see modelLacksVision()
-    models: [
-      'Ling-3.0-flash',
-      'Ling-3.0-flash-VL',
-      'Ling-3.0-tiny',
-      'Ling-2.6-1T',
-      'Ring-2.6-1T',
-      'Ling-2.6-flash',
-    ],
-    defaultModel: 'Ling-3.0-flash',
+    // Ids as listed by developer.ant-ling.com (Ring = reasoning line); the
+    // 3.2 and 3.3 flash tiers, Ling-3.2-air and the retired Ling-3.0-flash-VL
+    // are the ids that take images, see modelLacksVision().
+    // The 2.6 generation (Ling-2.6-1T, Ring-2.6-1T, Ling-2.6-flash) retired
+    // on 2026-11-15, and Ling-3.0-flash and Ling-3.0-flash-VL both stop
+    // serving on 2026-12-31 00:00 Beijing time — the deprecation page names
+    // Ling-3.2-flash as their successor — so they all come off the list and
+    // get remapped in RETIRED_MODELS. Ling-3.3-flash (2026-12-25, MIT) is the
+    // newest release and native multimodal, and the pricing page lists it on
+    // the API (the OpenAI-compatible reference's allowed-value list has not
+    // caught up with it yet). Ling-3.2-flash is the vendor's own flagship
+    // pick and stays the default.
+    models: ['Ling-3.3-flash', 'Ling-3.2-flash', 'Ling-3.2-air', 'Ling-3.1-flash', 'Ling-3.0-tiny'],
+    defaultModel: 'Ling-3.2-flash',
     keyPlaceholder: 'API Key',
   },
   {
@@ -299,9 +320,12 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     liveModels: true,
     models: [
       'openrouter/auto',
+      'anthropic/claude-opus-5.6',
+      'anthropic/claude-sonnet-5.6',
       'anthropic/claude-opus-5.5',
       'anthropic/claude-fable-5.2',
       'anthropic/claude-sonnet-5',
+      'openai/gpt-6.3-astra',
       'openai/gpt-6-astra',
       'openai/gpt-6-sol',
       'openai/gpt-6-luna',
@@ -324,6 +348,8 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // in. Ids ending "@eu" route through EU providers only.
     models: [
       'claude-sonnet-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-opus-4-8',
       'gpt-6-sol',
@@ -475,6 +501,8 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // so they stay out until one exists.
     models: [
       'claude-sonnet-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-opus-5',
       'claude-fable-5-2',
@@ -652,6 +680,16 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
   // Opus, the provider default of that day, since no gemini id is served at all
   // 5-Turbo left the Z.ai price card late 2026-08; 5.3 Flash is the cheap tier now
   glm: { 'glm-5-turbo': 'glm-5.3-flash' },
+  // Gemini 4 Argon routes to Carbon from 2026-12-15; 3.7 Flash (routed to 3.8
+  // Flash since 2026-10-08) and the 2.5 pair (routed since 2026-12-01) are
+  // rewritten here so old saved picks migrate to a listed model.
+  gemini: {
+    'gemini-4-argon': 'gemini-4-carbon',
+    'gemini-3.7-flash': 'gemini-3.8-flash',
+    'gemini-3.5-flash': 'gemini-3.6-flash',
+    'gemini-2.5-pro': 'gemini-3.8-flash',
+    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  },
   onedesk: {
     'gpt-5.6': 'gpt-5.6-terra',
     'gemini-3.1-pro-preview': 'claude-opus-5-5',
@@ -659,6 +697,18 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
     'gemini-3.7-flash': 'claude-opus-5-5',
     'claude-opus-4-7': 'claude-opus-5-5',
     'claude-opus-4-8': 'claude-opus-5-5',
+  },
+  // Ant retired the 2.6 generation on 2026-11-15 (the deprecation page names
+  // Ling-3.1-flash as the successor for it and for Ring-2.6-1T) and both
+  // Ling-3.0-flash and Ling-3.0-flash-VL stop serving on 2026-12-31 00:00
+  // Beijing time (Ling-3.2-flash is the successor the page names for them),
+  // so a stored selection moves there instead of erroring.
+  ling: {
+    'Ling-2.6-1T': 'Ling-3.1-flash',
+    'Ring-2.6-1T': 'Ling-3.1-flash',
+    'Ling-2.6-flash': 'Ling-3.1-flash',
+    'Ling-3.0-flash': 'Ling-3.2-flash',
+    'Ling-3.0-flash-VL': 'Ling-3.2-flash',
   },
 }
 

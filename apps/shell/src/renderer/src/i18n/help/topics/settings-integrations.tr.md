@@ -23,6 +23,7 @@ Açık / Koyu / Sistem. Sistem, işletim sisteminin görünümünü izler ve dü
 - **Yeni belgelerde AI panelini aç** — kapalıyken yeni bir belge, panel daraltılmış ve tek tık uzakta olarak başlar.
 - **Tüm belgeleri otomatik kaydet** her düzenleyicide Otomatik Kaydet'i varsayılan olarak açar; tek bir pencere için yine de kapatabilirsiniz.
 - **Hariç tutulan klasörler** — bu klasörlerdeki dosyalar son kullanılanlar, arama ve oturum geri yükleme dışında tutulur.
+- **Ölçü birimi**, uygulamanın tamamı için bir kez ayarlanır ve her düzenleyici tarafından izlenir; seçimde beliren hareketli AI düzenleme çipi gizlenebilir ve son oturumun belgeleri ile pencere konumu açılışta geri yüklenir.
 - **Değiştir** düğmesiyle **Kayıt Konumu** ve .docx / .xlsx / .pptx dosyalarını OneDesk'e atamak için **Office belgeleri için varsayılan uygulama**.
 
 ## AI Medya ve Arama
@@ -45,6 +46,7 @@ Ayarlar, OneDesk'i .docx / .xlsx / .pptx / .pdf ve benzerleri için işleyici ol
 
 - Yardım ▸ Üçüncü taraf bildirimleri: uygulamayla gönderilen tam açık kaynak lisans envanteri.
 - Yardım ▸ Güncellemeleri denetle: elle denetimi tetikler; daha yeni bir sürüm yükleme ister.
+- **Sessiz güncellemeler**: güncellemeler arka planda indirilip çıkışta kurulabilir ya da otomatik güncelleme denetimi tamamen kapatılabilir.
 
 ## OneDesk oturum açma
 

@@ -12,6 +12,9 @@
 <p align="center"><b>Dünyanın ilk tam özellikli açık kaynaklı yapay zekâ Office paketi.</b><br>
 Word, Excel, PowerPoint ve PDF dosyaları; siz ve yapay zekânız tarafından düzenlenir, gerçek biçimlerinde geri kaydedilir.</p>
 
+<p align="center"><b>Yeni:</b> <a href="#voice-control"><b>sesli kontrol — OpenAI Skydive gibi, ama açık kaynak</b></a>.<br>
+Bir komut söyleyin, gerçek dosyayı düzenlesin; Mac, Windows ve Linux'ta. Deneysel ve varsayılan olarak kapalı.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="Lisans: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Son sürüm"></a>
@@ -24,6 +27,7 @@ Word, Excel, PowerPoint ve PDF dosyaları; siz ve yapay zekânız tarafından d�
 
 <p align="center">
   <a href="#download"><b>İndir</b></a> ·
+  <a href="#voice-control"><b>Sesli kontrol</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -75,6 +79,10 @@ her zaman OOXML yazar, asla kaynak biçimi yazmaz.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud veya yerel sunucular dahil herhangi bir OpenAI uyumlu
   uç nokta için kendi anahtarınızı getirin.
+- **Onunla konuşun.** OpenAI Skydive'ın izinden giden, açık kaynaklı deneysel
+  sesli kontrol: "make a three-slide deck from this" ya da "undo that" deyin,
+  OneDesk açık dosyayı düzenlesin. Varsayılan olarak kapalı — bkz. [Sesli
+  kontrol](#voice-control).
 - **Betiklenebilir ve ajanlara hazır.** Uygulama bir `onedesk` komut satırı
   ve Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode ve
   Windsurf için bir skill ile gelir; böylece bir kodlama ajanı, hiçbir pencere
@@ -86,9 +94,51 @@ her zaman OOXML yazar, asla kaynak biçimi yazmaz.
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb, rpm, AppImage) —
 ayrıntılar ve gereksinimler [İndir](#download) bölümünde.
 
+## <a id="voice-control"></a>Sesli kontrol — OpenAI Skydive gibi, ama açık kaynak
+
+**Söyleyin, OneDesk yapsın — gerçek dosyada.** Skydive, bilgisayarınızla
+konuşmanın nasıl bir his olabileceğini gösterdi. OneDesk aynı fikri, kaynak
+kodunu okuyabileceğiniz bir ofis paketine taşıyor: bir komut söyleyin; açık
+belgeyi düzenlesin, ondan yeni bir belge oluştursun ve "undo that" dediğinizde
+son adımı geri alsın.
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Sessiz bir döngü olarak oynatılan OneDesk sesli kontrol videosu: sesli kontrol Ayarlar'da açılıyor, sesli bir komut 100.000'in üzerindeki Eylül hücrelerini kırmızıya boyuyor ve bir başkası bunu geri alıyor, çalışma kitabından bir sunum oluşturuluyor ve başlığı büyütülüp maviye çevriliyor, beyaz tahtaya bir akış şeması çiziliyor ve bir kahve dükkânı açılış sayfası oluşturuluyor, yeniden adlandırılıyor ve yeniden renklendiriliyor" width="100%">
+
+Videodaki her şey, uygulamanın alt yazıdaki komutu yerine getirirken alınmış
+kaydıdır; beklemeler hızlandırılmış, komutlar ise ses penceresine bir betikle
+gönderilmiştir.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Sayfaya bir koşullu biçimlendirme uygulanır. **"Undo that."** — ve kaybolur.
+- **"Make a three-slide deck from this."** Çalışma kitabı Slides'a aktarılır ve
+  düzenlenebilir bir `.pptx` olarak geri gelir. **"Make the title bigger and
+  turn it blue."** Başlık, gözünüzün önündeki slaytta değişir.
+- **"Open a whiteboard and draw our order approval flow."** Üzerinde kulvar
+  diyagramı olan yeni bir beyaz tahta.
+- **"Make a landing page for a small neighborhood coffee shop."** Bir sayfa
+  yazılır; ardından **"Change the shop name to Blue Door Coffee."** ve **"Make
+  the buttons green."** onu düzenlemeyi sürdürür.
+
+|                        | OneDesk sesli kontrol                                                        | OpenAI Skydive                       |
+| ---------------------- | ------------------------------------------------------------------------------ | ------------------------------------ |
+| Çalıştığı yer          | macOS, Windows, Linux                                                          | macOS (Windows üzerinde çalışılıyor) |
+| Kaynak                 | Açık, Apache-2.0                                                               | Kapalı                               |
+| Erişim                 | Ücretsiz uygulama; OneDesk ile oturum açın ya da kendi modellerinizi kullanın | ChatGPT Pro ve Business Premium      |
+| Neyin üzerinde çalışır | OneDesk'te açık olan belge ve macOS ile Windows'taki diğer uygulamalar       | Mac'inizdeki uygulamalar             |
+
+**Deneysel ve varsayılan olarak kapalı.** **Settings › General › Experimental ›
+Voice control** altından açın; sekme çubuğunda bir mikrofon düğmesi belirir.
+Konuşun ya da aynı komutu ses penceresine yazın. OneDesk'ta oturum açtığınızda
+konuşmanız ve komut, tanınmak ve yerine getirilmek üzere OneDesk'a gider; aksi
+hâlde **Settings › General › Voice control models** altında kendi modellerinizi
+girin. Her komutun nasıl yerine getirileceğine model karar verir, bu yüzden aynı
+cümle her zaman aynı yolu izlemez — bir adım istediğiniz gibi değilse "undo
+that" deyin. Diğer uygulamaları kullanmak, sistemin erişilebilirlik ve ekran
+kaydı iznini gerektirir; macOS ve Windows'ta kullanılabilir.
+
 ## Demo
 
-Altı uygulama, tek bir yapay zekâ paneli, TypeSafe Jev ile yeniden sıralanan
+Yedi uygulama, tek bir yapay zekâ paneli, TypeSafe Jev ile yeniden sıralanan
 bir dosya araması, yıldızlı dosyalarınızdan kaynak göstererek yanıt veren bir
 Ask AI ve kodlama ajanınız için bir komut satırı. Her ekran görüntüsü macOS
 üzerinde gerçek uygulamadır; yapay zekâ, panelde okuyabileceğiniz istemle
@@ -292,6 +342,23 @@ belgesi oluşturmasına izin verir.
 Word 97–2003 `.doc`, Excel `.xls` veya PowerPoint `.ppt` dosyası, bilgisayarınızda oluşturulan dönüştürülmüş bir `.docx`, `.xlsx` veya `.pptx` kopyası olarak açılır; özgün dosya hiçbir zaman değiştirilmez. Görseller, tablolar, formüller, sayı biçimleri, dolgular ve düzen aktarılır. Her biçimin neyi koruduğu ve neyi bıraktığı [Eski ve ODF dosyaları dönüştürülmüş kopyalar olarak açılır](#legacy-and-odf-files-open-as-converted-copies) bölümünde yer alır.
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="OneDesk'in kurgusal bir 2004 faaliyet raporuna ait .ppt, .doc ve .xls dosyalarını açtığı hızlandırılmış görüntü; ardından bir slayt PowerPoint'te, yanında OneDesk'te dönüştürülmüş sunu" width="100%">
+
+### 12 · Beyaz tahta — tek cümleden diyagrama, yapay zekâ da düzenlemeyi sürdürür
+
+Bir sistemi, süreci veya ekibi anlatın; yapay zekâ onu tahtaya taşıyabileceğiniz ve biçimlendirebileceğiniz nesneler olarak çizer: akış şemaları, kulvar diyagramları, organizasyon şemaları, zihin haritaları, katmanlı mimariler ve sıralama diyagramları. Yeniden isteyin; var olanı yeniden renklendirir, taşır, bağlar veya not ekler. Visio `.vsdx` çizimleri düzenlenebilir nesneler olarak açılır, Mermaid, draw.io ve Excalidraw dosyaları içe aktarılır, tahta PNG, SVG, PDF veya Visio olarak dışa aktarılır ya da doğrudan bir Docs sayfasına veya Slides slaytına eklenir.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="OneDesk beyaz tahtasının hızlandırılmış kaydı: yapay zekâ panelindeki tek cümle dört katmanlı bir çevrimiçi mağaza mimari diyagramına dönüşür; ikinci istek ödeme yolunu turuncuya boyar ve bir yapışkan not ekler; ardından dışa aktarma paneli tahtayı yeni bir Slides sunusuna ekler" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="OneDesk beyaz tahtası: ödeme yolu turuncu olan ve yanında yapışkan not bulunan mimari diyagramı ile uygulanan değişiklikleri gösteren yapay zekâ paneli"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: ilk slaydında beyaz tahta diyagramının resmi bulunan yeni bir sunu"></td>
+</tr>
+<tr>
+<td><b>İsteyerek düzenleyin</b> — “Ödeme yolundaki her şeyi turuncu yap ve diyagramın yanına bir yapışkan not ekle.” Yanıt neyin değişeceğini listeler (<i>Edit 4 · Add 1</i>) ve siz uygulayana kadar hiçbir şey değişmez.</td>
+<td><b>Tahtadan sunuya</b> — Export board → Insert into Slides tahtanın resmini bir slayda yerleştirir. Aynı panel PNG, SVG, PDF ve Visio <code>.vsdx</code> olarak dışa aktarır.</td>
+</tr>
+</table>
 
 ## Neden OneDesk
 

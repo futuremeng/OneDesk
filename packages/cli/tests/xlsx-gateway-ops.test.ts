@@ -53,6 +53,10 @@ describe('onedesk sheet apply --ops: gateway-written features', () => {
       { op: 'set_cols_hidden', column: 'C', hidden: true },
       { op: 'set_page_setup', orientation: 'landscape', scale: 80 },
       { op: 'set_page_setup', fitToWidth: 1, printGridlines: true },
+      {
+        op: 'set_page_setup',
+        margins: { left: 0.5, right: 0.5, top: 1.25, bottom: 1, header: 0.4, footer: 0.6 },
+      },
       { op: 'set_hyperlink', address: 'A2', target: 'https://example.com/north' },
       { op: 'set_hyperlink', address: 'A3', target: 'sales!A1' },
       { op: 'set_note', address: 'B2', text: 'Provisional figure' },
@@ -70,6 +74,9 @@ describe('onedesk sheet apply --ops: gateway-written features', () => {
     expect(sheet).toMatch(/<row r="3"[^>]*hidden="1"/)
     expect(sheet).toMatch(/<col [^>]*min="3"[^>]*max="3"[^>]*hidden="1"/)
     expect(sheet).toMatch(/<pageSetup [^>]*orientation="landscape"/)
+    expect(sheet).toContain(
+      '<pageMargins left="0.5" right="0.5" top="1.25" bottom="1" header="0.4" footer="0.6"/>',
+    )
     expect(sheet).toContain('<pageSetUpPr fitToPage="1"/>')
     expect(sheet).toMatch(/<pageSetup [^>]*fitToHeight="0"/)
     expect(sheet).not.toMatch(/<pageSetup [^>]*scale=/)
@@ -358,6 +365,41 @@ describe('onedesk sheet apply --ops: gateway-written features', () => {
       expect(sameBatch.json().message).toContain('numeric column')
     },
   )
+
+  it('places a picture in a cell as an Excel rich value instead of a drawing', async () => {
+    const dir = tempDir()
+    const out = await book(dir)
+    const png = join(dir, 'logo.png')
+    writeFileSync(png, PNG_1PX)
+    const r = await apply(out, [
+      { op: 'add_image', path: png, anchorCell: 'B2', placement: 'inCell' },
+      { op: 'add_image', path: png, anchorCell: 'E6', placement: 'inCell' },
+    ])
+    expect(r.code).toBe(0)
+    expect(r.json().detail.features).toMatchObject({ images: 2 })
+    const p = await parts(out)
+    const sheet = p.get('xl/worksheets/sheet1.xml')!
+    expect(sheet).toMatch(/<c r="B2"[^>]* t="e" vm="1"><v>#VALUE!<\/v><\/c>/)
+    expect(sheet).toMatch(/<c r="E6"[^>]* t="e" vm="2"><v>#VALUE!<\/v><\/c>/)
+    expect(p.has('xl/metadata.xml')).toBe(true)
+    expect(p.has('xl/richData/rdrichvalue.xml')).toBe(true)
+    expect(p.has('xl/richData/richValueRel.xml')).toBe(true)
+    expect([...p.keys()].some((k) => k.startsWith('xl/drawings/'))).toBe(false)
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    expect(Object.keys(zip.files).filter((k) => /^xl\/media\/image\d+\.png$/.test(k))).toHaveLength(
+      2,
+    )
+
+    const both = await apply(out, [
+      { op: 'set_cell', address: 'G3', value: 'caption' },
+      { op: 'add_image', path: png, anchorCell: 'G3', placement: 'inCell' },
+    ])
+    expect(both.code).toBe(0)
+    expect(JSON.stringify(both.json())).toContain('cell_value_replaced_by_picture')
+    expect((await parts(out)).get('xl/worksheets/sheet1.xml')!).toMatch(
+      /<c r="G3"[^>]* t="e" vm="3"><v>#VALUE!<\/v><\/c>/,
+    )
+  })
 
   it('manages defined names, protection and sheet tabs', async () => {
     const dir = tempDir()

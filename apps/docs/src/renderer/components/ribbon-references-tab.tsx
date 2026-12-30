@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@onedesk/ui/ribbon-group'
 import { useState } from 'react'
 import {
   CITATION_STYLES,
@@ -8,27 +9,14 @@ import {
 import { Dropdown } from '@onedesk/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import type { ActionCommandId } from '../../shared/commands'
+import { DEFAULT_CITATION_STYLE } from '../editor/source-citations'
+import { useModalKeys } from './modal-keys'
 import { RbCommand, useRunCommand } from './ribbon-command'
-import {
-  IconBook,
-  IconCaption,
-  IconCaret,
-  IconCitation,
-  IconEndnote,
-  IconFootnote,
-  IconIndex,
-  IconRefresh,
-  IconToc,
-  IconAddText,
-  IconNextFootnote,
-  IconShowNotes,
-  IconCitationsPane,
-  IconMarkCitation,
-  IconToa,
-} from './icons'
+import { IconCaret } from './icons'
+import { WordIcon } from './word-icons'
 
 /** icon size for the big icon-over-label ribbon buttons (slides ribbon parity) */
-import { BIG, TabProps, toggleDropdown } from './ribbon-tabs'
+import { TabProps, toggleDropdown } from './ribbon-tabs'
 
 const SOURCE_TYPES: Array<{ key: string; nameKey: StringKey }> = [
   { key: 'Book', nameKey: 'ribbonSourceBook' },
@@ -39,7 +27,7 @@ const SOURCE_TYPES: Array<{ key: string; nameKey: StringKey }> = [
 ]
 
 /** Create Source dialog for the citation manager */
-function SourceModal({
+export function SourceModal({
   sources,
   onAdd,
   onClose,
@@ -49,6 +37,7 @@ function SourceModal({
   onClose: () => void
 }) {
   const { t } = useI18n()
+  const keys = useModalKeys(onClose)
   const [type, setType] = useState('Book')
   const [author, setAuthor] = useState('')
   const [title, setTitle] = useState('')
@@ -76,52 +65,68 @@ function SourceModal({
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className="modal dlg ins ins-one source-dialog"
+        role="dialog"
+        aria-label={t('ribbonSourceCreateTitle')}
+      >
         <h2>{t('ribbonSourceCreateTitle')}</h2>
-        <label>
-          {t('ribbonSourceType')}
-          <Dropdown
-            value={type}
-            ariaLabel={t('ribbonSourceType')}
-            options={SOURCE_TYPES.map((s) => ({ value: s.key, label: t(s.nameKey) }))}
-            onPick={setType}
-          />
-        </label>
-        <label>
-          {t('ribbonSourceAuthor')}
-          <input
-            value={author}
-            onChange={(e) => setAuthor(e.target.value)}
-            placeholder={t('ribbonSourceAuthorPh')}
-          />
-        </label>
-        <label>
-          {t('ribbonSourceTitle')}
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={t('ribbonSourceTitlePh')}
-          />
-        </label>
-        <label>
-          {t('ribbonSourceYear')}
-          <input value={year} onChange={(e) => setYear(e.target.value)} placeholder="2026" />
-        </label>
-        <label>
-          {type === 'JournalArticle'
-            ? t('ribbonSourceJournalName')
-            : type === 'InternetSite'
-              ? t('ribbonSourceSiteName')
-              : t('ribbonSourcePublisher')}
-          <input value={publisher} onChange={(e) => setPublisher(e.target.value)} />
-        </label>
-        {type === 'InternetSite' && (
-          <label>
-            URL
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
-          </label>
-        )}
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceType')}</span>
+                <Dropdown
+                  value={type}
+                  ariaLabel={t('ribbonSourceType')}
+                  options={SOURCE_TYPES.map((s) => ({ value: s.key, label: t(s.nameKey) }))}
+                  onPick={setType}
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceAuthor')}</span>
+                <input
+                  value={author}
+                  onChange={(e) => setAuthor(e.target.value)}
+                  placeholder={t('ribbonSourceAuthorPh')}
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceTitle')}</span>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={t('ribbonSourceTitlePh')}
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceYear')}</span>
+                <input value={year} onChange={(e) => setYear(e.target.value)} placeholder="2026" />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">
+                  {type === 'JournalArticle'
+                    ? t('ribbonSourceJournalName')
+                    : type === 'InternetSite'
+                      ? t('ribbonSourceSiteName')
+                      : t('ribbonSourcePublisher')}
+                </span>
+                <input value={publisher} onChange={(e) => setPublisher(e.target.value)} />
+              </label>
+              {type === 'InternetSite' && (
+                <label className="dlg-field">
+                  <span className="dlg-label">URL</span>
+                  <input
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://…"
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>
             {t('ribbonCancel')}
@@ -152,6 +157,8 @@ export function ReferencesTab({
   const { t } = useI18n()
   const [sourceOpen, setSourceOpen] = useState(false)
   const runCommand = useRunCommand()
+  /** a document that names no style is cited in the default one */
+  const shownStyle = citationStyle ?? DEFAULT_CITATION_STYLE
   /** a pick from a menu: run the command, close the menu */
   const pick = (id: ActionCommandId, payload?: string) => {
     runCommand(id, payload)
@@ -160,7 +167,7 @@ export function ReferencesTab({
 
   return (
     <>
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonToc')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -169,7 +176,7 @@ export function ReferencesTab({
             onClick={() => runCommand('insert-toc')}
           >
             <span className="rb-big-icon">
-              <IconToc size={BIG} />
+              <WordIcon name="refToc" />
             </span>
             <span>{t('ribbonToc')}</span>
           </button>
@@ -181,7 +188,7 @@ export function ReferencesTab({
                 data-tip={t('ribbonAddText')}
                 onClick={() => toggleDropdown(setDropdown, 'add-text')}
               >
-                <IconAddText size={14} />
+                <WordIcon name="refAddText" />
                 <span className="rb-small-label">{t('ribbonAddText')}</span>
                 <IconCaret />
               </button>
@@ -204,17 +211,17 @@ export function ReferencesTab({
               data-tip={t('ribbonTocUpdateTip')}
               onClick={() => runCommand('update-toc')}
             >
-              <IconRefresh size={14} />
+              <WordIcon name="refUpdateTable" />
               <span className="rb-small-label">{t('ribbonTocUpdate')}</span>
             </button>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonToc')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupFootnotes')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -223,7 +230,7 @@ export function ReferencesTab({
             onClick={() => runCommand('insert-footnote')}
           >
             <span className="rb-big-icon">
-              <IconFootnote size={BIG} />
+              <WordIcon name="refFootnote" />
             </span>
             <span>{t('ribbonFootnote')}</span>
           </button>
@@ -234,25 +241,25 @@ export function ReferencesTab({
             onClick={() => runCommand('insert-endnote')}
           >
             <span className="rb-big-icon">
-              <IconEndnote size={BIG} />
+              <WordIcon name="refEndnote" />
             </span>
             <span>{t('ribbonEndnote')}</span>
           </button>
           <div className="rb-col rb-pair">
             <RbCommand cmd="footnote-next" look="small">
-              <IconNextFootnote size={14} />
+              <WordIcon name="refNextFootnote" />
             </RbCommand>
             <RbCommand cmd="view-footnotes" look="small">
-              <IconShowNotes size={14} />
+              <WordIcon name="refShowNotes" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupFootnotes')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupCitationsBibliography')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -262,7 +269,7 @@ export function ReferencesTab({
               onClick={() => toggleDropdown(setDropdown, 'citation')}
             >
               <span className="rb-big-icon">
-                <IconCitation size={BIG} />
+                <WordIcon name="refCitation" />
                 <IconCaret />
               </span>
               <span>{t('ribbonCitation')}</span>
@@ -290,21 +297,28 @@ export function ReferencesTab({
             )}
           </div>
           <RbCommand cmd="citations-pane" look="big">
-            <IconCitationsPane size={BIG} />
+            <WordIcon name="refCitationsPane" />
           </RbCommand>
           <div className="rb-col rb-pair">
             <div className="rb-split-wrap">
               <button
-                className="rb-small"
+                className="rb-small citation-style"
                 disabled={!hasDoc}
                 data-tip={t('ribbonCitationStyle')}
                 aria-haspopup="menu"
                 onClick={() => toggleDropdown(setDropdown, 'citation-style')}
               >
-                <IconCitation size={14} />
-                <span className="rb-small-label">{t('ribbonCitationStyle')}</span>
-                <small>{CITATION_STYLES.find((s) => s.id === citationStyle)?.name ?? ''}</small>
-                <IconCaret />
+                <WordIcon name="refCitationStyle" />
+                {/* read out only: like Word, the box shows just the current style */}
+                <span className="citation-style-name">{t('ribbonCitationStyle')}</span>
+                <span className="citation-style-field">
+                  <span className="citation-style-value">
+                    {CITATION_STYLES.find((s) => s.id === shownStyle)?.name}
+                  </span>
+                  <svg viewBox="0 0 8 12" fill="none" stroke="currentColor" aria-hidden>
+                    <path d="M1.5 4.25 4 1.75l2.5 2.5M1.5 7.75 4 10.25l2.5-2.5" />
+                  </svg>
+                </span>
               </button>
               {dropdown === 'citation-style' && (
                 <div data-rb-panel="" className="layout-menu" role="menu">
@@ -312,11 +326,11 @@ export function ReferencesTab({
                     <button
                       key={style.id}
                       role="menuitemradio"
-                      aria-checked={style.id === citationStyle}
+                      aria-checked={style.id === shownStyle}
                       onClick={() => pick('citation-style', style.id)}
                     >
                       {style.name}
-                      {style.id === citationStyle ? ' ✓' : ''}
+                      {style.id === shownStyle ? ' ✓' : ''}
                     </button>
                   ))}
                 </div>
@@ -328,17 +342,17 @@ export function ReferencesTab({
               data-tip={t('ribbonBibliographyTip')}
               onClick={() => pick('insert-bibliography')}
             >
-              <IconBook size={14} />
+              <WordIcon name="refBibliography" />
               <span className="rb-small-label">{t('ribbonBibliography')}</span>
             </button>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupCitationsBibliography')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupCaptions')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -347,62 +361,62 @@ export function ReferencesTab({
             onClick={() => runCommand('insert-caption')}
           >
             <span className="rb-big-icon">
-              <IconCaption size={BIG} />
+              <WordIcon name="refCaption" />
             </span>
             <span>{t('ribbonInsertCaption')}</span>
           </button>
           <RbCommand cmd="insert-table-of-figures" look="big">
-            <IconToc size={BIG} />
+            <WordIcon name="refTableOfFigures" />
           </RbCommand>
           <div className="rb-col rb-pair">
             <RbCommand cmd="update-table-of-figures" look="small">
-              <IconRefresh size={14} />
+              <WordIcon name="refUpdateTable" />
             </RbCommand>
             <RbCommand cmd="insert-cross-reference" look="small">
-              <IconRefresh size={14} />
+              <WordIcon name="refCrossRef" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupCaptions')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonIndex')}>
         <div className="ribbon-group-items">
           <RbCommand cmd="mark-index-entry" look="big">
-            <IconMarkCitation size={BIG} />
+            <WordIcon name="refMarkEntry" />
           </RbCommand>
           <div className="rb-col rb-pair">
             <RbCommand cmd="insert-index" look="small">
-              <IconIndex size={14} />
+              <WordIcon name="refIndex" />
             </RbCommand>
             <RbCommand cmd="update-index" look="small">
-              <IconRefresh size={14} />
+              <WordIcon name="refUpdateTable" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonIndex')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonItAuthorities')}>
         <div className="ribbon-group-items">
           <RbCommand cmd="toa-mark-citation" look="big">
-            <IconMarkCitation size={BIG} />
+            <WordIcon name="refMarkCitation" />
           </RbCommand>
           <div className="rb-col rb-pair">
             <RbCommand cmd="toa-insert" look="small">
-              <IconToa size={14} />
+              <WordIcon name="refTableOfAuthorities" />
             </RbCommand>
             <RbCommand cmd="toa-update" look="small">
-              <IconRefresh size={14} />
+              <WordIcon name="refUpdateTable" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonItAuthorities')}</div>
-      </div>
+      </RibbonGroup>
 
       {sourceOpen && (
         <SourceModal sources={sources} onAdd={onAddSource} onClose={() => setSourceOpen(false)} />

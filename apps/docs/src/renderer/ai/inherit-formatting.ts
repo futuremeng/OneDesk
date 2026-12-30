@@ -25,6 +25,7 @@ const hasDelMark = (node: ProseMirrorNode) => node.marks.some((m) => m.type.name
  */
 const INHERITED_PARA_ATTRS = [
   'docxIndex',
+  'docxEpoch',
   'styleId',
   'align',
   'lineSpacing',
@@ -46,6 +47,7 @@ const INHERITED_PARA_ATTRS = [
   'adjustRightInd',
   'pageBreakBefore',
   'bidi',
+  'bidiOff',
   'autoSpace',
   'shadingFill',
   'borders',
@@ -116,7 +118,7 @@ export function inheritFrom(
 ): PmNode {
   const attrs: Record<string, unknown> = {}
   for (const key of INHERITED_PARA_ATTRS) {
-    if (key === 'docxIndex' && !opts.anchor) continue
+    if ((key === 'docxIndex' || key === 'docxEpoch') && !opts.anchor) continue
     if (key === 'pageBreakBefore' && !opts.first) continue
     // false is a real value here (snapToGrid / spacing auto / contextualSpacing
     // off override the style chain); only unset attrs are skipped
@@ -126,7 +128,8 @@ export function inheritFrom(
   const own = next.attrs ?? {}
   for (const [key, value] of Object.entries(own)) {
     // blockNode() always emits these as null / true; they are not model choices
-    if ((key === 'docxIndex' || key === 'styleId') && value === null) continue
+    if ((key === 'docxIndex' || key === 'docxEpoch' || key === 'styleId') && value === null)
+      continue
     if (key === 'aiChanged') continue
     attrs[key] = value
   }
@@ -527,6 +530,8 @@ export function inheritTableFormatting(
   const attrs: Record<string, unknown> = {
     ...oldJson.attrs,
     docxIndex: opts.anchor ? (oldJson.attrs?.docxIndex ?? null) : null,
+    docxEpoch:
+      opts.anchor && oldJson.attrs?.docxIndex != null ? (oldJson.attrs?.docxEpoch ?? null) : null,
     blockRevision: null,
   }
   if (!exact && !sameGrid) {

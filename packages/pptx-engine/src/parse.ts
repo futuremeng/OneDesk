@@ -65,6 +65,7 @@ import type {
 } from './types'
 import { COORD_MAX } from './generate'
 import { parseChartXml } from './chart'
+import { gradFillOf } from './grad-fill'
 import { readForeignDiagram } from './dgm-foreign'
 import { layDiagramOut } from './dgm-nodes'
 import { dgmBaseId, dgmPartId, ownDgmLayout, ownDgmLayoutVersion, readDgmItems } from './dgm-model'
@@ -1929,6 +1930,12 @@ function parseDiagramDrawing(
   const rawOf = (i: number): string | undefined =>
     rawSps.length === sps.length ? rawSps[i] : undefined
   const out: SlideElement[] = []
+  const keep = (el: SlideElement, sp: any): void => {
+    if (el.type === 'passthrough') return
+    const modelId = sp['@_modelId']
+    if (modelId != null && modelId !== '') el.modelId = String(modelId)
+    out.push(el)
+  }
   for (const [i, spNode] of sps.entries()) {
     let sp = spNode
     // The preview layer has no byte fidelity (never written back); the anchor is a placeholder
@@ -1952,8 +1959,7 @@ function parseDiagramDrawing(
     if (txXfrm && typeof txXfrm === 'object' && txBody) {
       const shapeOnly = { ...sp }
       delete shapeOnly['p:txBody']
-      const shapeEl = parseSpShape(shapeOnly, anchor, ctx, rawOf(i))
-      if (shapeEl.type !== 'passthrough') out.push(shapeEl)
+      keep(parseSpShape(shapeOnly, anchor, ctx, rawOf(i)), sp)
       const spRot = parseInt(sp['p:spPr']?.['a:xfrm']?.['@_rot'] ?? '0', 10) || 0
       const txRot = parseInt(txXfrm['@_rot'] ?? '0', 10) || 0
       const textXfrm = { ...txXfrm, '@_rot': String(spRot + txRot) }
@@ -1971,12 +1977,10 @@ function parseDiagramDrawing(
         ...(fontRef ? { 'p:style': { 'a:fontRef': fontRef } } : {}),
         'p:txBody': txBody,
       }
-      const textEl = parseSpShape(textSp, anchor, ctx)
-      if (textEl.type !== 'passthrough') out.push(textEl)
+      keep(parseSpShape(textSp, anchor, ctx), sp)
       continue
     }
-    const el = parseSpShape(sp, anchor, ctx, rawOf(i))
-    if (el.type !== 'passthrough') out.push(el)
+    keep(parseSpShape(sp, anchor, ctx, rawOf(i)), sp)
   }
   for (const el of out) if ('text' in el && el.text) splitDiagramParagraphs(el.text)
   return out
@@ -3629,6 +3633,8 @@ function parseTableCell(
 
   // Borders on four edges: a:lnL/R/T/B share a:ln's structure, so reuse parseStroke; style inside-borders as fallback
   const borders: TableCellBorders = {}
+  // an explicit <a:noFill/> edge switches the table style's line off
+  const cleared = new Set<keyof TableCellBorders>()
   for (const [key, tag] of [
     ['l', 'a:lnL'],
     ['r', 'a:lnR'],
@@ -3642,9 +3648,10 @@ function parseTableCell(
     if (ln['@_w'] === '0' && !('a:noFill' in ln)) continue
     const stroke = parseStroke({ 'a:ln': ln }, ctx)
     if (stroke) borders[key] = stroke
+    else if (stroke === null) cleared.add(key)
   }
   for (const k of ['l', 'r', 't', 'b'] as const) {
-    if (inside?.[k] && !borders[k]) borders[k] = inside[k]
+    if (inside?.[k] && !borders[k] && !cleared.has(k)) borders[k] = inside[k]
   }
   if (Object.keys(borders).length) cell.borders = borders
 
@@ -3866,53 +3873,7 @@ function parseFill(spPr: any, ctx: ParseContext): Fill | undefined {
 
 /** Parse a gradient fill <a:gradFill>. */
 function parseGradFill(grad: any, ctx: ParseContext): Fill | undefined {
-  const gsLst = grad['a:gsLst']?.['a:gs']
-  const list = gsLst ? (Array.isArray(gsLst) ? gsLst : [gsLst]) : []
-  const stops = list
-    .map((gs: any) => {
-      const pos = percentFraction(gs['@_pos']) ?? 0 // 0..100000 → 0..1
-      const color = resolveColorNode(gs, ctx)
-      return color ? { pos, color } : null
-    })
-    .filter((s: any): s is { pos: number; color: string } => !!s)
-  if (!stops.length) return undefined
-  // Linear gradient angle: <a:lin ang=""> (unit 1/60000 degree). A gradFill with neither
-  // a:lin nor a:path renders top→bottom in PowerPoint (tdf104788 measured), not the spec's 0°
-  const lin = grad['a:lin']
-  const pathType = grad['a:path']?.['@_path']
-  // An explicit a:lin without ang keeps the schema default 0; only a fully
-  // directionless gradFill gets the measured vertical default
-  const angle =
-    lin != null ? parseInt(lin['@_ang'], 10) || 0 : grad['a:path'] == null ? 5400000 : undefined
-  const scaled = lin != null && (lin['@_scaled'] === '1' || lin['@_scaled'] === 'true')
-  const ftr = grad['a:path']?.['a:fillToRect']
-  // Omitted fillToRect attributes default to 0 (whole tile rect), not to a centered inset.
-  const frac = (v: unknown) => percentFraction(v) ?? 0
-  const tr = grad['a:tileRect']
-  const tileRect =
-    tr != null && typeof tr === 'object'
-      ? { l: frac(tr['@_l']), t: frac(tr['@_t']), r: frac(tr['@_r']), b: frac(tr['@_b']) }
-      : undefined
-  return {
-    type: 'gradient',
-    stops,
-    ...(angle != null ? { angle } : {}),
-    ...(scaled ? { scaled: true } : {}),
-    ...(pathType === 'circle' || pathType === 'rect' || pathType === 'shape'
-      ? { path: pathType }
-      : {}),
-    ...(ftr
-      ? {
-          fillTo: {
-            l: frac(ftr['@_l']),
-            t: frac(ftr['@_t']),
-            r: frac(ftr['@_r']),
-            b: frac(ftr['@_b']),
-          },
-        }
-      : {}),
-    ...(tileRect && (tileRect.l || tileRect.t || tileRect.r || tileRect.b) ? { tileRect } : {}),
-  }
+  return gradFillOf(grad, ctx.theme, ctx.phClr)
 }
 
 /** Color resolution lives in color.ts (shared with placeholder style inheritance); this is a thin wrapper taking ctx.theme. */
@@ -4099,7 +4060,9 @@ function parseParagraph(
   ctx: ParseContext,
   chain: Array<TextStyleLevels | undefined> = [],
 ): Paragraph {
-  const pPr = p['a:pPr'] ?? {}
+  // Some generators repeat <a:pPr> after the runs; the first one is the one the save path patches
+  const pPrNode = p['a:pPr']
+  const pPr = (Array.isArray(pPrNode) ? pPrNode[0] : pPrNode) ?? {}
   const alignMap: Record<string, Paragraph['align']> = {
     l: 'left',
     ctr: 'center',
@@ -4334,6 +4297,7 @@ function parseParagraphDefRPr(defRPrNode: any, style: LevelTextStyle): Paragraph
     ...(style.bold != null ? { bold: style.bold } : {}),
     ...(style.italic != null ? { italic: style.italic } : {}),
     ...(style.cap != null ? { cap: style.cap } : {}),
+    ...(style.letterSpacing != null ? { letterSpacing: style.letterSpacing } : {}),
     ...(style.color != null ? { color: style.color } : {}),
     ...(colorNode ? { colorNodeXml: colorNode } : {}),
     ...(latinFont ? { latinFont } : {}),
@@ -4626,7 +4590,11 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
     ...(!latinRaw && !eaRaw ? { fontImplicit: true } : {}),
     fontSize: ownFontSize ?? dflt?.fontSize,
     ...(ownFontSize != null ? {} : { fontSizeImplicit: true }),
-    ...(ownLetterSpacing != null ? { letterSpacing: ownLetterSpacing } : {}),
+    ...(ownLetterSpacing != null
+      ? { letterSpacing: ownLetterSpacing }
+      : dflt?.letterSpacing
+        ? { letterSpacingInherited: dflt.letterSpacing }
+        : {}),
     ...(rPr['@_kern'] != null ? { kern: (parseInt(rPr['@_kern'], 10) || 0) / 100 } : {}),
     ...(rPr['@_baseline'] ? { baseline: percentPoints(rPr['@_baseline']) ?? 0 } : {}),
     fontFamily,

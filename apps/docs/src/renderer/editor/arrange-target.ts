@@ -1,7 +1,14 @@
 import type { Editor } from '@tiptap/core'
-import { NodeSelection } from '@tiptap/pm/state'
-import { parseLazyMediaUrl, type TextboxDisplay } from '@onedesk/docx-engine'
+import { NodeSelection, type Transaction } from '@tiptap/pm/state'
+import {
+  parseLazyMediaUrl,
+  runPictureAltOf,
+  setPictureHyperlink,
+  type TextboxDisplay,
+} from '@onedesk/docx-engine'
 import { SHAPE_INLINE_WRAP, shapeWrapOf } from './floating-z-order'
+import { runPictureLinkOf } from './picture-link'
+import { settlePagePlace } from './page-place'
 import { selectedBoxIndex } from './selected-box'
 
 export type ArrangeKind = 'blockPicture' | 'runPicture' | 'pictureFrame' | 'shape'
@@ -48,7 +55,7 @@ function runPictureOf(editor: Editor): { pos: number; attrs: Record<string, unkn
 
 const NEW_ANCHOR_DIST_EMU = 114300
 const RASTER_SRC = /^data:(image\/(?:png|jpeg|gif));base64,(.+)$/
-// what a new picture block does not write: a crop, a link, an outline
+// what a new picture block does not write: a crop, a click it does not hold as its link, an outline, a recolor, a fill placement
 const BLOCK_LOSES = /<a:srcRect\s[^>]*\b[ltrb]="-?[1-9]|<a:hlinkClick\b/
 
 /** a picture among the text of a body paragraph that can be written again as a picture block */
@@ -60,8 +67,14 @@ function movesToBlock(editor: Editor, run: { pos: number; attrs: Record<string, 
   if (!doc.canReplaceWith($pos.index(0), $pos.index(0), blockType)) return false
   const src = String(run.attrs.dataUrl)
   if (!RASTER_SRC.test(src) && !parseLazyMediaUrl(src)) return false
+  // a block written from the file's media has nowhere to name the file a picture is linked to
+  if (run.attrs.link && !RASTER_SRC.test(src)) return false
   if (!Number(run.attrs.widthPx) || !Number(run.attrs.heightPx)) return false
-  return !run.attrs.layers && !run.attrs.border && !BLOCK_LOSES.test(String(run.attrs.xml ?? ''))
+  const { layers, border, effects, fillRect, metafile } = run.attrs
+  if (layers || border || effects || fillRect || metafile) return false
+  const xml = String(run.attrs.xml ?? '')
+  // the link the file's drawing has goes to the block with the picture (imageHlink)
+  return !BLOCK_LOSES.test(run.attrs.hlinkWas ? setPictureHyperlink(xml, null) : xml)
 }
 
 function selectedBox(editor: Editor): { boxes: TextboxDisplay[]; index: number } | null {
@@ -193,9 +206,22 @@ export const POSITIONS_V = ['top', 'center', 'bottom'] as const
 export type PositionH = (typeof POSITIONS_H)[number]
 export type PositionV = (typeof POSITIONS_V)[number]
 
-/** a Position preset as picture block attrs: square wrap away from its side, against the margins */
-const presetAttrs = (h: PositionH, v: PositionV) => ({
-  imageWrap: h === 'right' ? 'square-right' : 'square-left',
+/**
+ * The wrap of a picture put at a preset place: a floating one keeps the wrap it has, with the
+ * text on the open side of its new place (in the middle, on the side it was), one from a line
+ * of text gets Square.
+ */
+export function presetWrap(wrap: unknown, h: PositionH): string {
+  const was = String(wrap || 'square-left')
+  const sided = /^(square|tight|through)-(?:left|right)$/.exec(was)
+  if (!sided) return was
+  if (h === 'center' && wrap) return was
+  return `${sided[1]}-${h === 'right' ? 'right' : 'left'}`
+}
+
+/** a Position preset as picture block attrs, against the margins */
+export const presetAttrs = (wrap: unknown, h: PositionH, v: PositionV) => ({
+  imageWrap: presetWrap(wrap, h),
   imagePosH: h,
   imagePosV: v,
   // the frame the save writes the pair against, so the page shows the saved place
@@ -219,13 +245,46 @@ export function positionSelectedPicture(
   if (!arrangeStateOf(editor, sub).canPosition) return false
   const target = arrangeEditor(editor, sub)
   const run = target === editor ? runPictureOf(editor) : null
-  if (!run) return target.chain().focus().updateAttributes('docProtected', presetAttrs(h, v)).run()
-  const { state, view } = editor
+  if (!run) {
+    const { imageWrap } = target.getAttributes('docProtected')
+    const from = target.state.selection.from
+    return target
+      .chain()
+      .focus()
+      .updateAttributes('docProtected', presetAttrs(imageWrap, h, v))
+      .command(({ tr }) => {
+        if (target === editor) settlePagePlace(target.view, tr, from)
+        return true
+      })
+      .run()
+  }
+  editor.view.dispatch(runPictureToPresetTr(editor, run, h, v).scrollIntoView())
+  editor.view.focus()
+  return true
+}
+
+/** whether the selected picture among text can take a preset place by becoming a picture block */
+export function runPictureTakesPreset(editor: Editor): boolean {
+  const run = runPictureOf(editor)
+  return !!run && movesToBlock(editor, run)
+}
+
+/** The step that takes a picture among text out of its line into a picture block at a preset place, selected. */
+export function runPictureToPresetTr(
+  editor: Editor,
+  run: { pos: number; attrs: Record<string, unknown> },
+  h: PositionH,
+  v: PositionV,
+): Transaction {
+  const { state } = editor
   const a = run.attrs
   const src = String(a.dataUrl)
   const raster = RASTER_SRC.exec(src)
   const widthPx = Number(a.widthPx)
   const heightPx = Number(a.heightPx)
+  const linked = state.doc.nodeAt(run.pos)
+  // the distances of a picture that floats already are the file's or the reader's to keep
+  const dist = (own: unknown, fresh: number) => (a.wrap && own != null ? Number(own) : fresh)
   const block = state.schema.nodes.docProtected.create({
     docxIndex: null,
     blockType: 'image',
@@ -234,7 +293,11 @@ export function positionSelectedPicture(
     imageVector: a.vector ?? null,
     imageWidthPx: widthPx,
     imageHeightPx: heightPx,
-    imageAlt: a.altText ?? null,
+    // text typed in this session, else what the file's drawing holds
+    imageAlt: (a.altText ?? runPictureAltOf(String(a.xml ?? ''))) || null,
+    imageLink: a.link ?? null,
+    // its own link, else the one its run stands in: a block has no run to stand in a link
+    imageHlink: a.hlink ?? (linked ? runPictureLinkOf(linked) : null),
     imageRotDeg: a.rotDeg ?? null,
     imageFlipH: !!a.flipH,
     imageFlipV: !!a.flipV,
@@ -243,11 +306,11 @@ export function positionSelectedPicture(
     // as the file will read: the anchor's own empty paragraph keeps a line, and
     // the text stands off the sides by the distance a new anchor is written with
     anchorLine: { styleId: null },
-    imageWrapDistTopEmu: 0,
-    imageWrapDistBottomEmu: 0,
-    imageWrapDistLeftEmu: NEW_ANCHOR_DIST_EMU,
-    imageWrapDistRightEmu: NEW_ANCHOR_DIST_EMU,
-    ...presetAttrs(h, v),
+    imageWrapDistTopEmu: dist(a.wrapDistTopEmu, 0),
+    imageWrapDistBottomEmu: dist(a.wrapDistBottomEmu, 0),
+    imageWrapDistLeftEmu: dist(a.wrapDistLeftEmu, NEW_ANCHOR_DIST_EMU),
+    imageWrapDistRightEmu: dist(a.wrapDistRightEmu, NEW_ANCHOR_DIST_EMU),
+    ...presetAttrs(a.wrap, h, v),
   })
   const $pos = state.doc.resolve(run.pos)
   const at = $pos.before(1)
@@ -255,7 +318,5 @@ export function positionSelectedPicture(
   // alone in its paragraph the picture is that paragraph: the block takes its place
   if ($pos.parent.childCount === 1) tr.replaceWith(at, $pos.after(1), block)
   else tr.delete(run.pos, run.pos + 1).insert(at, block)
-  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView())
-  view.focus()
-  return true
+  return settlePagePlace(editor.view, tr.setSelection(NodeSelection.create(tr.doc, at)), run.pos)
 }

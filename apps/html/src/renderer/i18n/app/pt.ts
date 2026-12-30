@@ -73,6 +73,7 @@ export const pt = {
   aiNameFile: 'Nomear com IA…',
   ribbonCollapse: 'Recolher a Faixa de Opções',
   ribbonExpand: 'Expandir a Faixa de Opções',
+  ribbonCompact: 'Faixa compacta (somente ícones)',
   ribbonGroupInsert: 'Inserir',
   editText: 'Editar texto',
   fontSize: 'Tamanho da fonte',
@@ -165,7 +166,9 @@ export const pt = {
   imageResetSize: 'Redefinir Tamanho',
   imageCutoutTolerance: 'Tolerância',
   imageCutoutHint:
-    'As cores de fundo são amostradas das bordas da imagem; quanto maior a tolerância, mais cores semelhantes são removidas. Cerca de {pct}% dos pixels removidos nesta prévia.',
+    'As cores de fundo são amostradas das bordas da imagem; quanto maior a tolerância, mais cores semelhantes são removidas.',
+  imageCutoutRemoved: ' Cerca de {pct}% dos pixels removidos nesta prévia.',
+  imageCutoutAlmostAll: 'Quase toda a imagem seria removida; reduza a tolerância.',
   imageCropHint:
     'Arraste as alças ou mova a caixa para escolher a área a manter; Enter para aplicar, Esc para cancelar',
   imageApply: 'Aplicar',

@@ -1,8 +1,15 @@
 import ReactDOM from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@onedesk/i18n'
-import { applyAiPanelPrefs, installScreenTips } from '@onedesk/ui'
+import {
+  applyAiPanelPrefs,
+  registerAiPanelPrefsWriter,
+  installDialogDrag,
+  installScreenTips,
+} from '@onedesk/ui'
 
 import '@onedesk/ui/tokens.css'
+// the drawn ribbon glyphs' colour classes (read the --wd-ico-* tokens above)
+import '@onedesk/ui/word-glyph.css'
 import '@onedesk/ui/screentip.css'
 import '@onedesk/ui/ai-model-picker.css'
 import '@onedesk/ui/ai-queue-strip.css'
@@ -11,11 +18,17 @@ import '@onedesk/ui/ai-skills.css'
 import '@onedesk/ui/color-picker.css'
 import '@onedesk/ui/dropdown.css'
 import '@onedesk/ui/ribbon-collapse.css'
+import '@onedesk/ui/ribbon-edge-scroll.css'
 import '@onedesk/ui/markdown.css'
+import 'katex/dist/katex.min.css'
 import '@onedesk/ui/ai-panel-prefs.css'
 import '@onedesk/ui/ai-scope-quote.css'
+import '@onedesk/ui/ai-panel-look.css'
+import '@onedesk/ui/ai-composer.css'
+import '@onedesk/ui/ai-ask-popover.css'
 import '@onedesk/ui/image-viewer.css'
 import '@univerjs/preset-sheets-core/lib/index.css'
+import '@onedesk/ui/dialog-base.css'
 
 import { App } from './App'
 import {
@@ -24,10 +37,21 @@ import {
   untilCellFontsLoaded,
 } from './cell-font-fallback'
 import { connectMeasurementUnit } from '@onedesk/ui/use-measurement-unit'
-import { LocaleProvider, setModuleLang } from './i18n/locale'
+import { DATE_LOCALES, LocaleProvider, setModuleLang } from './i18n/locale'
 import { separatorsForLocale, setNumberSeparators } from './number-separators'
+import { setRegionalFormat } from './regional-format'
 import type { DocTheme, UiTheme } from '../shared/desktop-api'
 import './styles.css'
+import '@onedesk/ui/dialog.css'
+import './dialogs.css'
+import './dialogs-format.css'
+import './dialogs-page.css'
+import './dialogs-data.css'
+import './dialogs-insert.css'
+import './dialogs-tools.css'
+import './dialogs-objects.css'
+import './dialogs-engine.css'
+import { installEngineDialogs } from './engine-dialogs'
 
 if (import.meta.hot) {
   import.meta.hot.on('vite:beforeUpdate', ({ updates }) => {
@@ -42,6 +66,8 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Missing application root.')
 
 installScreenTips()
+installDialogDrag()
+installEngineDialogs()
 installCanvasFontFallback()
 
 function applyTheme(theme: UiTheme): void {
@@ -73,21 +99,29 @@ async function bootstrap(): Promise<void> {
   let lang: Lang = 'zh'
   let theme: UiTheme = 'system'
   let docTheme: DocTheme = 'follow'
+  let numberLocale: string | undefined
+  let headless: boolean | undefined
   try {
     // per-promise catch: standalone runs have no app:get-theme handler, and
     // that rejection must not drop a resolved language
-    let numberLocale: string | undefined
-    ;[lang, theme, docTheme, numberLocale] = await Promise.all([
+    ;[lang, theme, docTheme, numberLocale, headless] = await Promise.all([
       window.desktopApi.getLanguage().catch(() => 'zh' as const),
       window.desktopApi.getTheme().catch(() => 'system' as const),
       window.desktopApi.getDocumentTheme?.().catch(() => 'follow' as const),
       window.desktopApi.getNumberLocale?.().catch(() => undefined),
+      window.desktopApi.isHeadlessExport?.().catch(() => false),
     ])
     setNumberSeparators(separatorsForLocale(numberLocale))
   } catch {
     /* dev renderer without the preload bridge */
   }
   setModuleLang(lang)
+  if (!headless) {
+    setRegionalFormat(DATE_LOCALES[lang], numberLocale)
+    window.desktopApi?.onLanguageChanged((next) =>
+      setRegionalFormat(DATE_LOCALES[next], numberLocale),
+    )
+  }
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)
   applyTheme(theme)
@@ -109,6 +143,9 @@ async function bootstrap(): Promise<void> {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.desktopApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+  registerAiPanelPrefsWriter(
+    (patch) => window.desktopApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
+  )
   ReactDOM.createRoot(root!).render(
     <LocaleProvider initial={lang}>
       <App queuedWorkbookAtBoot={queuedWorkbookAtBoot === true} />

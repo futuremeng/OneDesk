@@ -7,6 +7,7 @@ import { installDropOpenBridge } from '@onedesk/electron-utils/drop-open'
 import { AI_CHANNELS, MARKDOWN_CHANNELS } from '../shared/ipc'
 import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
 import { normalizeMarkdownPageSize, type MarkdownPageSize } from '../shared/markdown-page'
+import { normalizeSourceWrap } from '../shared/source-wrap'
 import type {
   AutoSaveDefault,
   DocTheme,
@@ -18,7 +19,8 @@ import type {
 
 const api: MarkdownApi = {
   consumePending: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.consumePending),
-  openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  openSourcePath: (path: string, opts?: { page?: number }) =>
+    ipcRenderer.invoke('home:open-path', path, opts),
   resolveWikiLinks: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.resolveWikiLinks, request),
   rememberWikiFragment: (path, fragment) =>
     ipcRenderer.invoke(MARKDOWN_CHANNELS.rememberWikiFragment, path, fragment),
@@ -76,6 +78,14 @@ const api: MarkdownApi = {
     const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setMarkdownTheme, theme)
     return normalizeMarkdownTheme(result)
   },
+  listUserThemes: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.listUserThemes),
+  readUserTheme: (id) => ipcRenderer.invoke(MARKDOWN_CHANNELS.readUserTheme, id),
+  openUserThemesFolder: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.openUserThemesFolder),
+  onUserThemesChanged: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on(MARKDOWN_CHANNELS.userThemesChanged, listener)
+    return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.userThemesChanged, listener)
+  },
   getMarkdownPageSize: async () => {
     const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.getMarkdownPageSize)
     return normalizeMarkdownPageSize(result)
@@ -86,6 +96,14 @@ const api: MarkdownApi = {
   },
   getImageHost: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.getImageHost),
   setImageHost: (config) => ipcRenderer.invoke(MARKDOWN_CHANNELS.setImageHost, config),
+  getSourceWrap: async () => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.getSourceWrap)
+    return normalizeSourceWrap(result)
+  },
+  setSourceWrap: async (wrap: boolean) => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setSourceWrap, wrap)
+    return normalizeSourceWrap(result)
+  },
   uploadImage: (data) => ipcRenderer.invoke(MARKDOWN_CHANNELS.uploadImage, data),
   onViewImage: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, src: string) => handler(src)
@@ -101,6 +119,11 @@ const api: MarkdownApi = {
     const listener = () => handler()
     ipcRenderer.on(MARKDOWN_CHANNELS.printRequest, listener)
     return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.printRequest, listener)
+  },
+  onNameWithAiRequest: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on(MARKDOWN_CHANNELS.nameWithAiRequest, listener)
+    return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.nameWithAiRequest, listener)
   },
   exportDocx: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.exportDocx, request),
   exportPdf: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.exportPdf, request),

@@ -5,15 +5,21 @@ export const hu = {
   aiEmptyDraftBody1:
     'Írd le a témát és a legfontosabb pontokat, vagy illessz be referenciaanyagot;',
   aiEmptyDraftBody2: 'Az AI rögtön az oldalra írja az első piszkozatot.',
+  aiStarterSummarize: 'Foglald össze a fő pontokat',
+  aiStarterPolishAll: 'Tedd professzionálisabbá a hangnemet',
+  aiStarterContinue: 'Folytasd az írást a végétől',
+  aiStarterFillTemplate: 'Töltsd ki a helyőrzőket',
+  aiOneDeskLoginBtn: 'Bejelentkezés a Gensparkba',
+  aiOneDeskLoginOk: 'Bejelentkezve a Gensparkba',
+  aiPanelTitle: 'OneDesk',
+
   aiStarterSummarize: 'Foglald össze a dokumentum legfontosabb pontjait',
   aiStarterPolishAll:
     'Csiszold át a teljes dokumentumot, hogy professzionálisabb hangvételű legyen',
   aiStarterContinue: 'Folytasd az írást ott, ahol a dokumentum abbahagyta',
   aiStarterFillTemplate: 'Keresd meg és töltsd ki a dokumentum helyőrzőit',
   aiOneDeskLoginBtn: 'Bejelentkezés a OneDeskba',
-  aiOneDeskLoginOk: 'Bejelentkezve a OneDeskba',
-  aiPanelTitle: 'OneDesk',
-  aiOpenAssistant: 'AI-asszisztens megnyitása',
+  aiOneDeskLoginOk: 'Bejelentkezve a OneDeskba',  aiOpenAssistant: 'AI-asszisztens megnyitása',
   aiSummarizeBtn: 'AI-összefoglalás',
   aiSummarizePrompt: 'Foglald össze a dokumentum fő tartalmát és legfontosabb pontjait',
   aiPolishBtn: 'AI-csiszolás',
@@ -25,6 +31,12 @@ export const hu = {
   aiScopeSelectionTip:
     'Az átfogalmazás jellegű kérések alapértelmezés szerint a kijelölésre vonatkoznak; kattints az előnézethez',
   aiScopeClearTitle: 'Kijelölési hatókör törlése',
+  aiScopeOnly: 'Csak a kijelölés',
+  aiScopeOnlyOnTitle:
+    'Csak a kijelölés bekapcsolva: csak a kijelölés kerül elküldésre, a dokumentum többi része és a korábbi üzenetek nélkül, és csak az módosítható',
+  aiScopeOnlyOffTitle:
+    'Csak a kijelölés küldése: a dokumentum többi része és a korábbi üzenetek nélkül, a módosítások a kijelölésen belül maradnak',
+  aiScopeOnlyQuote: 'Csak a kijelölés: {words} szó',
   aiAskBtn: 'AI kérdezése',
   aiAskTitle: 'AI kérdezése a kijelölésről',
   aiAskEditTitle: 'Sorban álló utasítás szerkesztése',
@@ -32,6 +44,9 @@ export const hu = {
   aiAskSendNow: 'Küldés most',
   aiAskQueue: 'Hozzáadás a sorhoz',
   aiAskUpdate: 'Frissítés',
+  aiAskPolish: 'Csiszolás',
+  aiAskShorten: 'Rövidítés',
+  aiAskExpand: 'Bővítés',
   aiChipPolish: 'Csiszold át ezt a szakaszt',
   aiChipShorten: 'Tömörítsd ezt a szakaszt',
   aiChipExpand: 'Bővítsd ki ezt a szakaszt',
@@ -71,12 +86,12 @@ export const hu = {
   aiSwitchModelTitle: 'AI-modell váltása',
   aiNewChatTitle: 'Új csevegés',
   aiCollapseTitle: 'Panel összecsukása',
-  aiHistorySep: '—— Korábbi beszélgetés ——',
+  aiHistorySep: 'Korábbi beszélgetés',
   aiEmptyTitle: 'Hadd segítson az AI az írásban és szerkesztésben',
   aiEmptyBody1: 'Adj egy utasítást, vagy egyszerűen tegyél fel egy kérdést;',
   aiEmptyBody2: 'kijelölt szöveg esetén az átfogalmazási parancsok a kijelölésre vonatkoznak.',
   aiStarterWeeklyReport: 'Írj nekem heti projektjelentést',
-  aiStarterLaunchPost: 'Készíts piszkozatot egy termékbevezetési közleményhez',
+  aiStarterLaunchPost: 'Írj termékbejelentést',
   aiStarterEventOutline: 'Készíts vázlatot egy rendezvény tervéről',
   aiThinking: 'Gondolkodás',
   aiWorkedSteps: 'Elkészült · {n} lépés',
@@ -88,6 +103,8 @@ export const hu = {
   aiRegenerateTitle: 'Újragenerálás',
   aiSnapshotsTitle: 'Pillanatképek',
   aiRollback: 'Visszaállítás',
+  aiRolledBack: 'Módosítások visszaállítva',
+  aiRollbackUndo: 'Újra alkalmaz',
   aiScopeSelected: '{count} bekezdés kijelölve',
   aiScopeEmptyDoc: 'Üres dokumentum',
   aiScopeCursor: 'A kurzornál',
@@ -104,11 +121,14 @@ export const hu = {
   aiTrackOnTitle:
     'Változáskövetés bekapcsolva: az AI tartalmi módosításai követett módosításként jelennek meg (a beszúrások aláhúzva, a törlések áthúzva); elfogadásuk vagy elutasításuk a Véleményezés lapon',
   aiTrackOffTitle:
-    'Változáskövetés kikapcsolva: az AI módosításai azonnal érvényesülnek (pillanatképekkel továbbra is visszaállíthatod)',
+    'Változáskövetés kikapcsolva: az AI módosításai azonnal érvényesülnek (a válasz alatt továbbra is visszaállíthatod)',
   aiRevisionBarTitle: 'Módosítások',
   aiRevisionCount: '{count} függőben lévő módosítás',
+  aiRevisionKindReplace: 'Lecserélve',
+  aiRevisionKindInsert: 'Beszúrva',
   aiRevisionRejectAll: 'Összes elutasítása',
   aiRevisionAcceptAll: 'Összes elfogadása',
+
   aiProofreadProgress: 'Lektorálás · {total} bekezdés közül {done}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -140,8 +160,7 @@ export const hu = {
   aiRevTypeNumeral: 'Számok',
   aiRevTypeQuantityUnit: 'Mértékegységek',
   aiRevTypeSerialNo: 'Sorszámozás',
-  aiRevTypeOther: 'Egyéb',
-  aiTurnLimit:
+  aiRevTypeOther: 'Egyéb',  aiTurnLimit:
     'A feladat szünetelt, mielőtt minden lépés befejeződött volna. A befejezett módosítások megmaradtak; a hátralévő munka befejezéséhez válaszd a Folytatás lehetőséget.',
   aiStopped: '(Leállítva)',
   aiNoReply: 'Az AI nem adott vissza tartalmat.',
@@ -191,6 +210,7 @@ export const hu = {
   aiPartialAdopt: 'Megtartás',
   aiPartialDiscard: 'Elvetés',
   aiSumProtectedBlocked: 'Nem lett alkalmazva: a dokumentum a szerkeszthető részeken kívül védett',
+  aiSumScopeBlocked: 'Nincs alkalmazva: a kijelölésen kívül esik',
   aiSumInsertedBlocks: 'Beszúrva: {count} blokk',
   aiSumCreateDocument: 'Új dokumentum létrehozása',
   aiSumCreatedDocument: 'Létrehozva: {name}',
@@ -229,7 +249,6 @@ export const hu = {
   aiCmdImages: '{count} kép frissítve',
   aiCmdToc: 'Tartalomjegyzék beszúrva ({count} bejegyzés)',
   aiCmdSkipped: ' ({count} védett blokk kihagyva)',
-  aiStarterMindMap: 'Készíts gondolattérképet a dokumentumról',
   aiMindMapBtn: 'AI gondolattérkép',
   aiMindMapPrompt:
     'Készíts gondolattérképet a dokumentumról, amely a fő témákat és a kulcsfontosságú fogalmakat a szakaszok struktúrája szerint rendszerezi',

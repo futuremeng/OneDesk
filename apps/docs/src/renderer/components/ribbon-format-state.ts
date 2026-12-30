@@ -9,8 +9,9 @@ import { canCommentAt } from '../editor/comments'
 import { getActiveSubEditor } from '../editor/active-editor'
 import { shapeWrapOf } from '../editor/floating-z-order'
 import { graphicSelected } from '../editor/graphics-fill'
+import { changePictureEditor, pictureEditSource } from '../editor/picture-bytes'
 import { selectedBoxIndex } from '../editor/selected-box'
-import { splitTableAtSelection, tableCellsSelection } from '../editor/table-ops'
+import { commandCellsSelection, splitTableAtSelection } from '../editor/table-ops'
 import { effectiveBidi, selectionHasBidi } from '../editor/direction'
 import {
   effectiveSizeHalfPoints,
@@ -56,6 +57,10 @@ export interface RibbonFormatState {
   imageSelected: boolean
   /** the selected picture is an inline run picture (table / header cell): Size only */
   inlinePicture: boolean
+  /** Change Picture has a picture it can put new bytes in */
+  pictureChangeable: boolean
+  /** Crop and Remove Background can open on the selected picture */
+  pictureEditable: boolean
   /** the selected picture is drawn from an SVG (an icon): Graphics Fill applies */
   graphicSelected: boolean
   /** the selected picture is a photo box of a multi-drawing paragraph: Arrange only */
@@ -155,6 +160,8 @@ export const EMPTY_FORMAT_STATE: RibbonFormatState = {
   hasLinks: false,
   imageSelected: false,
   inlinePicture: false,
+  pictureChangeable: false,
+  pictureEditable: false,
   graphicSelected: false,
   pictureBox: false,
   imageDataUrl: null,
@@ -333,7 +340,7 @@ export function computeFormatState(
   const ed = sub ?? editor
 
   // Select Table / the move handle: the ribbon reads a selected table as every cell selected (Word)
-  const cells = sub ? null : tableCellsSelection(editor.state)
+  const cells = sub ? null : commandCellsSelection(editor.state)
   const tableState = cells ? editor.state.apply(editor.state.tr.setSelection(cells)) : editor.state
   const inTable = !sub && isInTable(tableState)
   let cellKey: number | null = null
@@ -416,6 +423,8 @@ export function computeFormatState(
     hasLinks: hasLinks(editor.state.doc, blocks),
     imageSelected,
     inlinePicture: !!inlinePic,
+    pictureChangeable: imageSelected && changePictureEditor(editor) !== null,
+    pictureEditable: imageSelected && pictureEditSource(editor) !== null,
     graphicSelected: imageSelected && graphicSelected(editor),
     pictureBox,
     imageDataUrl: inlinePic

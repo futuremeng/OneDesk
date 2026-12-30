@@ -16,15 +16,21 @@ import type {
   WorkbookVisualEdit,
   WorkbookVisualObject,
   WorkbookCellImageAdd,
+  WorkbookCellImageRemoval,
 } from '../shared/desktop-api'
 import { columnLabel, parseRange } from '@onedesk/xlsx-gateway/domain/cell-address'
 import { fillDisplayColor, resolveStyleColor } from '@onedesk/xlsx-gateway/domain/style-color'
 import { splitSheetRef } from '@onedesk/xlsx-gateway/domain/chart-visual'
 import { CHART_CATEGORY_WIRE_MAX, CHART_TEXT_WIRE_MAX } from '../shared/desktop-api'
+import type { PageMarginsSetting } from '@onedesk/xlsx-gateway/shared/edit-schemas'
+import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '@onedesk/xlsx-gateway/shared/grid-bounds'
 import { ADDABLE_SHAPE_TYPES } from '@onedesk/xlsx-gateway/shared/shape-types'
+import { CENTER_ACROSS_ALIGN } from './center-across'
 import { INDENT_STEP_PX } from './selection-format'
+import { mapAreasToScreen, mapTitleRowsToScreen } from './print-settings'
 import type { SharedFormulaResolver } from './shared-formula-journal'
 import type { SheetProtectionInfo } from './sheet-protection'
+import { fileToScreen } from './view-transform'
 
 /// Tracks the user's cell edits on a streamed external workbook. Streaming
 /// evicts and re-installs viewport cells, so the journal is both the save
@@ -42,6 +48,10 @@ export interface JournalEntry {
   /// Clear Formats / Clear All: the cell returns to the default style before
   /// any remaining `style` delta applies.
   readonly styleReset?: boolean
+  /// The cell has no horizontal alignment of its own (one was undone, or its
+  /// format was cleared or moved in without one) and shows its row's or
+  /// column's; a save writes whatever that is at the time.
+  readonly followsHorizontal?: boolean
 }
 
 interface JournalBulkConstantFill extends WorkbookBulkConstantFill {
@@ -89,6 +99,8 @@ export type StructuralJournalOp =
       /// File units: points for rows, character width for columns. null resets
       /// to the sheet default (auto height / default width).
       readonly size: number | null
+      /// Save payload only: `size` is the row's auto-fit height.
+      readonly fitted?: boolean
     }
   | {
       readonly kind: 'set-rows-hidden' | 'set-cols-hidden'
@@ -148,6 +160,8 @@ export interface CellImageAdd {
   readonly column: number
   readonly mediaType: 'image/png' | 'image/jpeg' | 'image/gif'
   readonly dataUrl: string
+  /// Cleared along with its cell; the entry stays so undo can bring it back.
+  readonly cleared?: true
 }
 
 /// A picture the reader put into a note this session: the bytes stay as a
@@ -183,6 +197,10 @@ export interface EditJournal {
   /// host cell with vm=. Coordinates live in post-operation space, like
   /// cell entries.
   readonly cellImageAdds: CellImageAdd[]
+  /// File pictures in cells cleared this session, per sheet, as
+  /// `fileRow:fileColumn`: file coordinates follow the picture through later
+  /// row/column operations without a shift of their own.
+  readonly cellImageRemovals: Map<string, Set<string>>
   /// Edits to visuals already in the file, keyed by visual id: an anchor
   /// rewrite (move/resize) or a removal, located by (drawingPath, index).
   readonly visualEdits: Map<string, VisualEditEntry>
@@ -251,6 +269,20 @@ export interface EditJournal {
       relayout?: WorkbookPivotAdd
     }
   >
+  /// Set by a save that wrote the journal to the file but kept this session
+  /// (and so the journal) alive; see JournalFlush.
+  readonly flushed: { mark: JournalFlush | null }
+}
+
+/// The journal as a background save wrote it while the workbook stayed open.
+/// The session's save base is still the file as opened, so the entries stay
+/// in the journal for the next save to replay; while they are exactly these,
+/// nothing is unsaved. Only a journal of cell edits and fills is marked: both
+/// are immutable objects, so identity tells a later change apart.
+export interface JournalFlush {
+  readonly cells: ReadonlyMap<string, ReadonlyMap<string, JournalEntry>>
+  readonly fills: ReadonlyMap<string, readonly JournalBulkConstantFill[]>
+  readonly size: number
 }
 
 /// One printed header or footer: Excel's left/center/right sections. Text
@@ -272,7 +304,8 @@ export interface PageSetupJournalState {
   fitToHeight?: number
   /// Scale and fit are exclusive; whichever the user touched last wins.
   fitToPage?: boolean
-  margins?: 'normal' | 'wide' | 'narrow'
+  /// A preset, or Custom Margins: six distances in inches.
+  margins?: PageMarginsSetting
   printGridlines?: boolean
   printHeadings?: boolean
   showGridlines?: boolean
@@ -318,6 +351,7 @@ export function createEditJournal(): EditJournal {
     visualAdds: [],
     visualEdits: new Map(),
     cellImageAdds: [],
+    cellImageRemovals: new Map(),
     tableAdds: [],
     tableEdits: new Map(),
     pivotAdds: [],
@@ -341,6 +375,7 @@ export function createEditJournal(): EditJournal {
     hyperlinks: new Map(),
     pageSetup: new Map(),
     noteDirty: new Set(),
+    flushed: { mark: null },
     notePictures: [],
     pivotCacheRefresh: new Set(),
     pivotRefreshUpdates: new Map(),
@@ -874,8 +909,162 @@ export function cellImageAddAt(
   column: number,
 ): CellImageAdd | undefined {
   return journal.cellImageAdds.find(
-    (entry) => entry.sheetId === sheetId && entry.row === row && entry.column === column,
+    (entry) =>
+      !entry.cleared && entry.sheetId === sheetId && entry.row === row && entry.column === column,
   )
+}
+
+export interface FileCellImage {
+  readonly id: string
+  readonly row: number
+  readonly column: number
+}
+
+export interface ShownCellImage {
+  readonly id: string
+  readonly row: number
+  readonly column: number
+  readonly dataUrl?: string | undefined
+}
+
+/// The pictures a clear takes out of their cells: session embeds by their
+/// current cell, file pictures by their file cell.
+export interface CellImageClearTargets {
+  readonly adds: readonly { readonly row: number; readonly column: number }[]
+  readonly files: readonly string[]
+}
+
+function fileCellImageCell(
+  journal: EditJournal,
+  sheetId: string,
+  image: { readonly row: number; readonly column: number },
+): { row: number; column: number } | null {
+  const ops = journal.structuralOps.get(sheetId) ?? []
+  const row = fileToScreen(ops, 'row', image.row)
+  const column = fileToScreen(ops, 'column', image.column)
+  return row === null || column === null ? null : { row, column }
+}
+
+function fileCellImageKey(image: { readonly row: number; readonly column: number }): string {
+  return `${image.row}:${image.column}`
+}
+
+/// The pictures a sheet shows in its cells, at their current cells: file
+/// pictures that were not cleared, then live session embeds, which replace a
+/// file picture in the same cell.
+export function shownCellImages(
+  journal: EditJournal,
+  sheetId: string,
+  fileImages: readonly FileCellImage[],
+): ShownCellImage[] {
+  const session = journal.cellImageAdds.filter(
+    (entry) => entry.sheetId === sheetId && !entry.cleared,
+  )
+  const taken = new Set(session.map((entry) => `${entry.row}:${entry.column}`))
+  const removed = journal.cellImageRemovals.get(sheetId)
+  const shown: ShownCellImage[] = []
+  for (const image of fileImages) {
+    if (removed?.has(fileCellImageKey(image))) continue
+    const cell = fileCellImageCell(journal, sheetId, image)
+    if (!cell || taken.has(`${cell.row}:${cell.column}`)) continue
+    shown.push({ id: image.id, row: cell.row, column: cell.column })
+  }
+  for (const entry of session) {
+    shown.push({
+      id: `session-${entry.row}-${entry.column}`,
+      row: entry.row,
+      column: entry.column,
+      dataUrl: entry.dataUrl,
+    })
+  }
+  return shown
+}
+
+/// The file picture showing in a cell, if any.
+export function fileCellImageAt(
+  journal: EditJournal,
+  sheetId: string,
+  fileImages: readonly FileCellImage[],
+  row: number,
+  column: number,
+): FileCellImage | undefined {
+  const removed = journal.cellImageRemovals.get(sheetId)
+  return fileImages.find((image) => {
+    if (removed?.has(fileCellImageKey(image))) return false
+    const cell = fileCellImageCell(journal, sheetId, image)
+    return cell?.row === row && cell.column === column
+  })
+}
+
+/// Which pictures go when the cells `covers` names lose their content; null
+/// when none of them holds one.
+export function cellImageClearTargets(
+  journal: EditJournal,
+  sheetId: string,
+  fileImages: readonly FileCellImage[],
+  covers: (row: number, column: number) => boolean,
+): CellImageClearTargets | null {
+  const adds = journal.cellImageAdds
+    .filter(
+      (entry) => entry.sheetId === sheetId && !entry.cleared && covers(entry.row, entry.column),
+    )
+    .map(({ row, column }) => ({ row, column }))
+  const removed = journal.cellImageRemovals.get(sheetId)
+  const files: string[] = []
+  for (const image of fileImages) {
+    const key = fileCellImageKey(image)
+    if (removed?.has(key)) continue
+    const cell = fileCellImageCell(journal, sheetId, image)
+    if (cell && covers(cell.row, cell.column)) files.push(key)
+  }
+  return adds.length === 0 && files.length === 0 ? null : { adds, files }
+}
+
+/// Clears the targeted pictures, or (cleared=false, the undo) puts them back.
+export function setCellImagesCleared(
+  journal: EditJournal,
+  sheetId: string,
+  targets: CellImageClearTargets,
+  cleared: boolean,
+): void {
+  for (const cell of targets.adds) {
+    const at = journal.cellImageAdds.findIndex(
+      (entry) =>
+        entry.sheetId === sheetId &&
+        entry.row === cell.row &&
+        entry.column === cell.column &&
+        (entry.cleared === true) !== cleared,
+    )
+    const entry = journal.cellImageAdds[at]
+    if (!entry) continue
+    const { cleared: _cleared, ...live } = entry
+    journal.cellImageAdds[at] = cleared ? { ...live, cleared: true } : live
+  }
+  if (targets.files.length === 0) return
+  const removed = journal.cellImageRemovals.get(sheetId) ?? new Set<string>()
+  for (const key of targets.files) {
+    if (cleared) removed.add(key)
+    else removed.delete(key)
+  }
+  if (removed.size > 0) journal.cellImageRemovals.set(sheetId, removed)
+  else journal.cellImageRemovals.delete(sheetId)
+}
+
+/// Cleared file pictures in the save-request wire shape, at the cells they
+/// occupy after this session's row/column operations. One whose row or
+/// column was deleted is gone with it.
+export function toSaveCellImageRemovals(journal: EditJournal): WorkbookCellImageRemoval[] {
+  const removals: WorkbookCellImageRemoval[] = []
+  for (const [sheetId, keys] of journal.cellImageRemovals) {
+    if (isSheetRemoved(journal, sheetId)) continue
+    for (const key of keys) {
+      const [row, column] = key.split(':').map(Number)
+      if (row === undefined || column === undefined) continue
+      const cell = fileCellImageCell(journal, sheetId, { row, column })
+      if (cell) removals.push({ sheetId, row: cell.row, column: cell.column })
+    }
+  }
+  return removals
 }
 
 /// Records a picture put into a note; a second picture on the same note
@@ -1130,7 +1319,7 @@ function clampCategories(categories: readonly string[]): string[] {
 export function toSaveCellImageAdds(journal: EditJournal): WorkbookCellImageAdd[] {
   const additions: WorkbookCellImageAdd[] = []
   for (const entry of journal.cellImageAdds) {
-    if (isSheetRemoved(journal, entry.sheetId)) continue
+    if (entry.cleared || isSheetRemoved(journal, entry.sheetId)) continue
     const base64 = entry.dataUrl.split(',')[1]
     if (!base64) continue
     additions.push({
@@ -1494,9 +1683,12 @@ function shiftSeriesRef(ref: string, sheetName: string, shift: RowColumnShift): 
     start = start >= index + count ? start - count : start >= index ? index : start
     end = end >= index + count ? end - count : end >= index ? index - 1 : end
   } else if (end >= index) {
-    // An insert above shifts the range, an insert inside extends it.
+    // An insert above shifts the range, an insert inside extends it, but not
+    // past the end of the sheet.
+    const last = (shift.axis === 'row' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1
     if (start >= index) start += count
-    end += count
+    if (start > last) return null
+    end = Math.min(end + count, last)
   }
   const moved =
     shift.axis === 'row'
@@ -1510,20 +1702,32 @@ function shiftSeriesRef(ref: string, sheetName: string, shift: RowColumnShift): 
 }
 
 /// A destroyed reference drops so the save falls back to literal values.
+/// `places` are for `shiftOrRestore`.
 function shiftSeriesEntry<
   T extends { valuesRef?: string | undefined; categoriesRef?: string | undefined },
->(entry: T, sheetName: string, shift: RowColumnShift): T {
+>(
+  entry: T,
+  places: readonly string[],
+  sheetName: string,
+  op: RowColumnJournalOp,
+  undone: StructuralJournalOp | null,
+): T {
+  const shift = toRowColumnShift(op)
+  const moved = (field: 'valuesRef' | 'categoriesRef'): string | undefined =>
+    shiftOrRestore(
+      places.map((place) => `${place} ${field}`),
+      entry[field],
+      op,
+      undone,
+      (ref) => (ref === undefined ? ref : (shiftSeriesRef(ref, sheetName, shift) ?? undefined)),
+    )
   const next = { ...entry }
-  if (entry.valuesRef !== undefined) {
-    const moved = shiftSeriesRef(entry.valuesRef, sheetName, shift)
-    if (moved === null) delete next.valuesRef
-    else next.valuesRef = moved
-  }
-  if (entry.categoriesRef !== undefined) {
-    const moved = shiftSeriesRef(entry.categoriesRef, sheetName, shift)
-    if (moved === null) delete next.categoriesRef
-    else next.categoriesRef = moved
-  }
+  const valuesRef = moved('valuesRef')
+  if (valuesRef === undefined) delete next.valuesRef
+  else next.valuesRef = valuesRef
+  const categoriesRef = moved('categoriesRef')
+  if (categoriesRef === undefined) delete next.categoriesRef
+  else next.categoriesRef = categoriesRef
   return next
 }
 
@@ -1535,25 +1739,128 @@ export function shiftVisualForStructuralOp(
   sheetId: string,
   sheetName: string | undefined,
   op: StructuralJournalOp,
+  undone: StructuralJournalOp | null = null,
 ): WorkbookVisualObject {
   if (!('index' in op)) return visual
-  const shift = toRowColumnShift(op)
   const anchor =
-    visual.sheetId === sheetId ? shiftVisualAnchor(visual.anchor, shift) : visual.anchor
+    visual.sheetId === sheetId
+      ? shiftOrRestore([`anchor ${visual.id}`], visual.anchor, op, undone, (item) =>
+          shiftVisualAnchor(item, toRowColumnShift(op)),
+        )
+      : visual.anchor
+  const place = `chart ${visual.chartPath ?? visual.id}`
   const chart =
     visual.chart === undefined || sheetName === undefined
       ? visual.chart
       : {
           ...visual.chart,
-          series: visual.chart.series.map((series) => shiftSeriesEntry(series, sheetName, shift)),
+          series: visual.chart.series.map((series, at) =>
+            shiftSeriesEntry(series, [`${place} ${at}`], sheetName, op, undone),
+          ),
         }
   return { ...visual, anchor, ...(chart === undefined ? {} : { chart }) }
 }
 
-/// Records a row/column insert/removal and shifts existing cell entries into
-/// the new coordinate space (entries inside a removed range are dropped).
-/// `sheetName` (the edited sheet's name) additionally shifts chart series
-/// references held in the journal.
+export type RowColumnJournalOp = Extract<StructuralJournalOp, { index: number }>
+
+/// Inserts and removals of rows and columns, by the range object of their mutation. Univer
+/// undoes each with the same object: that tells its undo from another op at the same place.
+const opsByRange = new WeakMap<object, { journal: EditJournal; op: RowColumnJournalOp }>()
+
+/// How to put back what a removal dropped.
+const undoSteps = new WeakMap<StructuralJournalOp, (() => void)[]>()
+
+/// `step` runs if `removal` is undone, once everything else has moved back.
+export function whenUndone(removal: StructuralJournalOp, step: () => void): void {
+  undoSteps.set(removal, [...(undoSteps.get(removal) ?? []), step])
+}
+
+export function restoreRemoved(removal: StructuralJournalOp): void {
+  for (const step of undoSteps.get(removal) ?? []) step()
+}
+
+/// What a removal made of anchors and references, with the values from before.
+const valuesBefore = new WeakMap<StructuralJournalOp, Map<string, unknown>>()
+
+/// Shifts the anchor or reference at a place for `op`. A removal cuts it off, and an
+/// insert can't reverse that. So the undo of a removal (`undone`) gives back the value
+/// from before, if this is still the one that the removal has left. The first of the
+/// `places` is its own, the others are those that it may have been copied from.
+export function shiftOrRestore<T>(
+  places: readonly string[],
+  value: T,
+  op: StructuralJournalOp,
+  undone: StructuralJournalOp | null,
+  shift: (value: T) => T,
+): T {
+  const [own, ...others] = places.map((place) => `${place} ${JSON.stringify(value)}`)
+  const before = undone && valuesBefore.get(undone)
+  const known = [own, ...(value === undefined ? [] : others)].find((key) => before?.has(key!))
+  if (known !== undefined) return before!.get(known) as T
+  const next = shift(value)
+  if (op.kind.startsWith('remove')) {
+    const values = valuesBefore.get(op) ?? new Map<string, unknown>()
+    valuesBefore.set(op, values.set(`${places[0]} ${JSON.stringify(next)}`, value))
+  }
+  return next
+}
+
+/// Whether all of these cells are in the rows or columns of `op`.
+export function cellsWithin(
+  op: RowColumnJournalOp,
+  cells: {
+    readonly startRow: number
+    readonly endRow: number
+    readonly startColumn: number
+    readonly endColumn: number
+  } | null,
+): boolean {
+  if (cells === null) return false
+  const rows = op.kind.endsWith('rows')
+  return (
+    (rows ? cells.startRow : cells.startColumn) >= op.index &&
+    (rows ? cells.endRow : cells.endColumn) < op.index + op.count
+  )
+}
+
+/// Sizes and merges recorded since an insert or a removal, for the lines as they are once
+/// `op` has undone it. Null if other lines have been inserted, removed or moved since then.
+function movedAlong(
+  since: readonly StructuralJournalOp[],
+  op: RowColumnJournalOp,
+): StructuralJournalOp[] | null {
+  if (since.some((entry) => 'index' in entry)) return null
+  const { index, count } = op
+  const rows = op.kind.endsWith('rows')
+  const removing = op.kind.startsWith('remove')
+  const move = (start: number, end: number): { start: number; end: number } =>
+    removing
+      ? {
+          start: start < index ? start : Math.max(index, start - count),
+          end: end < index ? end : Math.max(index - 1, end - count),
+        }
+      : { start: start < index ? start : start + count, end: end < index ? end : end + count }
+  return since.flatMap((entry): StructuralJournalOp[] => {
+    if ('range' in entry) {
+      const { range } = entry
+      const { start, end } = rows
+        ? move(range.startRow, range.endRow)
+        : move(range.startColumn, range.endColumn)
+      const lines = rows ? { startRow: start, endRow: end } : { startColumn: start, endColumn: end }
+      return start > end ? [] : [{ ...entry, range: { ...range, ...lines } }]
+    }
+    if (!('start' in entry) || !entry.kind.startsWith(rows ? 'set-row' : 'set-col')) return [entry]
+    // Lines that come back in the middle keep their own size.
+    const isSplit = !removing && entry.start < index && entry.end >= index
+    return (isSplit ? [entry.start, index] : [entry.start])
+      .map((start, at) => ({
+        ...entry,
+        ...move(start, isSplit && at === 0 ? index - 1 : entry.end),
+      }))
+      .filter(({ start, end }) => start <= end)
+  })
+}
+
 /// Removes a previously recorded op by identity (undo of a ribbon-recorded
 /// op, e.g. set-col-style). No-op if absent.
 export function removeStructuralOp(
@@ -1569,13 +1876,35 @@ export function removeStructuralOp(
   if (ops.length === 0) journal.structuralOps.delete(sheetId)
 }
 
+/// Records a row/column insert/removal and shifts existing cell entries into
+/// the new coordinate space (entries inside a removed range are dropped).
+/// `sheetName` (the edited sheet's name) additionally shifts chart series
+/// references held in the journal.
+///
+/// `range` is the range object of the mutation, see `opsByRange`. The undo of a removal
+/// takes the removal out again: saved as an insert, it would leave empty lines for
+/// everything that Univer doesn't bring back, like cells that weren't loaded.
+/// Returns the op that `op` undoes, for `shiftOrRestore` and `restoreRemoved`, and
+/// whether this puts back lines that the file still has. New ones it hasn't.
 export function recordStructuralOp(
   journal: EditJournal,
   sheetId: string,
   op: StructuralJournalOp,
   sheetName?: string,
-): void {
+  range?: object,
+): { undone: StructuralJournalOp | null; inFile: boolean } {
   const ops = journal.structuralOps.get(sheetId) ?? []
+  const removing = op.kind === 'remove-rows' || op.kind === 'remove-cols'
+  let undone: StructuralJournalOp | null = null
+  let since: StructuralJournalOp[] | null = null
+  if (range && 'index' in op) {
+    const known = opsByRange.get(range)
+    if (known?.journal === journal && known.op.kind !== op.kind) undone = known.op
+    opsByRange.set(range, { journal, op })
+    const at = undone === null ? -1 : ops.lastIndexOf(undone)
+    if (at >= 0) since = movedAlong(ops.slice(at + 1), op)
+    if (since !== null) ops.length = at
+  }
   // Undo of a just-recorded insert arrives as its exact inverse remove: cancel the
   // pair instead of stacking two shifting ops. Otherwise a refused insert (e.g. the
   // structural-shift guard) could never be cleared from the journal and every later
@@ -1596,21 +1925,17 @@ export function recordStructuralOp(
         op.count === last.count &&
         op.index === (last.before > last.index ? last.before - last.count : last.before) &&
         op.before === (last.before > last.index ? last.index : last.index + last.count))
-  if (cancels) {
-    ops.pop()
-    if (ops.length === 0) journal.structuralOps.delete(sheetId)
-    else journal.structuralOps.set(sheetId, ops)
-  } else {
-    ops.push(op)
-    journal.structuralOps.set(sheetId, ops)
-  }
+  if (since !== null) for (const entry of since) ops.push(entry)
+  else if (cancels) ops.pop()
+  else ops.push(op)
+  if (ops.length === 0) journal.structuralOps.delete(sheetId)
+  else journal.structuralOps.set(sheetId, ops)
 
   // Merges don't move cells; covered-cell clears arrive as value mutations.
   // (`in` narrowing: TS doesn't compose `||` checks on multi-literal kinds.)
-  if (!('index' in op)) return
+  if (!('index' in op)) return { undone: null, inFile: false }
   const rowColumnOp = op
   const axis = op.kind === 'insert-cols' || op.kind === 'remove-cols' ? 'column' : 'row'
-  const removing = op.kind === 'remove-rows' || op.kind === 'remove-cols'
   const swap = rowColumnOp.kind === 'move-rows' ? toSwapSpans(rowColumnOp) : null
   const movePosition = (position: number): number | null => {
     const { index, count } = rowColumnOp
@@ -1624,20 +1949,41 @@ export function recordStructuralOp(
   const sheetEntries = journal.cells.get(sheetId)
   if (sheetEntries && sheetEntries.size > 0) {
     const shifted = new Map<string, JournalEntry>()
+    const removed: JournalEntry[] = []
     for (const entry of sheetEntries.values()) {
       const moved = movePosition(axis === 'row' ? entry.row : entry.column)
-      if (moved === null) continue
+      if (moved === null) {
+        removed.push(entry)
+        continue
+      }
       const next = axis === 'row' ? { ...entry, row: moved } : { ...entry, column: moved }
       shifted.set(`${next.row}:${next.column}`, next)
     }
     journal.cells.set(sheetId, shifted)
+    if (removed.length > 0) {
+      whenUndone(op, () => {
+        const entries = journal.cells.get(sheetId) ?? new Map<string, JournalEntry>()
+        for (const entry of removed) entries.set(`${entry.row}:${entry.column}`, entry)
+        journal.cells.set(sheetId, entries)
+      })
+    }
   }
   const fills = journal.bulkConstantFills.get(sheetId)
   if (fills && fills.length > 0) {
     const shiftedFills: JournalBulkConstantFill[] = []
+    const removed: JournalBulkConstantFill[] = []
     for (const fill of fills) {
       const start = axis === 'row' ? fill.startRow : fill.startColumn
       const end = axis === 'row' ? fill.endRow : fill.endColumn
+      const from = Math.max(start, op.index)
+      const to = Math.min(end, op.index + op.count - 1)
+      if (removing && from <= to) {
+        removed.push(
+          axis === 'row'
+            ? { ...fill, startRow: from, endRow: to }
+            : { ...fill, startColumn: from, endColumn: to },
+        )
+      }
       let segmentStart: number | null = null
       let segmentEnd: number | null = null
       const flush = () => {
@@ -1671,70 +2017,130 @@ export function recordStructuralOp(
     }
     if (shiftedFills.length > 0) journal.bulkConstantFills.set(sheetId, shiftedFills)
     else journal.bulkConstantFills.delete(sheetId)
+    if (removed.length > 0) {
+      whenUndone(op, () => {
+        const rest = journal.bulkConstantFills.get(sheetId) ?? []
+        journal.bulkConstantFills.set(sheetId, [...rest, ...removed])
+      })
+    }
   }
   const links = journal.hyperlinks.get(sheetId)
   if (links && links.size > 0) {
     const shiftedLinks = new Map<string, string | null>()
+    const removed: [string, string | null][] = []
     for (const [key, target] of links) {
       const [row, column] = key.split(':').map(Number)
       if (row === undefined || column === undefined) continue
       const moved = movePosition(axis === 'row' ? row : column)
-      if (moved === null) continue
+      if (moved === null) {
+        removed.push([key, target])
+        continue
+      }
       const next = axis === 'row' ? `${moved}:${column}` : `${row}:${moved}`
       shiftedLinks.set(next, target)
     }
     journal.hyperlinks.set(sheetId, shiftedLinks)
+    if (removed.length > 0) {
+      whenUndone(op, () => {
+        const rest = journal.hyperlinks.get(sheetId) ?? []
+        journal.hyperlinks.set(sheetId, new Map([...rest, ...removed]))
+      })
+    }
   }
-  // Journaled manual page breaks are a screen-space replacement set; a break
-  // sitting on a deleted line disappears with it.
+  // Session print ranges already include earlier edits. Only the new operation
+  // moves them. File-defined ranges are mapped separately at print/save time.
   const pageSetup = journal.pageSetup.get(sheetId)
+  if (pageSetup?.printArea !== undefined) {
+    recordPageSetup(journal, sheetId, {
+      printArea: shiftOrRestore([`area ${sheetId}`], pageSetup.printArea, op, undone, (area) =>
+        area ? (mapAreasToScreen([area], [op])[0] ?? null) : area,
+      ),
+    })
+  }
+  if (axis === 'row' && pageSetup?.printTitles !== undefined) {
+    recordPageSetup(journal, sheetId, {
+      printTitles: shiftOrRestore(
+        [`titles ${sheetId}`],
+        pageSetup.printTitles,
+        op,
+        undone,
+        (rows) => (rows && /^\d+:\d+$/.test(rows) ? mapTitleRowsToScreen(rows, [op]) : rows),
+      ),
+    })
+  }
+  // A manual page break sitting on a deleted line disappears with it.
   const breaksKey = axis === 'row' ? 'rowBreaks' : 'colBreaks'
   const breaks = pageSetup?.[breaksKey]
   if (pageSetup && breaks !== undefined) {
-    const moved = [
-      ...new Set(
-        breaks
-          .map(movePosition)
-          .filter((position): position is number => position !== null && position > 0),
-      ),
-    ].sort((a, b) => a - b)
-    journal.pageSetup.set(sheetId, { ...pageSetup, [breaksKey]: moved })
+    const moved = shiftOrRestore([`${breaksKey} ${sheetId}`], breaks, op, undone, (lines) =>
+      [
+        ...new Set(
+          lines
+            .map(movePosition)
+            .filter((position): position is number => position !== null && position > 0),
+        ),
+      ].sort((a, b) => a - b),
+    )
+    recordPageSetup(journal, sheetId, { [breaksKey]: moved })
   }
   // Session visuals and pending chart edits follow the same shift: the save
   // appends/applies them after the file's own structural pass, so they must
   // already live in post-operation coordinates.
   const shift = toRowColumnShift(rowColumnOp)
   journal.visualAdds.forEach((visual, at) => {
-    journal.visualAdds[at] = shiftVisualForStructuralOp(visual, sheetId, sheetName, op)
+    journal.visualAdds[at] = shiftVisualForStructuralOp(visual, sheetId, sheetName, op, undone)
   })
   for (let at = journal.cellImageAdds.length - 1; at >= 0; at -= 1) {
     const entry = journal.cellImageAdds[at]
     if (!entry || entry.sheetId !== sheetId) continue
     const moved = movePosition(axis === 'row' ? entry.row : entry.column)
-    if (moved === null) journal.cellImageAdds.splice(at, 1)
-    else if (axis === 'row') journal.cellImageAdds[at] = { ...entry, row: moved }
+    if (moved === null) {
+      journal.cellImageAdds.splice(at, 1)
+      whenUndone(op, () => journal.cellImageAdds.push(entry))
+    } else if (axis === 'row') journal.cellImageAdds[at] = { ...entry, row: moved }
     else journal.cellImageAdds[at] = { ...entry, column: moved }
   }
   for (const [id, entry] of journal.visualEdits) {
     if (entry.sheetId !== sheetId || entry.anchor === undefined) continue
-    journal.visualEdits.set(id, { ...entry, anchor: shiftVisualAnchor(entry.anchor, shift) })
+    const anchor = shiftOrRestore([`edited anchor ${id}`], entry.anchor, op, undone, (item) =>
+      shiftVisualAnchor(item, shift),
+    )
+    journal.visualEdits.set(id, { ...entry, anchor })
   }
   if (sheetName !== undefined) {
     for (const [chartPath, edit] of journal.chartEdits) {
       if (edit.series === undefined && edit.seriesSet === undefined) continue
+      // The live data sync records edits with references from the chart as it is now.
+      const places = (at: number): string[] => [
+        `set ${chartPath} ${at}`,
+        `chart ${chartPath} ${at}`,
+      ]
       journal.chartEdits.set(chartPath, {
         ...edit,
         ...(edit.series === undefined
           ? {}
-          : { series: edit.series.map((entry) => shiftSeriesEntry(entry, sheetName, shift)) }),
+          : {
+              series: edit.series.map((entry) =>
+                shiftSeriesEntry(
+                  entry,
+                  [`edit ${chartPath} ${entry.index}`, ...places(entry.index)],
+                  sheetName,
+                  op,
+                  undone,
+                ),
+              ),
+            }),
         ...(edit.seriesSet === undefined
           ? {}
           : {
-              seriesSet: edit.seriesSet.map((entry) => shiftSeriesEntry(entry, sheetName, shift)),
+              seriesSet: edit.seriesSet.map((entry, at) =>
+                shiftSeriesEntry(entry, places(at), sheetName, op, undone),
+              ),
             }),
       })
     }
   }
+  return { undone, inFile: since !== null && !removing }
 }
 
 export function structuralOpCount(journal: EditJournal): number {
@@ -1743,13 +2149,140 @@ export function structuralOpCount(journal: EditJournal): number {
   return total
 }
 
-export function toSaveStructuralOps(journal: EditJournal): WorkbookStructuralOp[] {
-  const ops: WorkbookStructuralOp[] = []
-  for (const [sheetId, sheetOps] of journal.structuralOps) {
-    if (isSheetRemoved(journal, sheetId)) continue
-    for (const op of sheetOps) ops.push({ sheetId, ...op })
+type AxisValueOp = Extract<StructuralJournalOp, { size: number | null } | { hidden: boolean }>
+
+const MAX_AXIS_SPAN = 100_000
+
+function isAxisValueOp(op: StructuralJournalOp): op is AxisValueOp {
+  return 'size' in op || 'hidden' in op
+}
+
+/// Last write wins per line, equal neighbours join into one span.
+function compactAxisValueOps(ops: readonly AxisValueOp[]): AxisValueOp[] {
+  if (ops.length < 2) return [...ops]
+  const points = [...new Set(ops.flatMap((op) => [op.start, op.end + 1]))].sort((a, b) => a - b)
+  const cellOf = new Map(points.map((point, index) => [point, index]))
+  const winner: Array<AxisValueOp | undefined> = new Array(points.length - 1)
+  const next = points.map((_, index) => index)
+  const unpainted = (cell: number): number => {
+    let at = cell
+    while (next[at] !== at) at = next[at]!
+    while (cell !== at) {
+      const after = next[cell]!
+      next[cell] = at
+      cell = after
+    }
+    return at
   }
-  return ops
+  for (let index = ops.length - 1; index >= 0; index -= 1) {
+    const op = ops[index]!
+    const stop = cellOf.get(op.end + 1)!
+    for (let cell = unpainted(cellOf.get(op.start)!); cell < stop; cell = unpainted(cell)) {
+      winner[cell] = op
+      next[cell] = cell + 1
+    }
+  }
+  const valueOf = (op: AxisValueOp): unknown => ('size' in op ? op.size : op.hidden)
+  const out: AxisValueOp[] = []
+  winner.forEach((op, cell) => {
+    if (!op) return
+    const start = points[cell]!
+    const end = points[cell + 1]! - 1
+    const last = out[out.length - 1]
+    if (
+      last &&
+      last.end + 1 === start &&
+      valueOf(last) === valueOf(op) &&
+      end - last.start < MAX_AXIS_SPAN
+    ) {
+      out[out.length - 1] = { ...last, end }
+    } else {
+      out.push({ ...op, start, end })
+    }
+  })
+  return out
+}
+
+/// Undo replays sizes one line at a time, so the journal can hold thousands
+/// of ops for what is a handful of spans. Line numbers only mean the same
+/// thing between two row/column shifts, so each stretch compacts on its own.
+function compactStructuralOps(ops: readonly StructuralJournalOp[]): StructuralJournalOp[] {
+  const out: StructuralJournalOp[] = []
+  let pending = new Map<AxisValueOp['kind'], AxisValueOp[]>()
+  const flush = (): void => {
+    for (const group of pending.values()) out.push(...compactAxisValueOps(group))
+    pending = new Map()
+  }
+  for (const op of ops) {
+    if (isAxisValueOp(op)) {
+      const group = pending.get(op.kind)
+      if (group) group.push(op)
+      else pending.set(op.kind, [op])
+      continue
+    }
+    if ('index' in op) flush()
+    out.push(op)
+  }
+  flush()
+  return out
+}
+
+/// A row reset to auto height carries no size of its own; Excel still stores
+/// the fitted height (ht without customHeight) and shows that on open. Only
+/// rows past the last row shift are still at their live line numbers.
+function withFittedRowHeights(
+  ops: readonly StructuralJournalOp[],
+  fittedHeight: (row: number) => number | undefined,
+): StructuralJournalOp[] {
+  let lastShift = -1
+  ops.forEach((op, index) => {
+    if (op.kind === 'insert-rows' || op.kind === 'remove-rows' || op.kind === 'move-rows') {
+      lastShift = index
+    }
+  })
+  return ops.flatMap((op, index) => {
+    if (index <= lastShift || op.kind !== 'set-row-size' || op.size !== null) return [op]
+    const runs: AxisValueOp[] = []
+    for (let row = op.start; row <= op.end; row += 1) {
+      const height = fittedHeight(row)
+      const last = runs[runs.length - 1]
+      const size = height === undefined ? null : height
+      if (last && 'size' in last && last.size === size)
+        runs[runs.length - 1] = { ...last, end: row }
+      else if (size === null) runs.push({ kind: op.kind, start: row, end: row, size })
+      else runs.push({ kind: op.kind, start: row, end: row, size, fitted: true })
+    }
+    return runs
+  })
+}
+
+/// Each row size is a pass over the whole sheet for the gateway.
+const MAX_SAVE_FITTED_SIZES = 1_000
+
+export function toSaveStructuralOps(
+  journal: EditJournal,
+  /// Live auto-fit height of a row in points, when the grid has measured one.
+  fittedRowHeight?: (sheetId: string, row: number) => number | undefined,
+): WorkbookStructuralOp[] {
+  const build = (fit: boolean): WorkbookStructuralOp[] => {
+    const ops: WorkbookStructuralOp[] = []
+    for (const [sheetId, sheetOps] of journal.structuralOps) {
+      if (isSheetRemoved(journal, sheetId)) continue
+      const compacted = compactStructuralOps(sheetOps)
+      const resolved =
+        fit && fittedRowHeight
+          ? withFittedRowHeights(compacted, (row) => fittedRowHeight(sheetId, row))
+          : compacted
+      for (const op of resolved) ops.push({ sheetId, ...op })
+    }
+    return ops
+  }
+  if (!fittedRowHeight) return build(false)
+  const fitted = build(true)
+  // Many differently fitted rows must not cost the save: they fall back to
+  // plain auto rows, which reopen at the default height.
+  const heights = fitted.filter((op) => op.kind === 'set-row-size' && op.fitted).length
+  return heights > MAX_SAVE_FITTED_SIZES ? build(false) : fitted
 }
 
 export interface BulkConstantFillRecord {
@@ -1789,7 +2322,7 @@ export function recordBulkConstantFill(
       )
         continue
       purgedCells.push(cell)
-      if (cell.style !== undefined || cell.styleReset !== undefined) {
+      if (cell.style !== undefined || cell.styleReset !== undefined || cell.followsHorizontal) {
         cells.set(key, {
           row: cell.row,
           column: cell.column,
@@ -1797,6 +2330,7 @@ export function recordBulkConstantFill(
           value: null,
           ...(cell.style === undefined ? {} : { style: cell.style }),
           ...(cell.styleReset === undefined ? {} : { styleReset: cell.styleReset }),
+          ...(cell.followsHorizontal ? { followsHorizontal: true } : {}),
         })
       } else {
         cells.delete(key)
@@ -2056,7 +2590,7 @@ function mergeCellIntoEntry(
 ): JournalEntry | null {
   // A null cell is a full delete: content cleared, style reset to default.
   if (cell === null || cell === undefined) {
-    return { row, column, hasValue: true, value: null, styleReset: true }
+    return { row, column, hasValue: true, value: null, styleReset: true, followsHorizontal: true }
   }
   if (typeof cell !== 'object') return null
   const data = cell as Record<string, unknown>
@@ -2067,11 +2601,22 @@ function mergeCellIntoEntry(
       : undefined
   let style = styleDelta ? { ...previous?.style, ...styleDelta } : previous?.style
   let styleReset = previous?.styleReset === true
+  let followsHorizontal = previous?.followsHorizontal === true
+  if (styleDelta?.horizontalAlignment !== undefined) followsHorizontal = false
+  else if (typeof data.s === 'object' && data.s !== null && 'ht' in data.s && data.s.ht === null) {
+    followsHorizontal = true
+    if (style?.horizontalAlignment !== undefined) {
+      const rest = { ...style }
+      delete rest.horizontalAlignment
+      style = Object.keys(rest).length === 0 ? undefined : rest
+    }
+  }
   // Clear Formats sends an explicit `s: null`: earlier deltas are pre-reset
   // and drop; later deltas stack on the default style.
   if ('s' in data && data.s === null) {
     styleReset = true
     style = undefined
+    followsHorizontal = true
   }
 
   let hasValue = previous?.hasValue ?? false
@@ -2120,7 +2665,7 @@ function mergeCellIntoEntry(
     }
   }
 
-  if (!hasValue && !style && !styleReset) return null
+  if (!hasValue && !style && !styleReset && !followsHorizontal) return null
   return {
     row,
     column,
@@ -2130,6 +2675,7 @@ function mergeCellIntoEntry(
     ...(style === undefined ? {} : { style }),
     ...(rich === undefined ? {} : { rich }),
     ...(styleReset ? { styleReset: true } : {}),
+    ...(followsHorizontal ? { followsHorizontal: true } : {}),
   }
 }
 
@@ -2278,11 +2824,13 @@ function univerBorderEdgeToNeutral(edge: unknown): NeutralBorderEdge | undefined
 }
 
 const UNIVER_HORIZONTAL: Record<number, WorkbookStyleEdit['horizontalAlignment']> = {
+  0: 'general',
   1: 'left',
   2: 'center',
   3: 'right',
   4: 'justify',
   6: 'distributed',
+  [CENTER_ACROSS_ALIGN]: 'centerContinuous',
 }
 const UNIVER_VERTICAL: Record<number, WorkbookStyleEdit['verticalAlignment']> = {
   1: 'top',
@@ -2348,6 +2896,10 @@ export function toNeutralStyle(s: Record<string, unknown>): WorkbookStyleEdit | 
   }
   if (typeof s.vt === 'number' && UNIVER_VERTICAL[s.vt]) {
     style.verticalAlignment = UNIVER_VERTICAL[s.vt]
+  } else if (s.vt === 0) {
+    // Univer's UNSPECIFIED, as horizontal 0 is 'general': the row's or
+    // column's vertical alignment does not show through it.
+    style.verticalAlignment = null
   }
   if ('tb' in s && typeof s.tb === 'number') style.wrapText = s.tb === 3
   if ('tr' in s) {
@@ -2418,11 +2970,15 @@ function isColorClear(value: unknown): boolean {
   return rgb === null || rgb === ''
 }
 
+// General is the cell's own value (0), so a row's or column's alignment
+// does not show through it.
 const XLSX_HORIZONTAL_TO_UNIVER: Record<string, number> = {
+  general: 0,
   left: 1,
   center: 2,
   right: 3,
   justify: 4,
+  centerContinuous: CENTER_ACROSS_ALIGN,
   distributed: 6,
 }
 const XLSX_VERTICAL_TO_UNIVER: Record<string, number> = {
@@ -2433,6 +2989,16 @@ const XLSX_VERTICAL_TO_UNIVER: Record<string, number> = {
 
 /// Converts a neutral style delta back to a Univer IStyleData patch, used to
 /// re-apply journaled style edits after a streamed viewport re-install.
+/// What replaying a journaled cell patches onto its style; a cell that
+/// follows its row or column gets its `ht` key taken away, not a value.
+export function journalStylePatch(entry: JournalEntry): Record<string, unknown> | undefined {
+  if (!entry.style && !entry.followsHorizontal) return undefined
+  return {
+    ...(entry.style ? fromNeutralStyle(entry.style) : {}),
+    ...(entry.followsHorizontal ? { ht: null } : {}),
+  }
+}
+
 export function fromNeutralStyle(style: WorkbookStyleEdit): Record<string, unknown> {
   const s: Record<string, unknown> = {}
   if (style.bold !== undefined) s.bl = style.bold ? 1 : null
@@ -2470,7 +3036,7 @@ export function fromNeutralStyle(style: WorkbookStyleEdit): Record<string, unkno
     s.ht = XLSX_HORIZONTAL_TO_UNIVER[style.horizontalAlignment]
   }
   if (style.verticalAlignment !== undefined) {
-    s.vt = XLSX_VERTICAL_TO_UNIVER[style.verticalAlignment]
+    s.vt = style.verticalAlignment === null ? 0 : XLSX_VERTICAL_TO_UNIVER[style.verticalAlignment]
   }
   if (style.wrapText !== undefined) s.tb = style.wrapText ? 3 : null
   if (style.textRotation !== undefined) {
@@ -2563,9 +3129,61 @@ export function carryLateJournalCells(
   return carried
 }
 
+/// What is still unsaved: 0 once a background save has written the journal
+/// exactly as it stands (see JournalFlush), the write count otherwise.
+export function journalSize(journal: EditJournal): number {
+  const total = journalWriteCount(journal)
+  return journalMatchesFlush(journal, total) ? 0 : total
+}
+
+/// Whether the session changed the workbook at all, saved since or not.
+export function journalHasEdits(journal: EditJournal): boolean {
+  return journalWriteCount(journal) > 0
+}
+
+/// null when the journal holds anything but cell edits and fills.
+export function captureJournalFlush(journal: EditJournal): JournalFlush | null {
+  const size = journalWriteCount(journal)
+  let cellWrites = 0
+  for (const entries of journal.cells.values()) cellWrites += entries.size
+  for (const fills of journal.bulkConstantFills.values()) cellWrites += fills.length
+  if (cellWrites !== size) return null
+  return {
+    cells: new Map([...journal.cells].map(([sheetId, entries]) => [sheetId, new Map(entries)])),
+    fills: new Map([...journal.bulkConstantFills].map(([sheetId, fills]) => [sheetId, [...fills]])),
+    size,
+  }
+}
+
+export function commitJournalFlush(journal: EditJournal, flush: JournalFlush): void {
+  journal.flushed.mark = flush
+}
+
+function journalMatchesFlush(journal: EditJournal, size: number): boolean {
+  const mark = journal.flushed.mark
+  // A different count can come back (an edit, then its undo); a replaced
+  // entry never does, so the mark is dropped for good.
+  if (mark === null || mark.size !== size) return false
+  const same =
+    journal.cells.size === mark.cells.size &&
+    journal.bulkConstantFills.size === mark.fills.size &&
+    [...journal.cells].every(([sheetId, entries]) => {
+      const flushed = mark.cells.get(sheetId)
+      if (flushed?.size !== entries.size) return false
+      for (const [key, entry] of entries) if (flushed.get(key) !== entry) return false
+      return true
+    }) &&
+    [...journal.bulkConstantFills].every(([sheetId, fills]) => {
+      const flushed = mark.fills.get(sheetId)
+      return flushed?.length === fills.length && fills.every((fill, i) => flushed[i] === fill)
+    })
+  if (!same) journal.flushed.mark = null
+  return same
+}
+
 /// Counts what a save would actually write, so entries on removed sheets
 /// don't inflate the pending-edit badge.
-export function journalSize(journal: EditJournal): number {
+function journalWriteCount(journal: EditJournal): number {
   let total = journal.chartEdits.size + sheetOpCount(journal)
   for (const visual of journal.visualAdds) {
     if (!isSheetRemoved(journal, visual.sheetId)) total += 1
@@ -2588,7 +3206,10 @@ export function journalSize(journal: EditJournal): number {
     if (!isSheetRemoved(journal, sparkline.sheetId)) total += 1
   }
   for (const image of journal.cellImageAdds) {
-    if (!isSheetRemoved(journal, image.sheetId)) total += 1
+    if (!image.cleared && !isSheetRemoved(journal, image.sheetId)) total += 1
+  }
+  for (const [sheetId, removed] of journal.cellImageRemovals) {
+    if (!isSheetRemoved(journal, sheetId)) total += removed.size
   }
   for (const sheetId of journal.filterDirty) {
     if (!isSheetRemoved(journal, sheetId)) total += 1
@@ -2645,11 +3266,20 @@ export function toRecalcUserInput(entry: JournalEntry): string {
   return value.startsWith('=') || value.startsWith("'") ? `'${value}` : value
 }
 
-export function toSaveEdits(journal: EditJournal): WorkbookCellEdit[] {
+/// `shownHorizontal` is the grid's `ht` for a cell with none of its own (its
+/// row's or column's): a cell in the file has its own format and inherits
+/// nothing, so one that follows them is written as what it shows.
+export function toSaveEdits(
+  journal: EditJournal,
+  shownHorizontal?: (sheetId: string, row: number, column: number) => unknown,
+): WorkbookCellEdit[] {
   const edits: WorkbookCellEdit[] = []
   for (const [sheetId, sheetEntries] of journal.cells) {
     if (isSheetRemoved(journal, sheetId)) continue
     for (const entry of sheetEntries.values()) {
+      const style = entry.followsHorizontal
+        ? withShownHorizontal(entry, shownHorizontal?.(sheetId, entry.row, entry.column))
+        : entry.style
       edits.push({
         sheetId,
         row: entry.row,
@@ -2657,11 +3287,19 @@ export function toSaveEdits(journal: EditJournal): WorkbookCellEdit[] {
         writeValue: entry.hasValue,
         value: entry.value,
         ...(entry.formula === undefined ? {} : { formula: entry.formula }),
-        ...(entry.style === undefined ? {} : { style: entry.style }),
+        ...(style === undefined ? {} : { style }),
         ...(entry.rich === undefined ? {} : { rich: [...entry.rich] }),
         ...(entry.styleReset ? { styleReset: true } : {}),
       })
     }
   }
   return edits
+}
+
+function withShownHorizontal(entry: JournalEntry, shown: unknown): WorkbookStyleEdit | undefined {
+  const horizontalAlignment =
+    (typeof shown === 'number' ? UNIVER_HORIZONTAL[shown] : undefined) ?? 'general'
+  // a reset cell starts from the default format, which is General already
+  if (entry.styleReset && horizontalAlignment === 'general') return entry.style
+  return { ...entry.style, horizontalAlignment }
 }

@@ -39,6 +39,9 @@ import {
   shadowToKonva,
   tracePictureClip,
   isOverlayShadow,
+  overlayShadowCaster,
+  overlayShadowPath,
+  shapeGlowOverlay,
   shapeShadowOverlay,
   type GlyphDraw,
   type ShadowGeom,
@@ -521,7 +524,18 @@ export const NodeBody = React.memo(function NodeBody({
   const shape = node as ShapeRenderNode
   const fillProps = fillToKonva(shape.fill, box.w, box.h, images, { x: box.x, y: box.y })
   const strokeProps = strokeToKonva(shape.stroke, { w: box.w, h: box.h })
-  const shadowProps = shadowToKonva(shape.shadow, shape.glow)
+  const glowOv = shapeGlow(shape)
+  const glowUnder = glowOv && (
+    <KImage
+      image={glowOv.canvas}
+      x={glowOv.x}
+      y={glowOv.y}
+      width={glowOv.w}
+      height={glowOv.h}
+      listening={false}
+    />
+  )
+  const shadowProps = shadowToKonva(shape.shadow, glowOv ? undefined : shape.glow)
   let glyphs = hideText ? [] : shapeGlyphs(shape)
   // WordArt envelope warp: per-character transforms replace the straight runs
   const txWarp = shape.text?.txWarp
@@ -579,6 +593,7 @@ export const NodeBody = React.memo(function NodeBody({
       const dashProps = strokeProps.dash ? { dash: strokeProps.dash } : {}
       return (
         <>
+          {glowUnder}
           <Path
             data={d}
             {...lineStroke}
@@ -605,6 +620,7 @@ export const NodeBody = React.memo(function NodeBody({
 
     return (
       <>
+        {glowUnder}
         {useKonvaArrow ? (
           <Arrow
             points={shape.line.points}
@@ -667,6 +683,9 @@ export const NodeBody = React.memo(function NodeBody({
               fill={normalizeColor(caster.color!)}
               {...shadowProps}
               {...(caster.placed ? { shadowOffsetX: 0, shadowOffsetY: 0 } : {})}
+              {...(caster.blurScale != null && shadowProps.shadowBlur != null
+                ? { shadowBlur: shadowProps.shadowBlur * caster.blurScale }
+                : {})}
             />
           ) : (
             <Path
@@ -843,24 +862,30 @@ export const NodeBody = React.memo(function NodeBody({
   // Inner/perspective shadows draw as an offscreen overlay (canvas shadow props can't express them)
   let shapeShadowUnder: React.ReactNode = null
   let shapeShadowOver: React.ReactNode = null
-  if (isOverlayShadow(shape.shadow) && (!shape.extrusion || shape.extrusion.flat) && !shape.line) {
-    const sg: ShadowGeom =
-      shape.fillPathData || shape.pathData
-        ? { kind: 'path', data: (shape.fillPathData ?? shape.pathData)! }
-        : shape.polygonPoints
-          ? { kind: 'polygon', points: shape.polygonPoints }
-          : presetToShapeKind(shape.presetGeometry) === 'ellipse'
-            ? { kind: 'ellipse', w: box.w, h: box.h }
-            : {
-                kind: 'rect',
-                w: box.w,
-                h: box.h,
-                cornerRadius:
-                  presetToShapeKind(shape.presetGeometry) === 'roundRect'
-                    ? (shape.cornerRadiusPx ?? Math.min(box.w, box.h) * 0.167)
-                    : (shape.cornerRadiusPx ?? 0),
-              }
-    const ov = shapeShadowOverlay(shape.shadow, sg, box.w, box.h)
+  const shadowCaster = overlayShadowCaster(shape)
+  if (
+    isOverlayShadow(shape.shadow) &&
+    shadowCaster &&
+    (!shape.extrusion || shape.extrusion.flat) &&
+    !shape.line
+  ) {
+    const shadowPath = overlayShadowPath(shape, !!shadowCaster.outlinePx)
+    const sg: ShadowGeom = shadowPath
+      ? { kind: 'path', data: shadowPath }
+      : shape.polygonPoints
+        ? { kind: 'polygon', points: shape.polygonPoints }
+        : presetToShapeKind(shape.presetGeometry) === 'ellipse'
+          ? { kind: 'ellipse', w: box.w, h: box.h }
+          : {
+              kind: 'rect',
+              w: box.w,
+              h: box.h,
+              cornerRadius:
+                presetToShapeKind(shape.presetGeometry) === 'roundRect'
+                  ? (shape.cornerRadiusPx ?? Math.min(box.w, box.h) * 0.167)
+                  : (shape.cornerRadiusPx ?? 0),
+            }
+    const ov = shapeShadowOverlay(shape.shadow, sg, box.w, box.h, shadowCaster.outlinePx)
     if (ov) {
       const img = (
         <KImage image={ov.canvas} x={ov.x} y={ov.y} width={ov.w} height={ov.h} listening={false} />
@@ -880,6 +905,7 @@ export const NodeBody = React.memo(function NodeBody({
           have no hit area. Cover every text-bearing shape (including round/custom
           geometry) so clicks inside its text frame cannot reach a picture underneath. */}
       {needsTextFrameHitArea(shape) && <Rect width={box.w} height={box.h} fill="transparent" />}
+      {glowUnder}
       {shapeShadowUnder}
       {overlayUnder}
       {geom}
@@ -1218,6 +1244,45 @@ function CastShadow({ g, x, y }: { g: GlyphDraw; x: number; y: number }) {
         ctx.restore()
       }}
     />
+  )
+}
+
+/** The geometry a shape's glow is cast from, in the shape's box */
+function shapeGlow(shape: ShapeRenderNode) {
+  const glow = shape.glow
+  if (!glow) return null
+  const { box } = shape
+  const strokePx = shape.stroke?.widthPx ?? 0
+  const cast = (geom: ShadowGeom, filled: boolean) =>
+    filled || strokePx > 0 ? shapeGlowOverlay(glow, geom, box.w, box.h, { strokePx, filled }) : null
+  if (shape.line) {
+    const { points, bezier } = shape.line
+    let d = `M ${points[0] ?? 0} ${points[1] ?? 0}`
+    if (bezier?.length)
+      for (let i = 0; i + 5 < bezier.length; i += 6) d += ` C ${bezier.slice(i, i + 6).join(' ')}`
+    else for (let i = 2; i + 1 < points.length; i += 2) d += ` L ${points[i]} ${points[i + 1]}`
+    return cast({ kind: 'path', data: d }, false)
+  }
+  if (shape.extrusion) {
+    const path = shape.extrusion.shadowPath
+    return path && !shape.extrusion.shadowPlaced ? cast({ kind: 'path', data: path }, true) : null
+  }
+  const filled = shape.fill.kind !== 'none'
+  const path = overlayShadowPath(shape, !filled)
+  if (path) return cast({ kind: 'path', data: path }, filled)
+  if (shape.polygonPoints) return cast({ kind: 'polygon', points: shape.polygonPoints }, filled)
+  if (presetToShapeKind(shape.presetGeometry) === 'ellipse')
+    return cast({ kind: 'ellipse', w: box.w, h: box.h }, filled)
+  const rounded =
+    presetToShapeKind(shape.presetGeometry) === 'roundRect' || shape.cornerRadiusPx != null
+  return cast(
+    {
+      kind: 'rect',
+      w: box.w,
+      h: box.h,
+      ...(rounded ? { cornerRadius: shape.cornerRadiusPx ?? Math.min(box.w, box.h) * 0.167 } : {}),
+    },
+    filled,
   )
 }
 

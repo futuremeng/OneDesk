@@ -112,6 +112,7 @@ import { BLANK_SLIDE_XML } from './blank'
 import { escapeXmlAttr, hasContentTypeOverride, maxRelationshipIdNumber } from './xml-utils'
 import { cNvPrIdsInXml, dropMediaEffects, elementSpid, pruneTimingForSpids } from './animation'
 import { stripStaleEmbeddedFonts } from './embedded-fonts'
+import { pruneDanglingContentTypeOverrides } from './resource-cleanup'
 import { placeConnectorsGluedTo, unglueConnectorsFrom } from './connector-follow'
 import { patchObjectBlock } from './member-block'
 import { canGroupElement, ensureCreationId, matchesElementRef } from './identity'
@@ -142,9 +143,14 @@ import { splitTableCellsXml } from './table-split'
 import { clearTcText, tableStructureXml, type TableStructureOp } from './table-structure'
 import type { ChartBarShape } from './chart'
 import {
+  CHART_REL_TYPE,
   buildChartSpaceXml,
+  cloneChartPart,
+  cloneSlideChartParts,
   isBar3DKind,
+  isChartRelType,
   isChartexKind,
+  retargetRelationshipTarget,
   writeChartWorkbook,
   type ChartLabelSpec,
   type ChartPlotSpec,
@@ -167,7 +173,7 @@ import {
   scatterSubKind,
 } from './chart-subkind'
 import { bubbleSizeHeaderRefs, workbookCellTexts } from './chart-workbook-read'
-import { buildChartexPartXml } from './chartex-build'
+import { buildChartexPartXml, CHARTEX_REL_TYPE } from './chartex-build'
 import { parseLayoutPlaceholders, placeholderSpXml, prepareInsertSlideWithLayout } from './layout'
 import {
   chooseLayout,
@@ -189,7 +195,8 @@ import {
   removePartWithOwnedResources,
 } from './resource-cleanup'
 import { foreignPictureSlots } from './dgm-foreign-pres'
-import { cloneDiagramPart, cloneSlideDiagramParts, diagramPaths } from './dgm-write'
+import { cloneDiagramPart, cloneSlideDiagramParts, diagramPaths, relTarget } from './dgm-write'
+import { appendRelationship } from './part-registry'
 import {
   DGM_LAYOUT_VERSION,
   dgmDrawingRelId,
@@ -297,6 +304,9 @@ export {
   holdLockedPaths,
   animTargets,
   animTargetCentre,
+  animDiagramPart,
+  animOnDiagramPart,
+  animEffectSound,
   type AnimTarget,
 } from './animation'
 export { animOptionSections, animVariantOf } from './anim-presets'
@@ -614,6 +624,7 @@ export {
 } from './custom-shows'
 export {
   readSlideTransitionSoundBytes,
+  readSlideSoundBytes,
   setSlideTransitionSound,
   setSlideTransitionSoundLoop,
   type NewTransitionSound,
@@ -1244,10 +1255,11 @@ export async function savePptx(opened: OpenedPptx): Promise<Uint8Array> {
  *
  * Prefer this for anything that lands on disk: savePptx has to assemble the whole
  * package into one contiguous buffer, which on a large deck fails outright with
- * "Array buffer allocation failed". Streaming keeps peak memory to a chunk at a
- * time. JSZip throws stream errors from inside its own scheduled callbacks, so the
- * stream's 'error' event — not just the returned promise — has to be handled or the
- * throw escapes as an uncaught exception and takes the process down.
+ * "Array buffer allocation failed". Streaming entry-by-entry avoids allocating
+ * one contiguous buffer for the entire package. JSZip throws stream errors from
+ * inside its own scheduled callbacks, so the stream's 'error' event — not just
+ * the returned promise — has to be handled or the throw escapes as an uncaught
+ * exception and takes the process down.
  *
  * The stream truncates `filePath` before its first chunk lands, so a caller that
  * replaces an existing deck hands this a sibling temp path and renames it over the
@@ -1257,11 +1269,15 @@ export async function savePptx(opened: OpenedPptx): Promise<Uint8Array> {
 export async function savePptxToFile(opened: OpenedPptx, filePath: string): Promise<void> {
   const { createWriteStream } = await import('node:fs')
   const { pipeline } = await import('node:stream/promises')
-  const source = buildZip(opened, undefined, true).generateNodeStream({
+  // streamFiles: false still streams entry-by-entry to disk without building a
+  // single contiguous package buffer, while writing CRC32/sizes in every local
+  // file header instead of bit 3 data descriptors. PowerPoint 2007/2010 reject
+  // bit 3 data descriptors, and STORE + data descriptor is invalid for LibreOffice.
+  const source = buildZip(opened).generateNodeStream({
     type: 'nodebuffer',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
-    streamFiles: true,
+    streamFiles: false,
   })
   try {
     await pipeline(source, createWriteStream(filePath))
@@ -1280,6 +1296,8 @@ export async function saveTemplateToFile(
   filePath: string,
   thumbnailJpeg?: Uint8Array,
 ): Promise<void> {
+  // the copy below replaces the archive's content types, so it has to start from the pruned ones
+  pruneDanglingContentTypeOverrides(opened.archive)
   const types = contentTypesAs(opened.archive.readText('[Content_Types].xml') ?? '', 'template')
   if (types === null) throw new Error('not a presentation')
   const { createWriteStream } = await import('node:fs')
@@ -1292,13 +1310,14 @@ export async function saveTemplateToFile(
     copy.set('[Content_Types].xml', thumb.contentTypes)
     copy.set('_rels/.rels', thumb.rootRels)
   }
-  const zip = buildZip(opened, copy, true)
-  if (thumb && thumbnailJpeg) zip.file(thumb.path, thumbnailJpeg, UNCOMPRESSED.streamed)
+  const zip = buildZip(opened, copy)
+  if (thumb && thumbnailJpeg) zip.file(thumb.path, thumbnailJpeg, { compression: 'STORE' })
+  // streamFiles: false avoids bit 3 data descriptors so PowerPoint 2007/2010 and LibreOffice accept the package.
   const source = zip.generateNodeStream({
     type: 'nodebuffer',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
-    streamFiles: true,
+    streamFiles: false,
   })
   await pipeline(source, createWriteStream(filePath))
 }
@@ -1368,22 +1387,11 @@ function slideIsDirty(s: Slide): boolean {
   )
 }
 
-/**
- * Media is not deflated again. A streamed entry carries a data descriptor, which a stored
- * entry may not have (a reader cannot find its end, and LibreOffice refuses the package),
- * so a streamed save wraps the bytes in uncompressed deflate blocks instead: level 0.
- * JSZip reads a numeric 0 as "no level given" and compresses at its default; the string
- * reaches the compressor as it is.
- */
-const UNCOMPRESSED = {
-  buffered: { compression: 'STORE' },
-  streamed: { compression: 'DEFLATE', compressionOptions: { level: '0' as unknown as number } },
-} as const
-
-function buildZip(opened: OpenedPptx, copy?: ReadonlyMap<string, string>, streamed = false): JSZip {
+function buildZip(opened: OpenedPptx, copy?: ReadonlyMap<string, string>): JSZip {
   const { deck, archive } = opened
   syncDiagramFrames(opened)
   stripStaleEmbeddedFonts(deck, archive)
+  pruneDanglingContentTypeOverrides(archive)
   const patched = new Map<string, string>(copy)
   for (const s of deck.slides) {
     if (slideIsDirty(s)) patched.set(s.path, patchSlideXml(s))
@@ -1399,8 +1407,7 @@ function buildZip(opened: OpenedPptx, copy?: ReadonlyMap<string, string>, stream
       continue
     }
     const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
-    const raw = UNCOMPRESSED[streamed ? 'streamed' : 'buffered']
-    zip.file(path, data, COMPRESSED_EXTENSIONS.has(ext) ? {} : raw)
+    zip.file(path, data, COMPRESSED_EXTENSIONS.has(ext) ? {} : { compression: 'STORE' })
   }
   return zip
 }
@@ -3350,6 +3357,8 @@ export function duplicateSlide(
   }
   // a diagram's parts are edited in place: the copy gets parts of its own
   cloneSlideDiagramParts(archive, newPath)
+  // charts and their embedded workbooks are edited in place too
+  cloneSlideChartParts(archive, newPath)
 
   const slide = registerNewSlide(opened, sourceIndex, newPath)
   if (!slide) return null
@@ -4399,7 +4408,7 @@ export function editChartElement(
   if (chartEl.descr !== 'aislides-chart') return false // only charts created by this app are editable
 
   const { archive } = opened
-  const chartPath = chartPartPath(opened, slide, found.xml)
+  const chartPath = ensureOwnedChartPart(opened, slide, found)
   if (!chartPath) return false
 
   // Read existing chart data (used to fill unspecified fields)
@@ -4815,6 +4824,64 @@ function chartPartPath(opened: OpenedPptx, slide: Slide, frameXml: string): stri
   if (!rels || !rId) return undefined
   const target = new RegExp(`Id=["']${escapeRegex(rId)}["'][^>]*Target=["']([^"']+)["']`).exec(rels)
   return target ? resolveTarget(slide.path, target[1]!) : undefined
+}
+
+/**
+ * Copy-on-write for legacy decks whose chart part is still referenced by another slide
+ * or frame: clones the chart part (plus its embedded workbook/style parts) before mutating.
+ */
+function ensureOwnedChartPart(
+  opened: OpenedPptx,
+  slide: Slide,
+  found: NonNullable<ReturnType<typeof findChart>>,
+): string | undefined {
+  const { archive } = opened
+  const oldRid = /r:id=["']([^"']+)["']/.exec(found.xml)?.[1]
+  const chartPath = chartPartPath(opened, slide, found.xml)
+  if (!oldRid || !chartPath) return chartPath
+
+  let sharedElsewhere = false
+  for (const s of opened.deck.slides) {
+    for (const rel of archive.readRels(s.path).values()) {
+      if (s.path === slide.path && rel.id === oldRid) continue
+      if (rel.targetMode !== 'External' && resolveTarget(s.path, rel.target) === chartPath) {
+        sharedElsewhere = true
+        break
+      }
+    }
+    if (sharedElsewhere) break
+  }
+
+  const chartRidRe = new RegExp(
+    `<(?:c|cx):chart\\b[^>]*\\br:id=["']${escapeRegex(oldRid)}["']`,
+    'g',
+  )
+  let sameSlideRefs = 0
+  for (const el of slide.elements) {
+    const matches = el.anchor.originalXml.match(chartRidRe)
+    if (matches) sameSlideRefs += matches.length
+  }
+  if (!sharedElsewhere && sameSlideRefs <= 1) return chartPath
+
+  const cloned = cloneChartPart(archive, chartPath)
+  if (!cloned) return chartPath
+
+  if (sameSlideRefs <= 1) {
+    return retargetRelationshipTarget(archive, slide.path, oldRid, cloned) ? cloned : chartPath
+  }
+
+  const relType =
+    archive.readRels(slide.path).get(oldRid)?.type ??
+    (/\/chartEx\d+\.xml$/.test(cloned) ? CHARTEX_REL_TYPE : CHART_REL_TYPE)
+  const newRid = appendRelationship(archive, slide.path, relType, relTarget(slide.path, cloned))
+  const rebind = (xml: string): string =>
+    xml.replace(
+      new RegExp(`(<(?:c|cx):chart\\b[^>]*\\br:id=)(["'])${escapeRegex(oldRid)}\\2`),
+      (_, prefix: string, q: string) => `${prefix}${q}${newRid}${q}`,
+    )
+  if (!found.member) found.el.anchor.originalXml = rebind(found.xml)
+  else if (!patchGroupMemberXml(found.member.grp, found.member.chain, rebind)) return chartPath
+  return cloned
 }
 
 /** The header of each bubble series' size column, kept only in the chart's embedded workbook */
@@ -6319,6 +6386,18 @@ export function pasteElements(
     diagramCopies.set(landed, copy)
     return copy
   }
+  // A pasted chart (and its embedded workbook/style parts) never shares a part with
+  // an existing chart or another pasted item: editChartElement mutates it in place.
+  const claimedCharts = new Set<string>()
+  const ownChartPart = (type: string, landed: string): string => {
+    if (!isChartRelType(type)) return landed
+    const target =
+      existing.has(landed) || claimedCharts.has(landed)
+        ? (cloneChartPart(archive, landed) ?? landed)
+        : landed
+    claimedCharts.add(target)
+    return target
+  }
 
   let nextId = nextCNvPrId(slide)
   const renumbered = new Map<string, number>()
@@ -6332,7 +6411,9 @@ export function pasteElements(
     const renamed = new Map<string, string>()
     for (const rel of item.rels) {
       const imported = rel.external ? rel.target : (pathMap?.get(rel.target) ?? rel.target)
-      const landed = rel.external ? imported : ownDiagramPart(rel.type, imported)
+      const landed = rel.external
+        ? imported
+        : ownChartPart(rel.type, ownDiagramPart(rel.type, imported))
       if (rel.type === DGM_REL_TYPES.data) dataParts.push(landed)
       const key = `${rel.type} ${landed}`
       let rid = byKey.get(key)

@@ -1,4 +1,4 @@
-import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
+import { GRID_ROW, MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
 import { columnIndex, columnLabel } from './cell-address'
 import type { StructuralOperation } from './workbook-dsl'
 
@@ -74,19 +74,42 @@ function shiftRefPart(part: RefPart, spec: ShiftSpec): RefPart | null | undefine
   return spec.axis === 'row' ? { ...part, row: shifted } : { ...part, col: shifted }
 }
 
-/** clamp a deleted endpoint so a partially-deleted range shrinks instead of erroring */
-function clampRefPart(part: RefPart, spec: ShiftSpec, side: 'start' | 'end'): RefPart {
-  const clamped = side === 'start' ? spec.start : spec.start - 1
-  return spec.axis === 'row' ? { ...part, row: clamped } : { ...part, col: clamped }
+/**
+ * Both ends of a shifted range, or null when nothing of it is left. An end in
+ * the deleted region shrinks the range; an end past the grid edge stays on the
+ * last row or column (A2:A1048576 becomes A3:A1048576).
+ */
+function shiftRangeEnds(
+  first: RefPart,
+  second: RefPart,
+  spec: ShiftSpec,
+): readonly [RefPart, RefPart] | null {
+  const start = shiftRefPart(first, spec)
+  const end = shiftRefPart(second, spec)
+  if (!start && !end) return null
+  const last = (spec.axis === 'row' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1
+  const at = (part: RefPart, index: number): RefPart =>
+    spec.axis === 'row' ? { ...part, row: index } : { ...part, col: index }
+  return [
+    start ?? at(first, start === null ? spec.start : last),
+    end ?? at(second, end === null ? spec.start - 1 : last),
+  ]
 }
 
-// sheet prefix (optional) + first ref + optional ":second ref". Boundaries:
-// not preceded by [A-Za-z0-9_.$] (protects LOG10, names) and the ref itself
-// must not be followed by a letter/digit/( (protects ABC1DEF, functions).
-// Quoted sheet names use Excel '' escaping (Bob''s for Bob's), mirroring the
-// save-path FORMULA_REFERENCE_PATTERN in gateway/xlsx-structure.ts.
-const REF_RE =
-  /(?<![A-Za-z0-9_.$!])(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!)?(\$?)([A-Z]{1,3})(\$?)([0-9]{1,7})(?::(\$?)([A-Z]{1,3})(\$?)([0-9]{1,7}))?(?![A-Za-z0-9(])/gi
+// What can stand in front of a reference: 'My Sheet'!, Sheet1!, [1]Sheet1! in
+// another workbook, or Jan:Dec! for all sheets from Jan to Dec. Unquoted Unicode
+// names match as in the save path (FORMULA_REFERENCE_PATTERN).
+const SHEET =
+  "(?:(?:'((?:[^']|'')+)'|((?:\\[[^[\\]]+\\])?[\\p{L}\\p{N}_.]+(?::[\\p{L}\\p{N}_.]+)?))!)?"
+// Keep column letters explicitly ASCII: /iu would also match the Kelvin sign as K.
+const COLUMN = '(?:[A-Za-z]{1,2}|[A-Wa-w][A-Za-z]{2}|[Xx][A-Ea-e][A-Za-z]|[Xx][Ff][A-Da-d])'
+const CELL = `(\\$?)(${COLUMN})(\\$?)(${GRID_ROW})`
+
+// Guard both ends against matching part of a defined name.
+const REF_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_.\\\\$!])${SHEET}${CELL}(?::${CELL})?(?![\\p{L}\\p{N}_.\\\\(!])`,
+  'gu',
+)
 
 // Split a formula into the parts REF_RE may rewrite and the parts it must not
 // touch: string literals, and a structured reference's bracketed contents.
@@ -95,9 +118,14 @@ const REF_RE =
 // must `[[#Headers],[Q1]]`. ONE capturing group around the whole alternation, so
 // every protected run lands at an odd index of a split and the existing
 // `index % 2` guard covers both kinds. One level of nesting covers [[...],[...]].
-// The lookbehind keeps external-workbook prefixes (`[1]Sheet1!A1`, `'[Book.xlsx]Sheet 1'!A1`)
-// out of the skip: they follow a quote or `=`/operator, never a table name.
-const REWRITE_SKIP_RE = /((?:"(?:[^"]|"")*")|(?:(?<=[A-Za-z0-9_.])\[(?:[^\][]|\[[^\][]*\])*\]))/
+// A table may omit its name inside the table (e.g. [@Q1]). Keep an
+// external workbook prefix with its sheet name so the qualifier stays intact.
+const REWRITE_SKIP_RE =
+  /("(?:[^"]|"")*"|(?<!['\\])\[(?:'.|[^\][']|\[(?:'.|[^\]['])*\])*\](?![\p{L}\p{N}_.]))/su
+
+export function splitFormulaForRewrite(formula: string): string[] {
+  return formula.split(REWRITE_SKIP_RE)
+}
 
 function decodeQuotedSheetName(quoted: string): string {
   return quoted.replaceAll("''", "'")
@@ -125,8 +153,10 @@ function offsetRefPart(part: RefPart, rowDelta: number, columnDelta: number): Re
 // so these need their own pass (fill-right must shift =SUM(B:B) to =SUM(C:C)).
 // The `:` in the lookbehind stops the second column of one span (or the end
 // cell of B2:D4) from starting a new match. Quoted names use '' escaping like REF_RE.
-const COLUMN_SPAN_RE =
-  /(?<![A-Za-z0-9_.$!:])(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!)?(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})(?![A-Za-z0-9($!:])/gi
+const COLUMN_SPAN_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_.\\\\$!:])${SHEET}(\\$?)(${COLUMN}):(\\$?)(${COLUMN})(?![\\p{L}\\p{N}_.\\\\($!:])`,
+  'gu',
+)
 
 function sheetPrefixApplies(
   quoted: string | undefined,
@@ -142,8 +172,10 @@ function sheetPrefixApplies(
 
 // Whole-row spans (2:4) — the row-axis mirror of COLUMN_SPAN_RE, same
 // lookbehind and '' sheet-name escaping.
-const ROW_SPAN_RE =
-  /(?<![A-Za-z0-9_.$!:])(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!)?(\$?)([0-9]{1,7}):(\$?)([0-9]{1,7})(?![A-Za-z0-9($!:])/g
+const ROW_SPAN_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_.\\\\$!:])${SHEET}(\\$?)(${GRID_ROW}):(\\$?)(${GRID_ROW})(?![\\p{L}\\p{N}_.\\\\($!:])`,
+  'gu',
+)
 
 /**
  * Rewrites A1-style references for COPY/FILL semantics (Excel's fill handle):
@@ -155,7 +187,7 @@ const ROW_SPAN_RE =
  */
 export function offsetFormulaRefs(formula: string, rowDelta: number, columnDelta: number): string {
   if (rowDelta === 0 && columnDelta === 0) return formula
-  const segments = formula.split(REWRITE_SKIP_RE)
+  const segments = splitFormulaForRewrite(formula)
   const rewritten = segments.map((segment, index) => {
     if (index % 2 === 1) return segment
     let out = segment.replace(
@@ -242,7 +274,7 @@ export function shiftFormulaRefs(
 
   // Split on string literals and bracketed structured-reference contents so refs
   // inside "..." and inside Table1[...] are never rewritten.
-  const segments = formula.split(REWRITE_SKIP_RE)
+  const segments = splitFormulaForRewrite(formula)
   const rewritten = segments.map((segment, index) => {
     if (index % 2 === 1) return segment
     let out = segment.replace(
@@ -284,21 +316,13 @@ export function shiftFormulaRefs(
           rowAbs: bAbsR as string,
           row: Number(bRow) - 1,
         }
-        let shiftedFirst = shiftRefPart(first, spec)
-        let shiftedSecond = shiftRefPart(second, spec)
-        if (shiftedFirst === undefined || shiftedSecond === undefined) {
+        const ends = shiftRangeEnds(first, second, spec)
+        if (!ends) {
           changed = true
           hasRefError = true
           return `${prefix}#REF!`
         }
-        if (!shiftedFirst && !shiftedSecond) {
-          changed = true
-          hasRefError = true
-          return `${prefix}#REF!`
-        }
-        if (!shiftedFirst) shiftedFirst = clampRefPart(first, spec, 'start')
-        if (!shiftedSecond) shiftedSecond = clampRefPart(second, spec, 'end')
-        const next = `${prefix}${formatRef(shiftedFirst)}:${formatRef(shiftedSecond)}`
+        const next = `${prefix}${formatRef(ends[0])}:${formatRef(ends[1])}`
         if (next !== match) changed = true
         return next
       },
@@ -326,23 +350,17 @@ export function shiftFormulaRefs(
           row: 0,
         })
         const formatCol = (p: RefPart): string => `${p.colAbs}${columnLabel(p.col)}`
-        let shiftedFirst = shiftRefPart(part(aAbs as string, aCol as string), spec)
-        let shiftedSecond = shiftRefPart(part(bAbs as string, bCol as string), spec)
-        if (shiftedFirst === undefined || shiftedSecond === undefined) {
+        const ends = shiftRangeEnds(
+          part(aAbs as string, aCol as string),
+          part(bAbs as string, bCol as string),
+          spec,
+        )
+        if (!ends) {
           changed = true
           hasRefError = true
           return `${prefix}#REF!`
         }
-        if (!shiftedFirst && !shiftedSecond) {
-          changed = true
-          hasRefError = true
-          return `${prefix}#REF!`
-        }
-        if (!shiftedFirst)
-          shiftedFirst = clampRefPart(part(aAbs as string, aCol as string), spec, 'start')
-        if (!shiftedSecond)
-          shiftedSecond = clampRefPart(part(bAbs as string, bCol as string), spec, 'end')
-        const next = `${prefix}${formatCol(shiftedFirst)}:${formatCol(shiftedSecond)}`
+        const next = `${prefix}${formatCol(ends[0])}:${formatCol(ends[1])}`
         if (next !== match) changed = true
         return next
       })
@@ -370,23 +388,17 @@ export function shiftFormulaRefs(
           row: Number(rowText) - 1,
         })
         const formatRow = (p: RefPart): string => `${p.rowAbs}${p.row + 1}`
-        let shiftedFirst = shiftRefPart(part(aAbs as string, aRow as string), spec)
-        let shiftedSecond = shiftRefPart(part(bAbs as string, bRow as string), spec)
-        if (shiftedFirst === undefined || shiftedSecond === undefined) {
+        const ends = shiftRangeEnds(
+          part(aAbs as string, aRow as string),
+          part(bAbs as string, bRow as string),
+          spec,
+        )
+        if (!ends) {
           changed = true
           hasRefError = true
           return `${prefix}#REF!`
         }
-        if (!shiftedFirst && !shiftedSecond) {
-          changed = true
-          hasRefError = true
-          return `${prefix}#REF!`
-        }
-        if (!shiftedFirst)
-          shiftedFirst = clampRefPart(part(aAbs as string, aRow as string), spec, 'start')
-        if (!shiftedSecond)
-          shiftedSecond = clampRefPart(part(bAbs as string, bRow as string), spec, 'end')
-        const next = `${prefix}${formatRow(shiftedFirst)}:${formatRow(shiftedSecond)}`
+        const next = `${prefix}${formatRow(ends[0])}:${formatRow(ends[1])}`
         if (next !== match) changed = true
         return next
       })

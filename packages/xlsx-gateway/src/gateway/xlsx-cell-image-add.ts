@@ -8,6 +8,7 @@
 /// the same parts through the sidecar's richdata reader, and recent WPS
 /// builds display Excel pictures in cells.
 
+import { defaultCellStyle } from './xlsx-default-style'
 import {
   allocatePartPath,
   appendRelationship,
@@ -131,6 +132,60 @@ export async function applyCellImageAdditions(
     pkg.write(worksheetPath, xml)
     touchedEntries.add(worksheetPath)
   }
+}
+
+export interface CellImageRemoval {
+  readonly worksheetPath: string
+  readonly row: number
+  readonly column: number
+}
+
+/// Takes the picture out of each named cell: the `vm` link goes, and with it
+/// the #VALUE! placeholder Excel caches behind a picture (or the WPS DISPIMG
+/// formula). The rich-value records stay where they are, because every other
+/// picture cell points at them by position.
+export async function applyCellImageRemovals(
+  pkg: MutablePackage,
+  removals: readonly CellImageRemoval[],
+  touchedEntries: Set<string>,
+): Promise<void> {
+  const byWorksheet = new Map<string, string[]>()
+  for (const removal of removals) {
+    const addresses = byWorksheet.get(removal.worksheetPath) ?? []
+    addresses.push(toA1Address(removal.row, removal.column))
+    byWorksheet.set(removal.worksheetPath, addresses)
+  }
+  for (const [worksheetPath, addresses] of byWorksheet) {
+    const xml = await pkg.readText(worksheetPath)
+    const patched = addresses.reduce(stripCellRichImage, xml)
+    if (patched === xml) continue
+    pkg.write(worksheetPath, patched)
+    touchedEntries.add(worksheetPath)
+  }
+}
+
+function stripCellRichImage(worksheetXml: string, address: string): string {
+  const cellPattern = new RegExp(`<c\\b([^>]*?)\\br="${address}"([^>]*?)(?:/>|>([\\s\\S]*?)</c>)`)
+  const existing = cellPattern.exec(worksheetXml)
+  if (!existing) return worksheetXml
+  const attributes = `${existing[1] ?? ''} ${existing[2] ?? ''}`
+  const body = existing[3] ?? ''
+  const formula = /<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/.exec(body)?.[1]
+  const linked = readXmlAttribute(attributes, 'vm') !== undefined
+  // WPS keeps its pictures in cells as a DISPIMG formula instead of a link.
+  const wpsPicture = formula !== undefined && /^\s*(?:_xlfn\.)?DISPIMG\(/i.test(formula)
+  if (!linked && !wpsPicture) return worksheetXml
+  const placeholder = readXmlAttribute(attributes, 't') === 'e' && formula === undefined
+  if (linked && !placeholder && !wpsPicture) {
+    // A value typed over the picture this session: only the link goes.
+    const openingEnd = existing[0].indexOf('>')
+    const opening = existing[0].slice(0, openingEnd).replace(/\s+vm="[^"]*"/, '')
+    return worksheetXml.replace(cellPattern, () => opening + existing[0].slice(openingEnd))
+  }
+  const style = readXmlAttribute(attributes, 's')
+  return worksheetXml.replace(cellPattern, () =>
+    style === undefined ? '' : `<c r="${address}" s="${style}"/>`,
+  )
 }
 
 async function countPartElements(
@@ -411,7 +466,7 @@ function patchCellAsRichImage(worksheetXml: string, address: string, vm: number)
   const existing = cellPattern.exec(worksheetXml)
   const style = existing
     ? readXmlAttribute(`${existing[1] ?? ''} ${existing[2] ?? ''}`, 's')
-    : undefined
+    : defaultCellStyle(worksheetXml, address)
   const styleAttribute = style === undefined ? '' : ` s="${style}"`
   const replacement = `<c r="${address}"${styleAttribute} t="e" vm="${vm}"><v>#VALUE!</v></c>`
   if (existing) return worksheetXml.replace(cellPattern, () => replacement)

@@ -97,20 +97,20 @@ export function useRunCommand(): RibbonCommandSource['run'] {
 export function RbCommand({
   cmd,
   look = 'icon',
+
   busy = false,
   blocked,
-  iconAt,
-  children,
+  iconAt,  children,
 }: {
   cmd: RibbonCommandId
   look?: 'icon' | 'small' | 'big'
+
   /** the command is running: the button stays dead and the caption gains an ellipsis */
   busy?: boolean
   /** why the command cannot run right now; shown as the tip in place of the normal one */
   blocked?: string
   /** rank at which a big button gives up its caption (see ribbon-fit) */
-  iconAt?: number
-  children: ReactNode
+  iconAt?: number  children: ReactNode
 }) {
   const { t } = useI18n()
   const command = useRibbonCommand(cmd)
@@ -122,9 +122,10 @@ export function RbCommand({
     return (
       <button
         className={`rb-big${command.pressed ? ' active' : ''}`}
+        disabled={command.disabled}
+
         data-icon={iconAt}
-        disabled={disabled}
-        data-tip={tip}
+        disabled={disabled}        data-tip={tip}
         // command-exempt: RbCommand dispatches its own command (source.run → runCommand)
         onClick={run}
       >

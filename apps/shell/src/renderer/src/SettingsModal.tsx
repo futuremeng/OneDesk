@@ -5,14 +5,16 @@ import {
   AI_CUSTOM_FONT_MIN_PX,
   DEFAULT_AI_PANEL_PREFS,
   Dropdown,
+  NumberSpin,
   aiPanelFontPx,
   clampAiCustomFontSize,
-  useDismissablePopover,
 } from '@onedesk/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@onedesk/ui'
+import { getProviderAdapter, liveModelList, thinkingShapeFor } from '@onedesk/ai-provider/browser'
+
+  useDismissablePopover,
 import type { FileAssociationsState } from '../../shared/home-api'
-import { getProviderAdapter, thinkingShapeFor } from '@onedesk/ai-provider/browser'
-import type {
+import { getProviderAdapter, thinkingShapeFor } from '@onedesk/ai-provider/browser'import type {
   DecisionEndpoint,
   DefaultAppStatus,
   FileSearchSettings,
@@ -37,9 +39,10 @@ import {
   selectCustomEndpoint,
   upsertCustomEndpoint,
   AI_CUSTOM_PROTOCOLS,
-  isAiNetworkError,
+  AI_WATCHDOG_MAX_TIMEOUT_MS,
 } from '@onedesk/ai-provider/browser'
-import type {
+
+  isAiNetworkError,import type {
   AiCustomCompat,
   AiCustomEndpoint,
   AiCustomModelProfile,
@@ -63,6 +66,7 @@ import type {
 } from '../../shared/home-api'
 import { ProviderLogo } from './provider-logos'
 import { IntegrationsPane, skillUpdateDue } from './IntegrationsPane'
+import { VoiceSettingsSection } from './voice/shell-entry'
 import { FoundSkills } from './FoundSkills'
 import { CountUp, useSlidingIndicator } from './settings-fx'
 import {
@@ -71,6 +75,8 @@ import {
   type MeasurementUnit,
   type MeasurementUnitState,
 } from '@onedesk/ui/measurement'
+
+const IDLE_TIMEOUT_MAX_SECONDS = AI_WATCHDOG_MAX_TIMEOUT_MS / 1000
 
 const UNIT_LABEL_KEYS = {
   in: 'setUnitIn',
@@ -170,10 +176,10 @@ function CustomFontSizeInput({
     if (px !== null && px !== value) onCommit(px)
   }
   return (
-    <label className="set-num">
+    <NumberSpin unit="px">
       <input
         type="number"
-        className="set-input set-num-input"
+        className="set-num-input"
         aria-label={label}
         min={AI_CUSTOM_FONT_MIN_PX}
         max={AI_CUSTOM_FONT_MAX_PX}
@@ -198,8 +204,7 @@ function CustomFontSizeInput({
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
       />
-      <span className="set-num-unit">px</span>
-    </label>
+    </NumberSpin>
   )
 }
 
@@ -316,6 +321,67 @@ function SectionIcon({ id }: { id: SectionId }) {
   )
 }
 
+/** Password input with an eye toggle so the reader can check what key is stored. */
+function SecretInput({
+  id,
+  value,
+  placeholder,
+  onChange,
+}: {
+  id: string
+  value: string
+  placeholder?: string
+  onChange: (value: string) => void
+}): React.JSX.Element {
+  const { t } = useI18n()
+  const [shown, setShown] = useState(false)
+  const label = shown ? t('setHideApiKey') : t('setShowApiKey')
+  return (
+    <div className="set-secret-wrap">
+      <input
+        id={id}
+        className="set-input"
+        type={shown ? 'text' : 'password'}
+        value={value}
+        placeholder={placeholder}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => onChange(e.target.value.trim())}
+      />
+      <button
+        type="button"
+        className="set-secret-toggle"
+        aria-label={label}
+        title={label}
+        aria-pressed={shown}
+        onClick={() => setShown((v) => !v)}
+      >
+        {shown ? (
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M9.9 5.2A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C4 8.3 2 12 2 12s3.5 7 10 7a10.7 10.7 0 0 0 4.3-.9"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : (
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+            <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.8" />
+          </svg>
+        )}
+      </button>
+    </div>
+  )
+}
+
 /** label-over-value field row with an optional right-aligned action */
 function Field({
   label,
@@ -347,12 +413,13 @@ function Field({
  */
 const CUSTOM_MODELS_DEBOUNCE_MS = 400
 
-/** replace one catalog entry's model list, leaving every other entry untouched */
-function foldModels(providerId: string, models: string[]) {
+/**
+ * Replace one catalog entry's model list, leaving every other entry untouched.
+ * `defaultModel` is cleared unless given: a live list carries no default to trust.
+ */
+function foldModels(providerId: string, models: string[], defaultModel = '') {
   return (current: AiCatalogEntry[]): AiCatalogEntry[] =>
-    current.map((entry) =>
-      entry.id === providerId ? { ...entry, models, defaultModel: '' } : entry,
-    )
+    current.map((entry) => (entry.id === providerId ? { ...entry, models, defaultModel } : entry))
 }
 
 /**
@@ -571,6 +638,8 @@ function AiModelPane({ t }: { t: TFunc }) {
     (liveEntry?.liveModels ? liveEntry.defaultBaseUrl : '')
   /** the lists as shipped, restored when a live list is withdrawn */
   const shippedModelsRef = useRef(new Map(catalog.map((entry) => [entry.id, entry.models])))
+  /** the shipped defaults, kept where the live list keeps the shipped models (OpenAI) */
+  const shippedDefaultRef = useRef(new Map(catalog.map((entry) => [entry.id, entry.defaultModel])))
   const endpointApiKey = endpointConfig?.apiKey ?? ''
   // The probe speaks the endpoint's declared protocol: an Anthropic- or
   // Gemini-shaped gateway answers a different route, and the list it returns
@@ -595,7 +664,15 @@ function AiModelPane({ t }: { t: TFunc }) {
     if (listedForRef.current && listedForRef.current !== endpointBaseUrl) {
       listedForRef.current = ''
       probedProfilesRef.current = undefined
-      setCatalog(foldModels(endpointProvider, shippedModelsRef.current.get(endpointProvider) ?? []))
+      const shipped = shippedModelsRef.current.get(endpointProvider) ?? []
+      const { keepsShipped } = liveModelList(endpointProvider, shipped, [])
+      setCatalog(
+        foldModels(
+          endpointProvider,
+          shipped,
+          keepsShipped ? shippedDefaultRef.current.get(endpointProvider) : undefined,
+        ),
+      )
     }
     if (!endpointBaseUrl || !window.aiOffice.getCustomModels) return
     let cancelled = false
@@ -606,16 +683,26 @@ function AiModelPane({ t }: { t: TFunc }) {
           // A server that will not answer leaves the current list alone: a blip
           // must not wipe a picker mid-use.
           if (cancelled || !live || live.models.length === 0) return
+          const shipped = shippedModelsRef.current.get(endpointProvider) ?? []
+          const listed = liveModelList(endpointProvider, shipped, live.models)
           // A hand-typed id is pinned to the top so it never vanishes from the
           // picker. The catalog is the only thing written — writing settings
           // here would revert whatever the user typed while the probe was in
           // flight, since `updateConfig` rebuilds them from its own render.
           const selected = selectedModelRef.current.trim()
           const models =
-            selected && !live.models.includes(selected) ? [selected, ...live.models] : live.models
+            selected && !listed.models.includes(selected)
+              ? [selected, ...listed.models]
+              : listed.models
           listedForRef.current = endpointBaseUrl
           probedProfilesRef.current = live.profiles
-          setCatalog(foldModels(endpointProvider, models))
+          setCatalog(
+            foldModels(
+              endpointProvider,
+              models,
+              listed.keepsShipped ? shippedDefaultRef.current.get(endpointProvider) : undefined,
+            ),
+          )
         })
         .catch(() => undefined)
     }, CUSTOM_MODELS_DEBOUNCE_MS)
@@ -728,12 +815,24 @@ function AiModelPane({ t }: { t: TFunc }) {
     setSettings(removeCustomEndpoint(settings, endpoint.id))
     touch()
   }
-  /** Commit the output-cap input: clamp what was typed and drop a no-op edit */
+  /**
+   * Commit the output-cap input. An emptied field puts the cap back to unset; a number is
+   * clamped and stored even when it is the default, since a set cap is kept where an
+   * unset one may be raised.
+   */
   const commitMaxTokens = () => {
     if (maxTokensDraft === null) return
     setMaxTokensDraft(null)
-    const next = clampMaxOutputTokens(Number.parseInt(maxTokensDraft, 10))
-    if (next === (settings.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)) return
+    const typed = Number.parseInt(maxTokensDraft, 10)
+    if (!Number.isFinite(typed)) {
+      if (settings.maxOutputTokens === undefined) return
+      const { maxOutputTokens: _unset, ...rest } = settings
+      setSettings(rest)
+      touch()
+      return
+    }
+    const next = clampMaxOutputTokens(typed)
+    if (next === settings.maxOutputTokens) return
     setSettings({ ...settings, maxOutputTokens: next })
     touch()
   }
@@ -964,8 +1063,29 @@ function AiModelPane({ t }: { t: TFunc }) {
       {meta && !meta.needsBaseUrl && (
         <div className="set-field">
           <div className="set-field-text">
-            <label className="set-field-label">{t('setAiModelId')}</label>
+            <label className="set-field-label">{t('setAiThinking')}</label>
           </div>
+          <Dropdown
+            className="set-dd"
+            typeToPick
+            value={thinkingValue}
+            ariaLabel={t('setAiThinking')}
+            options={[
+              { value: '', label: t('setAiThinkingDefault') },
+              ...thinkingLevels.map((level) => ({
+                value: level as string,
+                label: level === 'none' ? t('setAiSwitchOff') : level,
+              })),
+            ]}
+            onPick={(level) => {
+              const thinking = { ...(config.thinking ?? {}) }
+              if (level === '') delete thinking[config.model]
+              else thinking[config.model] = level
+              updateConfig({ thinking: Object.keys(thinking).length > 0 ? thinking : undefined })
+            }}
+          />
+
+            <label className="set-field-label">{t('setAiModelId')}</label>
           {meta.models.length > 0 ? (
             <Dropdown
               className="set-dd"
@@ -987,9 +1107,7 @@ function AiModelPane({ t }: { t: TFunc }) {
               placeholder="model-id"
               spellCheck={false}
               onChange={(e) => updateConfig({ model: e.target.value })}
-            />
-          )}
-        </div>
+          )}        </div>
       )}
       {!meta?.needsBaseUrl && thinkingField}
       {isCodex ? (
@@ -1028,15 +1146,12 @@ function AiModelPane({ t }: { t: TFunc }) {
                 <div className="set-field-desc">{t('setAiKeyHint')}</div>
               </div>
             </div>
-            <input
+            <SecretInput
+              key={`${provider}:${endpoint?.id ?? ''}`}
               id="set-ai-key"
-              className="set-input"
-              type="password"
               value={config.apiKey}
               placeholder={meta?.keyPlaceholder ?? 'API Key'}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
+              onChange={(v) => updateConfig({ apiKey: v })}
             />
           </div>
           <div className="set-field">
@@ -1206,32 +1321,35 @@ function AiModelPane({ t }: { t: TFunc }) {
                     <div className="set-field-desc">{t('setAiEndpointIdleTimeoutHint')}</div>
                   </div>
                 </div>
-                <input
-                  id="set-ai-endpoint-idle"
-                  className="set-input set-num-input"
-                  type="number"
-                  min={1}
-                  max={600}
-                  step={10}
-                  value={
-                    endpoint.idleTimeoutMs === undefined
-                      ? ''
-                      : Math.round(endpoint.idleTimeoutMs / 1000)
-                  }
-                  placeholder="180"
-                  onChange={(e) => {
-                    const raw = e.target.value.trim()
-                    if (!raw) {
-                      clearEndpointProfileKey('idleTimeoutMs')
-                      return
+                <NumberSpin>
+                  <input
+                    id="set-ai-endpoint-idle"
+                    className="set-num-input"
+                    type="number"
+                    min={0}
+                    max={IDLE_TIMEOUT_MAX_SECONDS}
+                    step={10}
+                    value={
+                      endpoint.idleTimeoutMs === undefined
+                        ? ''
+                        : Math.round(endpoint.idleTimeoutMs / 1000)
                     }
-                    const seconds = Number.parseInt(raw, 10)
-                    if (!Number.isFinite(seconds)) return
-                    updateEndpointProfile({
-                      idleTimeoutMs: Math.max(1, Math.min(600, seconds)) * 1000,
-                    })
-                  }}
-                />
+                    placeholder="180"
+                    onChange={(e) => {
+                      const raw = e.target.value.trim()
+                      if (!raw) {
+                        clearEndpointProfileKey('idleTimeoutMs')
+                        return
+                      }
+                      const seconds = Number.parseInt(raw, 10)
+                      if (!Number.isFinite(seconds)) return
+                      updateEndpointProfile({
+                        idleTimeoutMs:
+                          Math.max(1, Math.min(IDLE_TIMEOUT_MAX_SECONDS, seconds)) * 1000,
+                      })
+                    }}
+                  />
+                </NumberSpin>
               </div>
               <div className="set-field">
                 <div className="set-field-text">
@@ -1302,17 +1420,19 @@ function AiModelPane({ t }: { t: TFunc }) {
             <div className="set-field-desc">{t('setAiMaxTokensDesc')}</div>
           </div>
         </div>
-        <input
-          id="set-ai-max-tokens"
-          className="set-input"
-          type="number"
-          min={MIN_MAX_OUTPUT_TOKENS}
-          max={MAX_MAX_OUTPUT_TOKENS}
-          step={1024}
-          value={maxTokensDraft ?? String(settings.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)}
-          onChange={(e) => setMaxTokensDraft(e.target.value)}
-          onBlur={commitMaxTokens}
-        />
+        <NumberSpin>
+          <input
+            id="set-ai-max-tokens"
+            className="set-num-input"
+            type="number"
+            min={MIN_MAX_OUTPUT_TOKENS}
+            max={MAX_MAX_OUTPUT_TOKENS}
+            step={1024}
+            value={maxTokensDraft ?? String(settings.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)}
+            onChange={(e) => setMaxTokensDraft(e.target.value)}
+            onBlur={commitMaxTokens}
+          />
+        </NumberSpin>
       </div>
       <div className="set-field">
         <div className="set-field-text">
@@ -1932,16 +2052,7 @@ function AiMediaPane({
           <div className="set-field-desc">{t('setAiKeyHint')}</div>
         </div>
       </div>
-      <input
-        id={id}
-        className="set-input"
-        type="password"
-        value={value}
-        placeholder={placeholder}
-        spellCheck={false}
-        autoComplete="off"
-        onChange={(e) => onChange(e.target.value.trim())}
-      />
+      <SecretInput key={id} id={id} value={value} placeholder={placeholder} onChange={onChange} />
     </div>
   )
 
@@ -2315,6 +2426,7 @@ export function SettingsModal({
   const [saveDir, setSaveDir] = useState('')
   const [autoSaveOn, setAutoSaveOn] = useState(false)
   const [tabSleepOn, setTabSleepOn] = useState(true)
+  const [stayOnHomeOn, setStayOnHomeOn] = useState(false)
   const [restoreSessionOn, setRestoreSessionOn] = useState(true)
   const [excludedFolders, setExcludedFoldersList] = useState<string[]>([])
   const [autoUpdateCheckOn, setAutoUpdateCheckOn] = useState(true)
@@ -2359,6 +2471,9 @@ export function SettingsModal({
     })
     void window.aiOffice.getTabSleepEnabled?.().then((on) => {
       if (alive) setTabSleepOn(on)
+    })
+    void window.aiOffice.getStayOnHome?.().then((on) => {
+      if (alive) setStayOnHomeOn(on)
     })
     void window.aiOffice.getCsvImportLimit?.().then((mb) => {
       if (alive && mb > 0) setCsvLimitMb(mb)
@@ -2515,7 +2630,12 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="set-dialog" role="dialog" aria-modal="true" aria-label={t('settings')}>
+      <div
+        className="set-dialog gs-controls"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('settings')}
+      >
         <div className="set-header">
           <h2 className="set-title">{t('settings')}</h2>
           <button className="set-close" onClick={onClose} aria-label={t('cancel')}>
@@ -2951,26 +3071,25 @@ export function SettingsModal({
                 <div className="set-field">
                   <div className="set-field-text">
                     <div className="set-field-stack">
-                      <label className="set-field-label" htmlFor="set-pdf-default-zoom">
-                        {t('setPdfDefaultZoom')}
-                      </label>
+                      <label className="set-field-label">{t('setPdfDefaultZoom')}</label>
                       <div className="set-field-desc">{t('setPdfDefaultZoomDesc')}</div>
                     </div>
                   </div>
-                  <select
-                    id="set-pdf-default-zoom"
-                    className="set-input"
+                  <Dropdown<PdfDefaultZoom>
+                    className="set-dd"
+                    typeToPick
                     value={pdfDefaultZoom}
-                    onChange={(e) => {
-                      const next = e.target.value as PdfDefaultZoom
+                    ariaLabel={t('setPdfDefaultZoom')}
+                    options={[
+                      { value: 'width', label: t('setPdfDefaultZoomWidth') },
+                      { value: 'page', label: t('setPdfDefaultZoomPage') },
+                      { value: 'last', label: t('setPdfDefaultZoomLast') },
+                    ]}
+                    onPick={(next) => {
                       setPdfDefaultZoom(next)
                       void window.aiOffice.setPdfDefaultZoom?.(next).then(setPdfDefaultZoom)
                     }}
-                  >
-                    <option value="width">{t('setPdfDefaultZoomWidth')}</option>
-                    <option value="page">{t('setPdfDefaultZoomPage')}</option>
-                    <option value="last">{t('setPdfDefaultZoomLast')}</option>
-                  </select>
+                  />
                 </div>
                 <div className="set-field">
                   <div className="set-field-text">
@@ -3069,6 +3188,52 @@ export function SettingsModal({
                     }}
                   />
                 </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setStayOnHome')}</div>
+                      <div className="set-field-desc">{t('setStayOnHomeDesc')}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="set-switch"
+                    role="switch"
+                    aria-checked={stayOnHomeOn}
+                    aria-label={t('setStayOnHome')}
+                    onClick={() => {
+                      const next = !stayOnHomeOn
+                      setStayOnHomeOn(next)
+                      void window.aiOffice.setStayOnHome?.(next).catch(() => {})
+                    }}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setAnalytics')}</div>
+                      <div className="set-field-desc">{t('setAnalyticsDesc')}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="set-switch"
+                    role="switch"
+                    aria-checked={analyticsOn}
+                    aria-label={t('setAnalytics')}
+                    disabled={analyticsSaving}
+                    onClick={() => {
+                      const next = !analyticsOn
+                      setAnalyticsSaving(true)
+                      void window.aiOffice
+                        .setAnalyticsEnabled(next)
+                        .then((persisted) => {
+                          if (persisted) setAnalyticsOn(next)
+                        })
+                        .catch(() => {})
+                        .finally(() => setAnalyticsSaving(false))
+                    }}
+                  />
+                </div>
+                <VoiceSettingsSection t={t} />
               </>
             )}
             {section === 'integrations' && (
@@ -3208,6 +3373,7 @@ export function SettingsModal({
 /** Friendly label per declared protocol; the wire ids stay the stored value. */
 const PROTOCOL_LABEL_KEYS: Record<AiCustomProtocol, StringKey> = {
   'openai-compatible': 'setAiApiOpenai',
+  'openai-responses': 'setAiApiResponses',
   anthropic: 'setAiApiAnthropic',
   gemini: 'setAiApiGemini',
 }

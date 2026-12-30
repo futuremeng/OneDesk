@@ -12,6 +12,9 @@
 <p align="center" dir="rtl"><b>הסוויטה המשרדית הראשונה בעולם מבוססת AI, בקוד פתוח ומלאת יכולות.</b><br>
 קבצי Word, Excel, PowerPoint ו-PDF, נערכים על ידיכם ועל ידי ה-AI שלכם, ונשמרים בחזרה בפורמטים המקוריים.</p>
 
+<p align="center" dir="rtl"><b>חדש:</b> <a href="#voice-control"><b>שליטה קולית — כמו OpenAI Skydive, אבל בקוד פתוח</b></a>.<br>
+אמרו פקודה והיא עורכת את הקובץ האמיתי, ב-Mac,‏ Windows ו-Linux. ניסיוני, וכבוי כברירת מחדל.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="License: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Latest release"></a>
@@ -24,6 +27,7 @@
 
 <p align="center" dir="rtl">
   <a href="#download"><b>הורדה</b></a> ·
+  <a href="#voice-control"><b>שליטה קולית</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -70,6 +74,9 @@ Windows ו-Linux. היא פותחת ושומרת קבצי `.docx`,‏ `.xlsx` ו
   Kimi,‏ GLM,‏ Qwen,‏ Doubao,‏ MiniMax,‏ Grok,‏ Mistral,‏ OpenRouter,‏ Requesty,‏ Opper,‏ Cheaper Inference,‏
   Atlas Cloud, או כל
   endpoint תואם-OpenAI, כולל שרתים מקומיים.
+- **דברו איתו.** שליטה קולית ניסיונית, ברוח OpenAI Skydive ובקוד פתוח: אמרו
+  "make a three-slide deck from this" או "undo that" ו-OneDesk עורך את
+  הקובץ הפתוח. כבוי כברירת מחדל — ראו [שליטה קולית](#voice-control).
 - **ניתן לסקריפטים ומוכן לסוכנים.** האפליקציה מגיעה עם שורת פקודה `onedesk`
   ועם skill עבור Claude Code,‏ Codex,‏ Cursor,‏ Gemini CLI,‏ GitHub Copilot,‏
   OpenCode ו-Windsurf, כך שסוכן קוד יכול ליצור, להמיר, לקרוא ולערוך קבצי
@@ -80,9 +87,48 @@ Windows ו-Linux. היא פותחת ושומרת קבצי `.docx`,‏ `.xlsx` ו
 [Linux](https://onedesk.jiulu.ltd/releases/latest) ‏(deb,‏ rpm,‏ AppImage) —
 פרטים ודרישות בסעיף [הורדה](#download).
 
+## <a id="voice-control"></a>שליטה קולית — כמו OpenAI Skydive, אבל בקוד פתוח
+
+**אמרו את זה, ו-OneDesk עושה את זה — בקובץ האמיתי.** Skydive הראה איך
+מרגיש לדבר עם המחשב. OneDesk מביא את אותו רעיון לסוויטה משרדית שאפשר לקרוא
+את קוד המקור שלה: אמרו פקודה והיא עורכת את המסמך הפתוח, בונה ממנו מסמך חדש,
+ומבטלת את הצעד האחרון כשאתם אומרים "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="סרטון השליטה הקולית של OneDesk מתנגן כלולאה שקטה: השליטה הקולית מופעלת בהגדרות, פקודה קולית צובעת באדום את תאי ספטמבר שמעל 100,000 ופקודה נוספת מבטלת זאת, מצגת נבנית מחוברת העבודה והכותרת שלה מוגדלת ונצבעת בכחול, תרשים זרימה מצויר על לוח לבן, ודף נחיתה של בית קפה נבנה, שמו משתנה וצבעיו מוחלפים" width="100%">
+
+כל מה שרואים בסרטון הוא הקלטה של האפליקציה מבצעת את הפקודה שבכתובית;
+זמני ההמתנה הואצו, והפקודות נשלחו לחלון הקול על ידי סקריפט.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  עיצוב מותנה נוסף לגיליון. **"Undo that."** — והוא נעלם.
+- **"Make a three-slide deck from this."** חוברת העבודה מועברת ל-Slides
+  וחוזרת כקובץ `.pptx` שאפשר לערוך. **"Make the title bigger and turn it blue."**
+  הכותרת משתנה בשקופית שמולכם.
+- **"Open a whiteboard and draw our order approval flow."** לוח לבן חדש,
+  ועליו תרשים המסלולים.
+- **"Make a landing page for a small neighborhood coffee shop."** נכתב דף,
+  ואחר כך **"Change the shop name to Blue Door Coffee."** ו-**"Make the buttons green."**
+  ממשיכות לערוך אותו.
+
+|               | השליטה הקולית של OneDesk                                   | OpenAI Skydive                 |
+| ------------- | ------------------------------------------------------------ | ------------------------------ |
+| רץ על         | macOS,‏ Windows,‏ Linux                                      | macOS‏ (Windows בעבודה)        |
+| קוד מקור      | פתוח, Apache-2.0                                             | סגור                           |
+| גישה          | אפליקציה חינמית; התחברו עם OneDesk או הביאו מודלים משלכם    | ChatGPT Pro ו-Business Premium |
+| על מה זה עובד | המסמך הפתוח ב-OneDesk, ואפליקציות אחרות ב-macOS וב-Windows | האפליקציות שב-Mac שלכם         |
+
+**ניסיוני, וכבוי כברירת מחדל.** הפעילו אותו תחת
+**Settings › General › Experimental › Voice control**; כפתור מיקרופון
+מופיע בסרגל הלשוניות. דברו, או הקלידו את אותה פקודה בחלון הקול. כשאתם מחוברים
+ל-OneDesk, הדיבור שלכם והפקודה נשלחים ל-OneDesk לזיהוי ולביצוע; אחרת, מלאו
+מודלים משלכם תחת **Settings › General › Voice control models**. המודל מחליט
+איך לבצע כל פקודה, ולכן אותו משפט לא תמיד עובר באותו מסלול — אמרו "undo that"
+כשצעד אינו מה שהתכוונתם אליו. הפעלת אפליקציות אחרות דורשת את הרשאות הנגישות
+והקלטת המסך של המערכת, והיא זמינה ב-macOS וב-Windows.
+
 ## <a id="demo"></a>הדגמה
 
-שש אפליקציות, פאנל AI אחד, חיפוש קבצים שמדורג מחדש על ידי TypeSafe Jev,
+שבע אפליקציות, פאנל AI אחד, חיפוש קבצים שמדורג מחדש על ידי TypeSafe Jev,
 Ask AI שעונה מתוך הקבצים שסימנתם בכוכב ומציין מקורות, ושורת פקודה לסוכן הקוד
 שלכם. כל צילום מסך הוא
 מהאפליקציה האמיתית ב-macOS, עם ה-AI מופעל מהפרומפט שאפשר לקרוא בפאנל.
@@ -280,6 +326,23 @@ skill ובלי לפתוח חלון, ולקבל 29 כלים בתוספת מדרי
 קובץ `.doc` של Word 97–2003, קובץ `.xls` של Excel או קובץ `.ppt` של PowerPoint נפתח כעותק מומר בפורמט `.docx`, `.xlsx` או `.pptx` שנוצר במחשב שלך; הקובץ המקורי לעולם אינו משתנה. תמונות, טבלאות, נוסחאות, תבניות מספרים, מילויים ופריסה נשמרים. מה כל פורמט שומר ועל מה הוא מוותר מפורט ב[קבצים ישנים וקובצי ODF נפתחים כעותקים מומרים](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="הילוך מהיר של OneDesk פותח קובצי .ppt, .doc ו-.xls של דוח שנתי בדיוני משנת 2004, ולאחר מכן שקופית אחת המוצגת ב-PowerPoint לצד המצגת המומרת ב-OneDesk" width="100%">
+
+### 12 · לוח לבן — ממשפט אחד לתרשים, וה-AI ממשיך לערוך אותו
+
+תארו מערכת, תהליך או צוות, וה-AI מצייר אותם על הלוח כאובייקטים שאפשר להזיז ולעצב מחדש: תרשימי זרימה, מסלולים, תרשימים ארגוניים, מפות חשיבה, ארכיטקטורות בשכבות ותרשימי רצף. בקשו שוב והוא צובע מחדש, מזיז, מחבר או מוסיף הערות למה שכבר נמצא שם. שרטוטי Visio `.vsdx` נפתחים כאובייקטים הניתנים לעריכה, קובצי Mermaid, draw.io ו-Excalidraw מיובאים, והלוח מיוצא ל-PNG, SVG, PDF או Visio — או נכנס ישירות לעמוד ב-Docs או לשקופית ב-Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="צילום מואץ של הלוח הלבן ב-OneDesk: משפט אחד בפאנל ה-AI הופך לתרשים ארכיטקטורה בארבע שכבות של חנות מקוונת; בקשה שנייה צובעת את נתיב התשלום בכתום ומוסיפה פתקית; לאחר מכן פאנל הייצוא מוסיף את הלוח למצגת Slides חדשה" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="הלוח הלבן ב-OneDesk: תרשים הארכיטקטורה עם נתיב התשלום בכתום ופתקית, לצד פאנל ה-AI שמציג את השינויים שהוחלו"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: מצגת חדשה שבשקופית הראשונה שלה תמונת התרשים מהלוח הלבן"></td>
+</tr>
+<tr>
+<td><b>עריכה בבקשה</b> — "צבע בכתום את כל מה שנמצא בנתיב התשלום והוסף פתקית ליד התרשים." התשובה מפרטת מה ישתנה (<i>Edit 4 · Add 1</i>) ושום דבר לא זז עד שמחילים.</td>
+<td><b>מהלוח למצגת</b> — Export board → Insert into Slides מציב תמונה של הלוח בשקופית. אותו פאנל מייצא PNG, SVG, PDF ו-Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## למה OneDesk
 

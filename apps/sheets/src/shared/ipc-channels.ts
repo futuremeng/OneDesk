@@ -5,6 +5,12 @@
 /// schema and the preload's hand-rolled validator (which stays zod-free).
 export const MAX_SAVE_EDITS = 1_000_000
 
+/// Hard cap on the row, column and merge operations of one save. Deleting the
+/// rows that a filter shows journals one for each block of them, at most every
+/// second row of a sheet. The gateway replays such a run in one pass, and any
+/// other operation in one of its own.
+export const MAX_SAVE_STRUCTURAL_OPS = 524_288
+
 /// Above this, the renderer stages edits through the chunked transfer
 /// instead of the inline request: live object graphs cross the context
 /// bridge property by property (~38s for a million edits measured on an M-
@@ -40,6 +46,12 @@ export const MAX_CREATE_DOCUMENT_CONTENT_CHARS = 2_000_000
 /// preload validator). `&G` pictures ride along as base64 data URLs — the
 /// sidecar skips pictures over 2 MiB, so three slots fit under this cap.
 export const MAX_PDF_TEMPLATE_CHARS = 12_000_000
+/// Laid-out HTML one print or PDF export request may carry (the IPC schema and the
+/// preload validator).
+export const MAX_PRINT_HTML_CHARS = 20_000_000
+/// Parts one PDF export may be split into (`part.count`): a job too large
+/// for one request goes in consecutive parts, each under the html cap.
+export const MAX_PDF_EXPORT_PARTS = 10_000
 
 /// VML shape id of a header/footer picture slot: left/center/right ×
 /// header/footer, with an EVEN or FIRST suffix for the page variants.
@@ -88,6 +100,7 @@ export const IPC_CHANNELS = {
   workbookPickCancelled: 'workbook:pick-cancelled',
   revealLinkSource: 'shell:reveal-link-source',
   readWorkbookMedia: 'workbook:read-media',
+  openEmbeddedObject: 'workbook:open-embedded-object',
   readPivotDefinition: 'workbook:read-pivot-definition',
   /** Slicer/timeline controls the file carries (xl/slicers, xl/timelines) */
   readSlicerState: 'workbook:read-slicer-state',

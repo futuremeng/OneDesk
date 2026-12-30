@@ -17,7 +17,7 @@ redirects, retaining a 302 response without leaking credentials across origins.
 
 The provider lane is on by default in Node host processes (`ONEDESK_NATIVE_WAF=0`
 turns it off): the AI provider's OneDesk LLM proxy requests use token admission (native-tok-v1, family `llm`) at the shared `aiFetch` seam. Only
-HTTPS requests to an admitted host (the default proxy host, the `GSK_BASE_URL` host and any
+HTTPS requests to an admitted host (the default proxy host, the `ONEDESK_BASE_URL` host and any
 hosts in `ONEDESK_NATIVE_WAF_HOSTS`) on `/api/llm_proxy/` or `/api/anthropic` that carry
 exactly one onedesk credential (`Authorization: Bearer onedesk-…` or `x-api-key: onedesk-…`)
 qualify. The issuer call binds that exact header; bootstrap is bounded to 2s and
@@ -31,6 +31,6 @@ own `ONEDESK_NATIVE_WAF` switch (CLI ≥ 1.15.1), not this one.
 The prod edge token rules are gen-spark#77242; without them the pass is ignored
 at the edge and legacy rules still apply.
 
-Admitted hosts come from configuration, not source: the `GSK_BASE_URL` host
+Admitted hosts come from configuration, not source: the `ONEDESK_BASE_URL` host
 (default `onedesk.jiulu.ltd`) plus any comma-separated hostnames in
 `ONEDESK_NATIVE_WAF_HOSTS`. Requests to any other origin are sent unchanged.

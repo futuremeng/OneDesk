@@ -3,12 +3,13 @@ import { aiFetch } from '../fetch'
 import { httpBodyDetail } from '../http-error'
 import { onedeskAttributionHeaders, opencodeSessionHeaders } from '../providers'
 import type { AiChatResponse, AiProviderConfig, AiTokenUsage } from '../types'
-import { createStreamWatchdog, type StreamWatchdog } from '../watchdog'
+import { createEndpointWatchdog, type StreamWatchdog } from '../watchdog'
 import { toGeminiSchema } from './gemini-schema'
 import {
   endpointUrl,
   isPlainObject,
   jsonBodyInsteadOfSse,
+  OPENAI_REASONING_SIGNATURE_PREFIX,
   readCappedResponseText,
   sseErrorText,
   sseDataEvents,
@@ -82,7 +83,13 @@ function geminiContents(messages: AgentMessage[]): unknown[] {
       const parts: unknown[] = []
       if (m.text) parts.push({ text: m.text })
       for (const [i, call] of (m.toolCalls ?? []).entries()) {
-        const signature = call.signature ?? (i === 0 ? SKIP_SIGNATURE : undefined)
+        // Ignore signatures tagged by another protocol (e.g. OpenAI Responses
+        // encrypted reasoning): Gemini validates thoughtSignature as base64 bytes.
+        const geminiSignature =
+          call.signature && !call.signature.startsWith(OPENAI_REASONING_SIGNATURE_PREFIX)
+            ? call.signature
+            : undefined
+        const signature = geminiSignature ?? (i === 0 ? SKIP_SIGNATURE : undefined)
         parts.push({
           functionCall: { name: call.name, args: call.input },
           ...(signature ? { thoughtSignature: signature } : {}),
@@ -188,7 +195,7 @@ export async function streamGemini(
   baseUrl = GEMINI_BASE_URL,
   options: GeminiRequestOptions = {},
 ): Promise<void> {
-  const wd = createStreamWatchdog(cb.signal, undefined, options.idleTimeoutMs)
+  const wd = createEndpointWatchdog(cb.signal, options.idleTimeoutMs, cb.onActivity)
   return wd.guard(() =>
     geminiTurn(config, system, messages, tools, maxTokens, cb, baseUrl, wd, options),
   )

@@ -86,8 +86,9 @@ import { elementDurableId, matchesElementRef } from '@onedesk/pptx-engine/identi
 import { animSchemeColors, parProgram, presetProgram } from '@onedesk/pptx-engine/anim-behaviors'
 import { animBuildOf, animTextStyles, animTextVariants } from './anim-text'
 import type { SlideAnimation } from '@onedesk/pptx-engine'
-import { animRefs } from './anim-targets'
-import {
+import { animRefs, diagramPartOf } from './anim-targets'
+
+import { animRefs } from './anim-targets'import {
   buildPagePptx,
   draftPageSpecJson,
   withPicturePlaces,
@@ -105,6 +106,7 @@ import {
 import { convertOdpToPptx } from '../../../../packages/odf2ooxml/src'
 import { convertPptToPptx, LegacyPptError } from '../../../../packages/ppt2pptx/src'
 import {
+  embeddedFileName,
   readPackageObject,
   rewritePackageObject,
   writePackageObject,
@@ -189,6 +191,7 @@ import {
   getSlideTransitionOptions,
   elementSpid,
   animTargets,
+  animEffectSound,
   mediaCallSpids,
   narrationSpids,
   getSlideAdvanceTime,
@@ -222,6 +225,7 @@ import {
   type SlideElement,
   type ViewSettings,
   readSlideTransitionSoundBytes,
+  readSlideSoundBytes,
   readSlideTransitionSoundXml,
   patchSlideXml,
   savePptx,
@@ -275,6 +279,7 @@ import { unplayableAudioCodec } from './mp4-audio-sniff'
 import { audioFrame, videoFrame, videoSize, type Point, type Size } from './video-size'
 import { AUDIO_EXTS, VIDEO_EXTS } from '../shared/media-kinds'
 import { baseName } from '../shared/base-name'
+import { loadWithAlternates, readPictureAlternates } from '../shared/picture-alternates'
 import { OPENABLE_DECK_EXTENSIONS, deckExtension } from '../shared/deck-open-formats'
 import type {
   AddChartOp,
@@ -348,6 +353,7 @@ import type {
   EditPictureSrcRectsOp,
   GroupElementsOp,
   UngroupElementOp,
+  UndoneTextOp,
   BatchEditTransformOp,
   EditTextOp,
   EditTransformOp,
@@ -498,6 +504,7 @@ import {
   showChrome,
   takeSnapshot,
   windowRefs,
+  type HistorySnapshot,
   type OpLogEntry,
   type Session,
 } from './session-state'
@@ -1451,6 +1458,67 @@ function journaledTxn(
   return r
 }
 
+/** The text set the editor asks for, with the autofit write-back a text edit brings. Null when nothing applied. */
+function setTextInSession(
+  session: Session,
+  op: EditTextOp,
+  run: (req: TxnRequest) => TxnResult,
+): { slide: RenderSlide | null } | null {
+  const r = run({
+    ops: [
+      {
+        op: 'setText',
+        target: { slide: op.slideIndex, el: op.sourceId },
+        paragraphs: op.paragraphs,
+        ...(op.groupId ? { group: op.groupId } : {}),
+      },
+    ],
+  })
+  if (!r.applied) return null
+  const levelDirty = (r.records?.[0]?.after as { levelDirty?: boolean } | undefined)?.levelDirty
+  if (op.groupId || levelDirty) return { slide: rebuildSlide(session, op.slideIndex) }
+  const rendered = applyAutofitResize(
+    session,
+    op.slideIndex,
+    op.sourceId,
+    rebuildSlide(session, op.slideIndex),
+  )
+  return { slide: syncAutofitScale(session, op.slideIndex, op.sourceId, rendered) }
+}
+
+/**
+ * Typed in a text and taken back there: each state becomes a redo step of the deck, the first
+ * one redone first. Every state is set on the deck as it is now, which is what its paragraphs
+ * are traced to. The deck and the undo stack stay as they are; false when nothing was kept.
+ */
+export function keepUndoneText(session: Session, op: UndoneTextOp): boolean {
+  if (session.readOnly) return false
+  const { states, ...target } = op
+  const base = takeSnapshot(session)
+  const journal = { log: session.opLog?.slice(), seq: session.opSeq }
+  const redo: HistorySnapshot[] = []
+  try {
+    for (const paragraphs of states) {
+      const set = setTextInSession(session, { ...target, paragraphs }, (req) =>
+        runTxn(session.opened, req),
+      )
+      if (set) redo.unshift(takeSnapshot(session))
+      restoreSnapshot(session, base)
+    }
+  } catch (err) {
+    restoreSnapshot(session, base)
+    throw err
+  } finally {
+    // the deck is where it was: nothing for the journal to tell
+    session.opLog = journal.log
+    session.opSeq = journal.seq
+  }
+  if (redo.length === 0) return false
+  session.redoStack = redo
+  scheduleHistoryNotify(session)
+  return true
+}
+
 /**
  * AI batch surface core, shared by the `slides:apply-txn` IPC handler and the
  * shell's MCP slides bridge (one implementation so both stay behaviorally
@@ -1940,29 +2008,17 @@ export function registerSlidesIpc(): void {
     const session = sessions.get(e.sender.id)
     if (!session) return null
     pushHistory(session)
-    const r = journaledTxn(session, 'edit', {
-      ops: [
-        {
-          op: 'setText',
-          target: { slide: op.slideIndex, el: op.sourceId },
-          paragraphs: op.paragraphs,
-          ...(op.groupId ? { group: op.groupId } : {}),
-        },
-      ],
-    })
-    if (!r.applied) {
+    const r = setTextInSession(session, op, (req) => journaledTxn(session, 'edit', req))
+    if (!r) {
       session.undoStack.pop()
       return null
     }
-    const levelDirty = (r.records?.[0]?.after as { levelDirty?: boolean } | undefined)?.levelDirty
-    if (op.groupId || levelDirty) return rebuildSlide(session, op.slideIndex)
-    const rendered = applyAutofitResize(
-      session,
-      op.slideIndex,
-      op.sourceId,
-      rebuildSlide(session, op.slideIndex),
-    )
-    return syncAutofitScale(session, op.slideIndex, op.sourceId, rendered)
+    return r.slide
+  })
+
+  ipcMain.handle('slides:keep-undone-text', (e, op: UndoneTextOp) => {
+    const session = sessions.get(e.sender.id)
+    return !!session && keepUndoneText(session, op)
   })
 
   // Shim over the canonical setFont op: one per_op transaction covers the whole
@@ -2129,21 +2185,20 @@ export function registerSlidesIpc(): void {
     }
   }
 
-  // Shim over the canonical setTransform op. Preview-gesture undo bookkeeping is a
-  // surface concern and stays here.
-  ipcMain.handle('slides:edit-transform', (e, op: EditTransformOp) => {
-    const session = sessions.get(e.sender.id)
-    if (!session) return null
-    const payload = transformPayload(session, op.slideIndex, op.fitWidthPx, op)
-    if (!payload) return null
+  // Preview-gesture undo bookkeeping for setTransform ops (a surface concern, so it stays
+  // here): one whole drag = one undo step, whether it sizes one object or a selection.
+  const transformGesture = (
+    session: Session,
+    ops: NonNullable<ReturnType<typeof transformPayload>>[],
+    preview: boolean | undefined,
+  ): boolean => {
     // Validate BEFORE the preview bookkeeping: a failed first preview must not set
     // transformPreview (later frames would skip pushHistory and the eventual commit
     // would lose its undo step) and must not clear the redo stack.
-    if (runTxn(session.opened, { dryRun: true, ops: [payload] }).failures?.length) return null
-    // Undo semantics for preview gestures: one whole drag = one undo step.
+    if (runTxn(session.opened, { dryRun: true, ops }).failures?.length) return false
     // The first preview pushes a pre-gesture snapshot; later previews and the final commit do not.
     let pushed = false
-    if (op.preview) {
+    if (preview) {
       if (!session.transformPreview) {
         session.previewRedo = session.redoStack
         pushHistory(session)
@@ -2160,24 +2215,32 @@ export function registerSlidesIpc(): void {
     // Journal only the settled commit: preview frames would flood the ring with
     // intermediate boxes (undo coalesces the gesture the same way via transformPreview).
     const r =
-      op.preview && !session.readOnly
-        ? runTxn(session.opened, { ops: [payload] })
-        : journaledTxn(session, 'edit', { ops: [payload] })
-    if (!r.applied) {
-      // Apply-time failure (e.g. a group-child slice that validation cannot see):
-      // unwind everything this call did, including the preview flag it set — a stuck
-      // flag would make later frames skip pushHistory and cost the commit its undo step.
-      if (pushed) {
-        session.undoStack.pop()
-        if (op.preview) {
-          session.transformPreview = false
-          if (session.previewRedo) session.redoStack = session.previewRedo
-          session.previewRedo = undefined
-        }
+      preview && !session.readOnly
+        ? runTxn(session.opened, { ops })
+        : journaledTxn(session, 'edit', { ops })
+    if (r.applied) return true
+    // Apply-time failure (e.g. a group-child slice that validation cannot see):
+    // unwind everything this call did, including the preview flag it set — a stuck
+    // flag would make later frames skip pushHistory and cost the commit its undo step.
+    if (pushed) {
+      session.undoStack.pop()
+      if (preview) {
+        session.transformPreview = false
+        if (session.previewRedo) session.redoStack = session.previewRedo
+        session.previewRedo = undefined
       }
-      return null
     }
-    return rebuildSlide(session, op.slideIndex)
+    return false
+  }
+
+  ipcMain.handle('slides:edit-transform', (e, op: EditTransformOp) => {
+    const session = sessions.get(e.sender.id)
+    if (!session) return null
+    const payload = transformPayload(session, op.slideIndex, op.fitWidthPx, op)
+    if (!payload) return null
+    return transformGesture(session, [payload], op.preview)
+      ? rebuildSlide(session, op.slideIndex)
+      : null
   })
 
   // Escape mid-resize: the preview frames live in the model and their undo snapshot is the
@@ -2195,7 +2258,7 @@ export function registerSlidesIpc(): void {
     return rebuildSlide(session, op.slideIndex)
   })
 
-  // A multi-selection nudge/rotate: every item commits exactly like edit-transform,
+  // A multi-selection nudge/rotate/resize: every item commits exactly like edit-transform,
   // the whole batch is one undo step (PowerPoint undoes the action, not each shape).
   ipcMain.handle('slides:edit-transform-multi', (e, op: EditTransformMultiOp) => {
     const session = sessions.get(e.sender.id)
@@ -2207,8 +2270,7 @@ export function registerSlidesIpc(): void {
       ops.push(payload)
     }
     if (!ops.length) return null
-    const r = sessionTxn(session, { ops })
-    return r ? rebuildSlide(session, op.slideIndex) : null
+    return transformGesture(session, ops, op.preview) ? rebuildSlide(session, op.slideIndex) : null
   })
 
   // Connector endpoint drag: box+flip re-derived from the two endpoints;
@@ -2363,9 +2425,10 @@ export function registerSlidesIpc(): void {
     'slides:local-page-generate',
     async (
       _e,
-      op: { specJson: string; size?: unknown; style?: unknown },
+      op: { specJson: string; size?: unknown; style?: unknown; imageAlternates?: unknown },
     ): Promise<LocalPageResult> => {
       const size = validSlideSize(op?.size)
+      const alternates = readPictureAlternates(op?.imageAlternates)
       const canvas = size ? canvasForSlideSize(size) : undefined
       try {
         const parsed = await pageSpecOf(String(op?.specJson ?? ''), op?.style, size)
@@ -2375,22 +2438,25 @@ export function registerSlidesIpc(): void {
           parsed.spec,
           {
             fontMetrics: getFontMetrics(),
-            fetchImage: async (url) => {
-              const resp = await fetchRemoteImage(url)
-              if (!resp || !resp.ok) return null
-              const buf = await readBodyCapped(resp, MAX_REMOTE_IMAGE_BYTES)
-              const mime = sniffImageMime(buf) ?? resp.headers.get('content-type') ?? ''
-              const ext = /png/.test(mime)
-                ? 'png'
-                : /gif/.test(mime)
-                  ? 'gif'
-                  : /webp/.test(mime)
-                    ? 'webp'
-                    : /bmp/.test(mime)
-                      ? 'bmp'
-                      : 'jpg'
-              return { bytes: buf, ext }
-            },
+            fetchImage: (picture) =>
+              loadWithAlternates(picture, alternates, async (url) => {
+                const resp = await fetchRemoteImage(url)
+                if (!resp || !resp.ok) return null
+                const buf = await readBodyCapped(resp, MAX_REMOTE_IMAGE_BYTES)
+                const mime = sniffImageMime(buf) ?? resp.headers.get('content-type') ?? ''
+                // a 200 that carries a block page is a refused download
+                if (!buf.length || !/^image\//i.test(mime)) return null
+                const ext = /png/.test(mime)
+                  ? 'png'
+                  : /gif/.test(mime)
+                    ? 'gif'
+                    : /webp/.test(mime)
+                      ? 'webp'
+                      : /bmp/.test(mime)
+                        ? 'bmp'
+                        : 'jpg'
+                return { bytes: buf, ext }
+              }),
             imageDims: (bytes) => {
               try {
                 const s = nativeImage.createFromBuffer(Buffer.from(bytes)).getSize()
@@ -2884,7 +2950,7 @@ export function registerSlidesIpc(): void {
             : {}),
         }
       : null
-    pushHistory(session)
+    if (!op.sameStep) pushHistory(session)
     const r = journaledTxn(session, 'edit', {
       ops: [
         {
@@ -2897,7 +2963,7 @@ export function registerSlidesIpc(): void {
       ],
     })
     if (!r.applied) {
-      session.undoStack.pop()
+      if (!op.sameStep) session.undoStack.pop()
       return null
     }
     return rebuildSlide(session, op.slideIndex)
@@ -3243,7 +3309,7 @@ export function registerSlidesIpc(): void {
                 gradientPathKind(op.fill.gradient),
               ),
             }
-    pushHistory(session)
+    if (!op.sameStep) pushHistory(session)
     const r = journaledTxn(session, 'edit', {
       ops: [
         {
@@ -3256,7 +3322,7 @@ export function registerSlidesIpc(): void {
       ],
     })
     if (!r.applied) {
-      session.undoStack.pop()
+      if (!op.sameStep) session.undoStack.pop()
       return null
     }
     return rebuildSlide(session, op.slideIndex)
@@ -5712,6 +5778,14 @@ export function registerSlidesIpc(): void {
     }
     return undefined
   }
+  ipcMain.handle('slides:get-effect-sound-url', (e, slideIndex: number, rId: string) => {
+    const session = showDeck(e.sender.id)
+    const sound = session && readSlideSoundBytes(session.opened, slideIndex, rId)
+    if (!sound) return null
+    const mime = AV_MIME[sound.ext] ?? 'audio/wav'
+    return `data:${mime};base64,${Buffer.from(sound.bytes).toString('base64')}`
+  })
+
   ipcMain.handle('slides:media-data', (e, slideIndex: number, sourceId: string) => {
     const session = showDeck(e.sender.id)
     const slide = session?.opened.deck.slides[slideIndex]
@@ -5953,7 +6027,7 @@ export function registerSlidesIpc(): void {
   ipcMain.handle(
     'slides:pick-action-file',
     async (
-      _e,
+      e,
       kind: 'file' | 'presentation',
       labels: { title: string; filter: string },
     ): Promise<ActionFilePick | null> => {
@@ -5976,10 +6050,16 @@ export function registerSlidesIpc(): void {
           ),
         ].map((m) => Number(m[1]))
         const titles = readDeckProperties(other).contents.titles
+        const previews = await (async () => {
+          await shapedMetricsReady()
+          adoptEmbeddedFonts(other)
+          return buildAllRenderSlides(other, sessions.get(e.sender.id)?.fitWidthPx ?? 960)
+        })().catch(() => null)
         return {
           ...pick,
           slides: titles,
           ...(ids.length === titles.length ? { slideIds: ids } : {}),
+          ...(previews?.length === titles.length ? { previews } : {}),
         }
       } catch {
         // a deck this app cannot read still opens at its first slide
@@ -6381,8 +6461,8 @@ export function registerSlidesIpc(): void {
     opened: (file: string, data: Uint8Array) => void,
   ): Promise<boolean> => {
     const packed = readPackageObject(bin, MAX_PACKAGE_OBJECT_BYTES)
-    const name = packed ? basename(packed.fileName.replace(/[\\/:]/g, '_')) : ''
-    if (!packed || !name || name.startsWith('.')) return false
+    const name = packed && embeddedFileName(packed.fileName)
+    if (!packed || !name) return false
     const parent = BrowserWindow.fromWebContents(wc) ?? dialogParent()
     const say = async (options: Electron.MessageBoxOptions) =>
       parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options)
@@ -7221,10 +7301,15 @@ export function registerSlidesIpc(): void {
       const by = a.triggerSpid != null ? refOf(a.triggerSpid) : undefined
       // nothing can start an effect whose trigger shape is gone
       if (a.triggerSpid != null && !by) continue
+      const part = ref.target && diagramPartOf(ref.target.el, a.presetXml)
+      const sound = animEffectSound(a.presetXml)
+      const name = ref.name || tm('labelObject')
       out.push({
         sourceId: ref.id,
         ...(ref.groupId ? { groupId: ref.groupId } : {}),
-        targetName: ref.name || tm('labelObject'),
+        ...(part ? { partIds: part.ids } : {}),
+        ...(sound ? { sound } : {}),
+        targetName: part?.text ? `${name}: ${part.text}` : name,
         effect: a.effect,
         trigger: a.trigger,
         durationMs: a.durationMs,
@@ -7733,6 +7818,15 @@ export function registerSlidesIpc(): void {
             : {}),
           webPreferences: { sandbox: true },
         })
+      const paperIn = printPageSizeIn(op.layout ?? 'full', op.orientation, op.widthPx / op.heightPx)
+      const landscape = paperIn.width > paperIn.height
+      const paperOptions = {
+        landscape,
+        pageSize: {
+          width: Math.round(Math.min(paperIn.width, paperIn.height) * 25_400),
+          height: Math.round(Math.max(paperIn.width, paperIn.height) * 25_400),
+        },
+      }
       const opts = printJobOptions(op.job)
       if (opts.silent) {
         const win = buildWindow(false)
@@ -7743,24 +7837,20 @@ export function registerSlidesIpc(): void {
             // Chromium's silent print can drop a job outright on macOS — no
             // queue entry, no callback error (onedesk#2347). Bake the sheets
             // at the layout's own paper and spool through lp instead.
-            const size = printPageSizeIn(
-              op.layout ?? 'full',
-              op.orientation,
-              op.widthPx / op.heightPx,
-            )
             const printed = await win.webContents.printToPDF(
               printToPdfOptionsFor({
                 marginsIn: { top: 0, bottom: 0, left: 0, right: 0 },
-                widthIn: size.width,
-                heightIn: size.height,
+                widthIn: paperIn.width,
+                heightIn: paperIn.height,
               }),
             )
             return printPdfViaCups(printed, opts)
           }
           const result = await new Promise<{ success: boolean; failureReason: string }>(
             (resolve) => {
-              win.webContents.print({ ...opts, printBackground: true }, (success, failureReason) =>
-                resolve({ success, failureReason }),
+              win.webContents.print(
+                { ...opts, ...paperOptions, printBackground: true },
+                (success, failureReason) => resolve({ success, failureReason }),
               )
             },
           )
@@ -7773,7 +7863,7 @@ export function registerSlidesIpc(): void {
         }
       }
       const win = buildWindow(true)
-      return printSlidesHtml(html, win)
+      return printSlidesHtml(html, win, process.platform, paperOptions)
     },
   )
 

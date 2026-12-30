@@ -592,3 +592,72 @@ describe('separator paragraph', () => {
     expect(parseNoteSeparator(xml, 'footnote', standaloneNoteParagraphReader())).toBeUndefined()
   })
 })
+
+describe('a note whose number sits inside its text', () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  const ref = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>'
+  const note = (pPr: string, body: string) =>
+    `<w:footnotes ${W}><w:footnote w:id="2"><w:p><w:pPr>${pPr}</w:pPr>${body}</w:p></w:footnote></w:footnotes>`
+  const bracketed =
+    `<w:r>${ref}<w:t>(</w:t></w:r><w:r>${ref}<w:footnoteRef/></w:r>` +
+    `<w:r>${ref}<w:t>)</w:t></w:r><w:r><w:t xml:space="preserve"> text</w:t></w:r>`
+
+  it('keeps the number between its brackets and the brackets superscript', () => {
+    const [parsed] = parseNotesXml(
+      note('<w:bidi/>', bracketed),
+      'footnote',
+      standaloneNoteParagraphReader(),
+    )
+    expect(parsed.bidi).toBe(true)
+    expect(parsed.richParas?.[0]).toEqual([
+      { text: '(', vertAlign: 'superscript' },
+      { text: '', refMark: true },
+      { text: ')', vertAlign: 'superscript' },
+      { text: ' text' },
+    ])
+  })
+
+  it('leaves a note that opens with its number as it was', () => {
+    const [parsed] = parseNotesXml(
+      note('', `<w:r>${ref}<w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> text</w:t></w:r>`),
+      'footnote',
+      standaloneNoteParagraphReader(),
+    )
+    expect(parsed.bidi).toBeUndefined()
+    expect(parsed.richParas?.[0]).toEqual([{ text: 'text' }])
+  })
+})
+
+describe('the paragraph formats of a note', () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  const read = (paras: string) =>
+    parseNotesXml(
+      `<w:footnotes ${W}><w:footnote w:id="2">${paras}</w:footnote></w:footnotes>`,
+      'footnote',
+      standaloneNoteParagraphReader(),
+    )[0]
+  const ref = '<w:r><w:footnoteRef/></w:r>'
+  const text = (t: string) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`
+
+  it('reads alignment, indents and the line rules of each paragraph', () => {
+    const note = read(
+      '<w:p><w:pPr><w:widowControl w:val="0"/><w:ind w:firstLine="720"/><w:jc w:val="both"/></w:pPr>' +
+        `${ref}${text(' one')}</w:p>` +
+        `<w:p><w:pPr><w:keepLines/><w:ind w:left="360"/></w:pPr>${text('two')}</w:p>`,
+    )
+    expect(note.paraFormats).toEqual([
+      { align: 'justify', indentFirstLineTwips: 720, widowControl: false },
+      { indentLeftTwips: 360, keepLines: true },
+    ])
+  })
+
+  it('carries none where every paragraph has the defaults', () => {
+    expect(read(`<w:p>${ref}${text(' one')}</w:p>`).paraFormats).toBeUndefined()
+  })
+
+  it('keeps the space after the number only where it is not a single one', () => {
+    expect(read(`<w:p>${ref}${text(' one')}</w:p>`).markGap).toBeUndefined()
+    expect(read(`<w:p>${ref}${text('  one')}</w:p>`).markGap).toBe('  ')
+    expect(read(`<w:p>${ref}${text('one')}</w:p>`).markGap).toBe('')
+  })
+})

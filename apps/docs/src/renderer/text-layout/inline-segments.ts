@@ -36,14 +36,21 @@ import {
 import {
   cssCsFontFamily,
   cssRunFontFamily,
+  inheritedSlotFace,
   latinAutospaceGapEm,
+  latinViaEastAsiaSlotOn,
   lineHeightFactor,
+  runSlotFaces,
+  scriptSizeRanges,
   SIMSUN_GAP_CHAR_RE,
   simsunGapLineFactor,
 } from './font-rules'
 import { middleDotGlue, type MiddleDotGlue } from '../table-layout/tokenize'
 
 export interface InlineRunAttrs {
+  /** w:w where the emitter has not already scaled the entire run. */
+  charScalePct?: number | null
+  charSpacingTwips?: number | null
   font?: string | null
   fontAscii?: string | null
   eastAsiaFont?: string | null
@@ -53,6 +60,10 @@ export interface InlineRunAttrs {
   csFont?: string | null
   /** the run's own w:lang w:eastAsia (direct or character style) */
   eaLang?: string | null
+  /** right-to-left run: w:rtl of its own or from its style chain (runIsRtl) */
+  rtl?: boolean | null
+  /** w:vertAlign of a raised or lowered run */
+  vertAlign?: string | null
 }
 
 export interface InlineRun {
@@ -89,6 +100,10 @@ export interface InlineParagraph {
   lineMultiple?: number | 'inherited' | null
   /** w:lang w:eastAsia a run without its own inherits (paragraph style chain, then docDefaults) */
   eaLang?: string | null
+  /** the runs beside a run rendered alone (field result, stray line): only the rtl
+   *  separator rule reads them */
+  lineBefore?: InlineRun[]
+  lineAfter?: InlineRun[]
 }
 
 export interface Segment {
@@ -104,7 +119,7 @@ export interface InlineSegments {
   joiners: number[]
 }
 
-const textOf = (run: InlineRun | undefined) => run?.text ?? ''
+const textOf = (run: Pick<InlineRun, 'text'> | undefined) => run?.text ?? ''
 
 /** Word's autoSpaceDE/DN gap: ~1/4em between a CJK letter and a Latin letter/digit, never
  *  beside spaces or punctuation; the Latin → CJK side scales by the Latin face's xAvgCharWidth
@@ -170,7 +185,7 @@ function autospacePads(p: InlineParagraph, mode: AutospaceMode): Segment[] {
 
 /** balanceSingleByteDoubleByteWidth: a space beside an East Asian character or another
  *  space advances 0.5em (probe 2026-11-04) */
-function balancedSpaces(p: InlineParagraph): Segment[] {
+function balancedSpaces(p: { runs: readonly BalancedRun[] }): Segment[] {
   const out: Segment[] = []
   p.runs.forEach((run, k) => {
     if (!run.text) return
@@ -178,6 +193,41 @@ function balancedSpaces(p: InlineParagraph): Segment[] {
       out.push({ from: run.offset + i, to: run.offset + i + 1, cls: 'doc-balanced-space' })
     }
   })
+  return out
+}
+
+type BalancedRun = Pick<InlineRun, 'text' | 'offset'>
+
+/** the balanced-space rule alone, for the editors that run no other paragraph rule (text boxes) */
+export function balancedSpaceSegments(runs: readonly BalancedRun[], on: boolean): Segment[] {
+  if (!on || !hasBalancedSpaceContext(runs.map((r) => r.text).join(''))) return []
+  return balancedSpaces({ runs })
+}
+
+type ScriptRun = Pick<InlineRun, 'text' | 'offset' | 'attrs'>
+
+/** raised and lowered glyphs whose face states a size of its own (scriptSizeRanges, probe
+ *  2026-12-23); `inherited` are the faces a run without its own takes from its paragraph */
+export function scriptSizeSegments(
+  runs: readonly ScriptRun[],
+  inherited: { ascii: string | null; eastAsia: string | null },
+): Segment[] {
+  const out: Segment[] = []
+  for (const run of runs) {
+    const a = run.attrs
+    if (!run.text || (a?.vertAlign !== 'subscript' && a?.vertAlign !== 'superscript')) continue
+    const slot = runSlotFaces(a)
+    const ranges = scriptSizeRanges(run.text, {
+      ascii: slot.ascii || inheritedSlotFace() || inherited.ascii,
+      eastAsia: (latinViaEastAsiaSlotOn() ? slot.eastAsia : slot.declaredEa) || inherited.eastAsia,
+    })
+    for (const r of ranges)
+      out.push({
+        from: run.offset + r.from,
+        to: run.offset + r.to,
+        style: `font-size:${r.scale}em`,
+      })
+  }
   return out
 }
 
@@ -432,6 +482,72 @@ function csAsciiDigits(p: InlineParagraph): Segment[] {
   return out
 }
 
+/** the run's own w:rtl wins; without one the chain value the parser resolved stands.
+ *  w:cs alone selects the Cs set without making the run right-to-left */
+export const runIsRtl = (r: { rtl?: unknown; effRtl?: unknown }): boolean =>
+  typeof r.rtl === 'boolean' ? r.rtl : r.effRtl === true
+
+const isRtlRun = (a: InlineRunAttrs | null | undefined): boolean => a?.rtl === true
+
+const digitKind = (ch: string | undefined): number =>
+  !ch
+    ? 0
+    : ch >= '0' && ch <= '9'
+      ? 1
+      : ch >= '\u0660' && ch <= '\u0669'
+        ? 2
+        : ch >= '\u06f0' && ch <= '\u06f9'
+          ? 3
+          : 0
+
+/** Word orders the number groups of an rtl run right to left across "/", "-" and "+"
+ *  ("12/1/2020" reads 2020/1/12; Word for Mac probe 2026-12-16) and keeps them in
+ *  reading order only across "." "," ":". The bidi algorithm joins all of them into
+ *  one number; an isolated separator is a neutral again, so the groups take the
+ *  line's direction. A seam counts when the separator or a digit beside it is rtl.
+ *  Returns the separator offsets of each run. */
+export function rtlNumberSeparators(
+  runs: ReadonlyArray<{ text: string; attrs: InlineRunAttrs | null }>,
+): number[][] {
+  const out: number[][] = runs.map(() => [])
+  if (!runs.some((r) => r.text && isRtlRun(r.attrs))) return out
+  let prev = 0
+  let prevRtl = false
+  runs.forEach((run, k) => {
+    const t = run.text
+    const rtl = isRtlRun(run.attrs)
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i]
+      if (prev && (ch === '/' || ch === '-' || ch === '+')) {
+        const nextRun = i + 1 < t.length ? run : runs[k + 1]
+        const next = digitKind(i + 1 < t.length ? t[i + 1] : nextRun?.text[0])
+        if (next === prev && (rtl || prevRtl || isRtlRun(nextRun?.attrs))) out[k].push(i)
+      }
+      prev = digitKind(ch)
+      prevRtl = rtl
+    }
+    if (!t) prev = 0
+  })
+  return out
+}
+
+export const RTL_SEPARATOR_CLASS = 'doc-rtl-sep'
+export const RTL_SEPARATOR_STYLE = 'unicode-bidi:isolate'
+
+function rtlSeparatorSegments(p: InlineParagraph): Segment[] {
+  const before = p.lineBefore?.length ?? 0
+  const line = [...(p.lineBefore ?? []), ...p.runs, ...(p.lineAfter ?? [])]
+  const own = rtlNumberSeparators(line).slice(before, before + p.runs.length)
+  return own.flatMap((offsets, k) =>
+    offsets.map((i) => ({
+      from: p.runs[k].offset + i,
+      to: p.runs[k].offset + i + 1,
+      cls: RTL_SEPARATOR_CLASS,
+      style: RTL_SEPARATOR_STYLE,
+    })),
+  )
+}
+
 /** `added` with every range already covered by `taken` cut out (a pad on the first
  *  digit of a CJK-digit seam leaves the rest of the number its own span) */
 function subtractOverlaps(added: Segment[], taken: Segment[]): Segment[] {
@@ -451,6 +567,51 @@ function subtractOverlaps(added: Segment[], taken: Segment[]): Segment[] {
   return out
 }
 
+/** segments cannot nest: a span another rule holds takes the size of the sized stretch
+ *  it lies in, cut at the stretch edges when it reaches past them; a cut inside a glued
+ *  range takes a word joiner, two no-wrap spans side by side break between them */
+export function withScriptSizes(segments: Segment[], scripts: Segment[]): InlineSegments {
+  const out: Segment[] = []
+  const joiners: number[] = []
+  for (const s of segments) {
+    const cuts = new Set([s.from, s.to])
+    for (const c of scripts) {
+      if (c.from > s.from && c.from < s.to) cuts.add(c.from)
+      if (c.to > s.from && c.to < s.to) cuts.add(c.to)
+    }
+    const at = [...cuts].sort((x, y) => x - y)
+    for (let i = 0; i + 1 < at.length; i++) {
+      const size = scripts.find((c) => c.from <= at[i] && at[i + 1] <= c.to)?.style
+      const style = size ? (s.style ? `${s.style};${size}` : size) : s.style
+      out.push({ ...s, from: at[i], to: at[i + 1], ...(style ? { style } : {}) })
+      if (i > 0 && s.cls?.split(' ').includes('doc-nobreak')) joiners.push(at[i])
+    }
+  }
+  return { segments: out, joiners }
+}
+
+/** A long Han run has a break opportunity after each character. Compress the
+ * glyphs and their advances together (w:w). Negative tracking alone piles
+ * full-width glyphs on top of one another in a condensed heading. */
+function compressedHan(runs: InlineRun[]): Segment[] {
+  const out: Segment[] = []
+  for (const { text, attrs, offset } of runs) {
+    const pct = attrs?.charScalePct
+    if (!pct || pct <= 0 || pct >= 100 || !/^\p{Unified_Ideograph}+$/u.test(text)) continue
+    const scale = pct / 100
+    const spacing = (attrs.charSpacingTwips ?? 0) / 20
+    const style =
+      `width:${scale}em;transform:scaleX(${scale})` + (spacing ? `;margin-right:${spacing}pt` : '')
+    let from = offset
+    for (const ch of text) {
+      const to = from + ch.length
+      out.push({ from, to, cls: 'doc-scaled-han', style })
+      from = to
+    }
+  }
+  return out
+}
+
 export function inlineSegments(p: InlineParagraph): InlineSegments {
   const text = p.runs.map((r) => r.text).join('')
   const segments: Segment[] = []
@@ -462,7 +623,15 @@ export function inlineSegments(p: InlineParagraph): InlineSegments {
   segments.push(...symbolFallbacks(p))
   // a range another rule already wraps (autospace pad, balanced space) keeps that
   // span: the static emitter writes each segment's text once, overlaps would double it
-  segments.push(...subtractOverlaps(csAsciiDigits(p), segments))
+  const csDigits = csAsciiDigits(p)
+  for (const sep of subtractOverlaps(rtlSeparatorSegments(p), segments)) {
+    // a separator inside a number that moved to the ascii face keeps that face
+    const face = csDigits.find((d) => d.from <= sep.from && sep.to <= d.to)
+    segments.push(
+      face ? { ...sep, cls: `${face.cls} ${sep.cls}`, style: `${face.style};${sep.style}` } : sep,
+    )
+  }
+  segments.push(...subtractOverlaps(csDigits, segments))
   if (text.includes(MIDDLE_DOT) || text.includes(' :')) {
     const whole = middleDotNoBreaks(p)
     // a span another rule holds inside a glued range (balanced space) takes the wrap
@@ -483,6 +652,15 @@ export function inlineSegments(p: InlineParagraph): InlineSegments {
   segments.push(
     ...whitespaceRuns(p).filter((w) => !segments.some((s) => s.from < w.to && w.from < s.to)),
   )
+  for (const glyph of subtractOverlaps(compressedHan(p.runs), segments)) segments.push(glyph)
+  const scripts = scriptSizeSegments(p.runs, { ascii: p.inheritedAscii, eastAsia: p.inheritedEa })
+  if (scripts.length > 0) {
+    const sized = withScriptSizes(segments, scripts)
+    segments.length = 0
+    segments.push(...sized.segments, ...subtractOverlaps(scripts, sized.segments))
+    for (const at of sized.joiners) if (!joiners.includes(at)) joiners.push(at)
+    joiners.sort((x, y) => x - y)
+  }
   return { segments, joiners }
 }
 
@@ -500,6 +678,10 @@ export function segmentsOfRun(all: InlineSegments, run: InlineRun): InlineSegmen
 
 export interface RunLike {
   text: string
+  charScalePct?: number | null
+  charSpacingTwips?: number | null
+  fitTextTwips?: number | null
+  eaLayout?: unknown
   image?: unknown
   font?: string | null
   fontAscii?: string | null
@@ -508,7 +690,10 @@ export interface RunLike {
   rawRPr?: string | null
   csFont?: string | null
   cs?: boolean | null
+  rtl?: boolean | null
+  effRtl?: boolean | null
   eastAsiaLang?: string | null
+  vertAlign?: string | null
 }
 
 /** InlineRun list of parsed runs: a run's text precedes its picture, and the picture
@@ -520,9 +705,20 @@ export function inlineRunsOf(runs: readonly RunLike[]): { runs: InlineRun[]; byR
   for (const r of runs) {
     // same gate as the static run span: the cs face applies to rtl runs and complex-script text
     const csFont = r.csFont && (r.cs || textHasComplexScript(r.text)) ? r.csFont : null
+    const rtl = runIsRtl(r)
     const attrs =
-      r.font || r.fontAscii || r.eastAsiaFont || r.rawRPr || csFont || r.eastAsiaLang
+      r.charScalePct ||
+      r.font ||
+      r.fontAscii ||
+      r.eastAsiaFont ||
+      r.rawRPr ||
+      csFont ||
+      r.eastAsiaLang ||
+      rtl ||
+      r.vertAlign
         ? {
+            charScalePct: r.fitTextTwips || r.eaLayout ? null : r.charScalePct,
+            charSpacingTwips: r.charSpacingTwips,
             font: r.font,
             fontAscii: r.fontAscii,
             eastAsiaFont: r.eastAsiaFont,
@@ -530,6 +726,8 @@ export function inlineRunsOf(runs: readonly RunLike[]): { runs: InlineRun[]; byR
             rawRPr: r.rawRPr,
             csFont,
             eaLang: r.eastAsiaLang,
+            rtl,
+            vertAlign: r.vertAlign,
           }
         : null
     const run: InlineRun = { text: r.text, offset, size: r.text.length, attrs }

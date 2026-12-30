@@ -1,3 +1,5 @@
+// theme tokens for update.html's own <style> (light / dark / system)
+import '@onedesk/ui/tokens.css'
 import type { UpdateUiState, UpdateWindowApi } from '../../shared/update-api'
 
 // exposed by src/preload/update.ts

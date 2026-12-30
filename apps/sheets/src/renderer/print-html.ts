@@ -11,6 +11,8 @@ import { htmlLang, type Lang } from '@onedesk/i18n'
 import { columnIndex, columnLabel } from '@onedesk/xlsx-gateway/domain/cell-address'
 
 import type { WorkbookExportPdfRequest } from '../shared/desktop-api'
+import { MAX_PRINT_HTML_CHARS } from '../shared/ipc-channels'
+import { centerAcrossRunEnd, isCenterAcross } from './center-across'
 import type { HeaderFooterParts } from './edit-journal'
 import { expandHeaderFooterCodes } from './print-hf-codes'
 import {
@@ -76,7 +78,11 @@ function printCjkFonts(lang: Lang): string {
   }
 }
 
-const MAX_PRINT_CELLS = 50_000
+/// Cells one print area may lay out. Pages build their HTML lazily and an
+/// export too large for one request goes in parts (printRequestParts), so the
+/// cap bounds the layout itself: Excel prints sheets of tens of thousands of
+/// rows (3,651 rows by 21 columns run to almost 2,000 pages).
+const MAX_PRINT_CELLS = 2_000_000
 
 /**
  * Univer dimension boundary: a corrupt workbook can report NaN/negative
@@ -96,7 +102,15 @@ export interface PrintWorksheet {
   getRowHeight(row: number): number
   getColumnWidth(column: number): number
   /// Hidden rows/columns do not print (Excel); absent in older fakes.
-  getSheet?(): { getRowVisible(row: number): boolean; getColVisible(column: number): boolean }
+  getSheet?(): {
+    getRowVisible(row: number): boolean
+    getColVisible(column: number): boolean
+    getMaxColumns?(): number
+    /// The stored cells, to tell an empty cell without formatting it.
+    getCellMatrix?(): {
+      getRow(row: number): Record<number, StoredCell | null | undefined> | null | undefined
+    }
+  }
   getMergedRanges(): {
     getRow(): number
     getColumn(): number
@@ -113,6 +127,18 @@ export interface PrintWorksheet {
     getValues(): unknown[][]
   }
   getRange(row: number, column: number): { getCellStyleData(): PrintCellStyle | null }
+}
+
+interface StoredCell {
+  readonly s?: unknown
+  readonly v?: unknown
+  readonly p?: unknown
+  readonly f?: unknown
+}
+
+function holdsContent(cell: StoredCell | null | undefined): boolean {
+  if (!cell) return false
+  return (cell.v !== undefined && cell.v !== null && cell.v !== '') || !!cell.p || !!cell.f
 }
 
 /// The IStyleData fields the layout reads (all optional in Univer).
@@ -224,6 +250,9 @@ export interface SheetPrintOptions {
   /// Print this A1 range instead of the sheet's print area (Excel's "Print Selection").
   readonly selection?: string | null
   readonly now?: Date
+  /// Width in points of a text set in a CSS font. With it the default print
+  /// range takes in the columns a text runs into, as Excel's does.
+  readonly measureTextPt?: ((text: string, font: string) => number) | undefined
 }
 
 /// One laid-out page before the job-wide numbering is known.
@@ -263,12 +292,25 @@ export function layoutSheetPrint(
   visuals: PrintVisualSnapshot = { visuals: [], css: '' },
   options: SheetPrintOptions = {},
 ): SheetPrintDocument {
+  const sheet = worksheet.getSheet?.()
+  const rowHeightPt = (row: number): number =>
+    sheet && !sheet.getRowVisible(row) ? 0 : finitePt(worksheet.getRowHeight(row), 20) * 0.75
+  const columnWidthPt = (column: number): number =>
+    sheet && !sheet.getColVisible(column)
+      ? 0
+      : finitePt(worksheet.getColumnWidth(column), 64) * 0.75
   const areas =
     options.selection !== undefined && options.selection !== null
       ? [parseArea(options.selection)]
       : setup.printAreas.length > 0
         ? setup.printAreas.map(parseArea)
-        : [usedArea(worksheet, visuals.visuals)]
+        : [
+            usedArea(worksheet, visuals.visuals, {
+              rowHeightPt,
+              columnWidthPt,
+              measureTextPt: options.measureTextPt,
+            }),
+          ]
   const titleRows = setup.printTitles ? parseTitleRows(setup.printTitles) : null
   const titleColumns = setup.printTitleColumns ? parseTitleColumns(setup.printTitleColumns) : null
   const headings = setup.printHeadings
@@ -283,13 +325,6 @@ export function layoutSheetPrint(
   }
   if (totalCells > MAX_PRINT_CELLS) throw new PrintError(t('appPrintTooLarge'))
 
-  const sheet = worksheet.getSheet?.()
-  const rowHeightPt = (row: number): number =>
-    sheet && !sheet.getRowVisible(row) ? 0 : finitePt(worksheet.getRowHeight(row), 20) * 0.75
-  const columnWidthPt = (column: number): number =>
-    sheet && !sheet.getColVisible(column)
-      ? 0
-      : finitePt(worksheet.getColumnWidth(column), 64) * 0.75
   const headingWidthPt = headings ? HEADING_COLUMN_WIDTH_PT : 0
   const headingHeightPt = headings ? HEADING_ROW_HEIGHT_PT : 0
   const titleRowsHeightPt = spanTotal(titleRows, rowHeightPt)
@@ -345,14 +380,11 @@ export function layoutSheetPrint(
   }
   const pages = planPrintPages(plan)
 
+  // Cell values are read per page, when its body is built (onedesk#2788):
+  // printing one page of a long sheet no longer reads the whole print area.
   const areaData = areas.map((area) => {
-    const rows = area.endRow - area.startRow + 1
-    const columns = area.endColumn - area.startColumn + 1
-    const grid = worksheet.getRange(area.startRow, area.startColumn, rows, columns)
     return {
       area,
-      display: grid.getDisplayValues(),
-      raw: grid.getValues(),
       // Repeated titles print with their merges even when they sit outside
       // the print area.
       merges: mergeMaps(worksheet, {
@@ -366,37 +398,81 @@ export function layoutSheetPrint(
     }
   })
 
-  const displayAt = (data: (typeof areaData)[number], row: number, column: number): string => {
-    const { area } = data
-    if (
-      row >= area.startRow &&
-      row <= area.endRow &&
-      column >= area.startColumn &&
-      column <= area.endColumn
-    ) {
-      return data.display[row - area.startRow]?.[column - area.startColumn] ?? ''
-    }
-    return cellDisplay(worksheet, row, column)
+  /// The body cells of one page, read in one range: the page's rows and
+  /// columns of its print area. Repeated titles outside it are read per cell.
+  interface PageValues {
+    readonly page: PrintPage
+    readonly display: string[][]
+    readonly raw: unknown[][]
   }
-  const rawAt = (data: (typeof areaData)[number], row: number, column: number): unknown => {
-    const { area } = data
-    if (
-      row >= area.startRow &&
-      row <= area.endRow &&
-      column >= area.startColumn &&
-      column <= area.endColumn
-    ) {
-      return data.raw[row - area.startRow]?.[column - area.startColumn]
+  const pageValues = (page: PrintPage): PageValues => {
+    const grid = worksheet.getRange(
+      page.rowStart,
+      page.colStart,
+      page.rowEnd - page.rowStart + 1,
+      page.colEnd - page.colStart + 1,
+    )
+    return { page, display: grid.getDisplayValues(), raw: grid.getValues() }
+  }
+  const inPage = (values: PageValues, row: number, column: number): boolean =>
+    row >= values.page.rowStart &&
+    row <= values.page.rowEnd &&
+    column >= values.page.colStart &&
+    column <= values.page.colEnd
+  const inArea = (area: PrintArea, row: number, column: number): boolean =>
+    row >= area.startRow &&
+    row <= area.endRow &&
+    column >= area.startColumn &&
+    column <= area.endColumn
+  const displayAt = (values: PageValues, row: number, column: number): string =>
+    inPage(values, row, column)
+      ? (values.display[row - values.page.rowStart]?.[column - values.page.colStart] ?? '')
+      : cellDisplay(worksheet, row, column)
+  /// raw values drive number alignment inside the print area, titles there included
+  const rawAt = (
+    data: (typeof areaData)[number],
+    values: PageValues,
+    row: number,
+    column: number,
+  ): unknown => {
+    if (inPage(values, row, column)) {
+      return values.raw[row - values.page.rowStart]?.[column - values.page.colStart]
     }
-    return undefined
+    if (!inArea(data.area, row, column)) return undefined
+    return worksheet.getRange(row, column, 1, 1).getValues()[0]?.[0]
   }
 
   const styleAt = (row: number, column: number): PrintCellStyle | null =>
     worksheet.getRange(row, column).getCellStyleData()
+  const stored = sheet?.getCellMatrix?.()
+  /// First and last column of the row that hold anything; undefined when
+  /// the stored cells cannot be read, null for an empty row.
+  const contentSpan = (row: number): { first: number; last: number } | null | undefined => {
+    if (!stored) return undefined
+    const cells = stored.getRow(row)
+    let first = Infinity
+    let last = -1
+    for (const key in cells) {
+      if (!holdsContent(cells[key as unknown as number])) continue
+      const column = Number(key)
+      if (column < first) first = column
+      if (column > last) last = column
+    }
+    return last < 0 ? null : { first, last }
+  }
+  const emptyAt = (row: number, column: number): boolean =>
+    (stored !== undefined && !holdsContent(stored.getRow(row)?.[column])) ||
+    cellDisplay(worksheet, row, column) === ''
   /// Each shared edge has one owner: the upper/left cell paints it unless
   /// only the lower/right neighbour declares a border there. Page edges are
   /// painted by the cell at the edge; the heading strip supplies the outer
   /// top/left of the first row/column.
+  /// How far a cell's text may run past its own width, in points.
+  interface TextOverflow {
+    readonly ownPt: number
+    readonly leftPt: number
+    readonly rightPt: number
+  }
   interface Neighbours {
     readonly above: number | null
     readonly below: number | null
@@ -405,15 +481,40 @@ export function layoutSheetPrint(
   }
   const cell = (
     data: (typeof areaData)[number],
+    values: PageValues,
     row: number,
     column: number,
     span: string,
     heightPt: number,
     near: Neighbours,
+    overflow?: TextOverflow,
+    mergeEnd?: { readonly row: number; readonly column: number },
+    carried = '',
   ): string => {
-    const style = styleAt(row, column)
-    const text = displayAt(data, row, column)
-    const align = style?.vt === 1 ? 'flex-start' : style?.vt === 2 ? 'center' : 'flex-end'
+    const own = styleAt(row, column)
+    // a merge keeps its far borders on the cells along its right and bottom
+    // sides, not on the anchor
+    const style =
+      mergeEnd && (mergeEnd.row !== row || mergeEnd.column !== column)
+        ? {
+            ...own,
+            bd: {
+              ...own?.bd,
+              r: borderEdge(styleAt(row, mergeEnd.column), 'r') ?? own?.bd?.r ?? null,
+              b: borderEdge(styleAt(mergeEnd.row, column), 'b') ?? own?.bd?.b ?? null,
+            },
+          }
+        : own
+    const text = displayAt(values, row, column)
+    // wrapped text taller than its row keeps its first lines, as in Excel
+    const align =
+      style?.vt === 1
+        ? 'flex-start'
+        : style?.vt === 2
+          ? 'center'
+          : style?.tb === 3
+            ? 'safe flex-end'
+            : 'flex-end'
     const custom = (r: number | null, c: number | null, edge: 't' | 'b' | 'l' | 'r'): boolean =>
       r !== null && c !== null && borderEdge(styleAt(r, c), edge) !== undefined
     const edges = {
@@ -429,16 +530,32 @@ export function layoutSheetPrint(
         borderEdge(style, 'b') !== undefined || (gridlines && !custom(near.below, column, 't')),
       right: borderEdge(style, 'r') !== undefined || (gridlines && !custom(row, near.rightOf, 'l')),
     }
+    // text running over the empty cells beside it: the box widens over them
+    // and the cell lets it out, clipped at the first cell that holds a value
+    const spill = overflow
+      ? `;width:${round(overflow.ownPt + overflow.leftPt + overflow.rightPt)}pt` +
+        (overflow.leftPt > 0 ? `;margin-left:-${round(overflow.leftPt)}pt` : '')
+      : ''
+    const raw = rawAt(data, values, row, column)
+    const css = cellCss(style, raw, gridlines, edges)
+    // right-aligned text too long for its box keeps its end, as in Excel: a
+    // line longer than its block would run out to the right instead
+    const fromRight = style?.ht === 3 && style.tb !== 3 && typeof raw === 'string'
     return (
-      `<td${span} style="${cellCss(style, rawAt(data, row, column), gridlines, edges)}">` +
+      `<td${span} style="${css}${overflow || carried ? ';overflow:visible' : ''}">` +
+      carried +
       // data-rc names the cell for Page Layout's clicks; print and PDF ignore it
-      `<div class="c" data-rc="${row}:${column}" style="height:${round(heightPt)}pt;align-items:${align}"><span>${escapeHtml(text)}</span></div></td>`
+      `<div class="c" data-rc="${row}:${column}" style="height:${round(heightPt)}pt;align-items:${align}${spill}${fromRight ? ';justify-content:flex-end' : ''}">` +
+      `<span${fromRight ? ' style="flex:none;width:auto"' : ''}>${escapeHtml(text)}</span></div></td>`
     )
   }
 
-  const records: SheetPrintPageRecord[] = pages.map((page) => {
-    const data = areaData[page.area]
-    if (!data) throw new PrintError(t('appPrintNothing'))
+  if (pages.some((page) => !areaData[page.area])) throw new PrintError(t('appPrintNothing'))
+  /// One page's table and overlays, built only when the page is printed or
+  /// previewed: a selection of pages builds just those (onedesk#2788).
+  const pageBody = (page: PrintPage): string => {
+    const data = areaData[page.area]!
+    const values = pageValues(page)
     const pageRows = bodyRows({ ...data.area, startRow: page.rowStart, endRow: page.rowEnd }, plan)
     const pageColumns = bodyColumns(
       { ...data.area, startColumn: page.colStart, endColumn: page.colEnd },
@@ -450,6 +567,36 @@ export function layoutSheetPrint(
       : []
     const allColumns = [...titleColumnList, ...pageColumns]
     const printedColumns = new Set(allColumns)
+    const firstBody = titleColumnList.length
+    /// The text cell beside the page whose text runs on into it: the first
+    /// cell that holds anything on that side, when it is text aligned to
+    /// run this way. `gapPt` is the empty stretch between it and the page.
+    const textBeside = (row: number, step: 1 | -1) => {
+      let gapPt = 0
+      for (
+        let c = (step === -1 ? page.colStart : page.colEnd) + step;
+        c >= data.area.startColumn && c <= data.area.endColumn;
+        c += step
+      ) {
+        const key = `${row}:${c}`
+        if (data.merges.covered.has(key) || data.merges.anchors.has(key)) return null
+        if (titleColumns && c >= titleColumns.start && c <= titleColumns.end) return null
+        if (emptyAt(row, c)) {
+          gapPt += columnWidthPt(c)
+          continue
+        }
+        const ownPt = columnWidthPt(c)
+        if (ownPt <= 0) return null
+        const raw = worksheet.getRange(row, c, 1, 1).getValues()[0]?.[0]
+        if (typeof raw !== 'string' || raw === '') return null
+        const style = styleAt(row, c)
+        if (style?.tb === 2 || style?.tb === 3) return null
+        const ht = printAlign(style)
+        if (step === -1 ? ht === 2 || ht === 3 : ht !== 3) return null
+        return { text: cellDisplay(worksheet, row, c), style, ownPt, gapPt }
+      }
+      return null
+    }
     const printedRows = [...titleRowList, ...pageRows]
 
     const colgroup =
@@ -469,6 +616,101 @@ export function layoutSheetPrint(
         printedRows[printedRows.indexOf(last) + 1] ?? null
       const columnAfter = (last: number): number | null =>
         allColumns[allColumns.indexOf(last) + 1] ?? null
+      // Excel prints a text value over the empty cells beside it (left-aligned
+      // text to the right, right-aligned to the left, centred to both sides)
+      // up to the first cell that holds a value; numbers, wrapped or clipped
+      // text and merged cells keep to their own box
+      const blank = allColumns.map((c) => {
+        const k = `${row}:${c}`
+        return (
+          !data.merges.covered.has(k) &&
+          !data.merges.anchors.has(k) &&
+          displayAt(values, row, c) === ''
+        )
+      })
+      const runOfBlanks = (from: number, step: 1 | -1): number => {
+        let width = 0
+        for (let i = from + step; i >= 0 && i < allColumns.length && blank[i]; i += step) {
+          width += columnWidthPt(allColumns[i] as number)
+        }
+        return width
+      }
+      const overflowAt = (column: number, index: number): TextOverflow | undefined => {
+        if (blank[index]) return undefined
+        const raw = rawAt(data, values, row, column)
+        const style = styleAt(row, column)
+        const ownPt = columnWidthPt(column)
+        if (isCenterAcross(style)) {
+          // Center Across Selection: whatever the value, the box is the run
+          // of blank cells after it that carry the alignment too
+          const end = centerAcrossRunEnd(
+            index,
+            allColumns.length - 1,
+            (next) => blank[next] === true && isCenterAcross(styleAt(row, allColumns[next]!)),
+          )
+          let across = 0
+          for (let i = index + 1; i <= end; i += 1) across += columnWidthPt(allColumns[i]!)
+          if (across > 0) return { ownPt, leftPt: 0, rightPt: across }
+        }
+        if (typeof raw !== 'string' || raw === '') return undefined
+        if (style?.tb === 2 || style?.tb === 3) return undefined
+        const right = runOfBlanks(index, 1)
+        const left = runOfBlanks(index, -1)
+        const ht = printAlign(style)
+        const reach =
+          ht === 3
+            ? { leftPt: left, rightPt: 0 }
+            : ht === 2
+              ? { leftPt: Math.min(left, right), rightPt: Math.min(left, right) }
+              : { leftPt: 0, rightPt: right }
+        return reach.leftPt > 0 || reach.rightPt > 0 ? { ownPt, ...reach } : undefined
+      }
+      // A text that starts on the page beside this one runs on over the
+      // empty cells here: Excel splits it at the page edge. Centred text
+      // stays cut there.
+      const carried = new Map<number, string>()
+      const carry = (step: 1 | -1): void => {
+        const edge = step === -1 ? firstBody : allColumns.length - 1
+        if (pageColumns.length === 0 || !blank[edge]) return
+        const outer = step === -1 ? page.colStart : page.colEnd
+        if (outer === (step === -1 ? data.area.startColumn : data.area.endColumn)) return
+        const held = contentSpan(row)
+        if (held === null) return
+        if (held && (step === -1 ? held.first >= outer : held.last <= outer)) return
+        const beside = textBeside(row, step)
+        if (!beside) return
+        // from the far end of the text's own box to the page edge
+        const offPt = beside.gapPt + beside.ownPt - 2
+        if (
+          options.measureTextPt &&
+          options.measureTextPt(beside.text, printFont(beside.style)) <= offPt
+        )
+          return
+        let runPt = 0
+        let first = edge
+        for (let i = edge; i >= firstBody && i < allColumns.length && blank[i]; i -= step) {
+          runPt += columnWidthPt(allColumns[i] as number)
+          first = Math.min(first, i)
+        }
+        const vertical =
+          beside.style?.vt === 1 ? 'flex-start' : beside.style?.vt === 2 ? 'center' : 'flex-end'
+        const css = [
+          'position:absolute;pointer-events:none;padding:0;white-space:pre',
+          `height:${round(heightPt)}pt;width:${round(runPt)}pt;align-items:${vertical}`,
+          `justify-content:${step === -1 ? 'flex-start' : 'flex-end'}`,
+          // every font property, or the empty cell it lands in would lend its own
+          `font:${printFont(beside.style)};line-height:1.2`,
+          `color:${beside.style?.cl?.rgb ? cssColor(beside.style.cl.rgb) : '#000'}`,
+          ...textDecorationRules(beside.style),
+        ].join(';')
+        const box =
+          `<div class="c" style="${css}">` +
+          `<span style="flex:none;width:auto;margin-${step === -1 ? 'left' : 'right'}:-${round(offPt)}pt">` +
+          `${escapeHtml(beside.text)}</span></div>`
+        carried.set(first, (carried.get(first) ?? '') + box)
+      }
+      carry(-1)
+      carry(1)
       allColumns.forEach((column, index) => {
         const key = `${row}:${column}`
         const near = {
@@ -481,7 +723,7 @@ export function layoutSheetPrint(
         if (coveredBy !== undefined) {
           const [anchorRow, anchorColumn] = coveredBy
           if (inSection.has(anchorRow) && printedColumns.has(anchorColumn)) return
-          cells.push(cell(data, row, column, '', heightPt, near))
+          cells.push(cell(data, values, row, column, '', heightPt, near))
           return
         }
         const anchor = data.merges.anchors.get(key)
@@ -496,16 +738,35 @@ export function layoutSheetPrint(
           cells.push(
             cell(
               data,
+              values,
               row,
               column,
               ` rowspan="${spannedRows.length}" colspan="${spannedColumns.length}"`,
               spanned,
               { ...near, below: rowAfter(lastRow), rightOf: columnAfter(lastColumn) },
+              undefined,
+              {
+                row: pastHidden(lastRow, row + anchor.rows, rowHeightPt),
+                column: pastHidden(lastColumn, column + anchor.columns, columnWidthPt),
+              },
             ),
           )
           return
         }
-        cells.push(cell(data, row, column, '', heightPt, near))
+        cells.push(
+          cell(
+            data,
+            values,
+            row,
+            column,
+            '',
+            heightPt,
+            near,
+            overflowAt(column, index),
+            undefined,
+            carried.get(index),
+          ),
+        )
       })
       return `<tr style="height:${round(heightPt)}pt">${cells.join('')}</tr>`
     }
@@ -557,7 +818,18 @@ export function layoutSheetPrint(
     // columns inflate, empty ones shrink). The width is the colgroup sum.
     const tableWidthPt = round(originLeft + bodyWidthPt)
     const table = `<table style="width:${tableWidthPt}pt">${colgroup}<thead>${head.join('')}</thead><tbody>${body.join('')}</tbody></table>`
-    return { body: table + overlayLayer, page }
+    return table + overlayLayer
+  }
+
+  const records: SheetPrintPageRecord[] = pages.map((page) => {
+    let body: string | undefined
+    return {
+      page,
+      get body() {
+        body ??= pageBody(page)
+        return body
+      },
+    }
   })
 
   return {
@@ -805,6 +1077,83 @@ function pictureHtml(picture: HeaderFooterPictureImage, scale: number): string {
 
 /// The export/print request for a job: the paper of the first sheet seeds
 /// the dialog, the pages carry their own size via @page rules.
+/// HTML one export request carries at most: well under the IPC cap
+/// (workbookExportPdfRequestSchema html), with room for the page frames,
+/// header/footer and stylesheet around the page bodies.
+export const MAX_EXPORT_PART_CHARS = 8_000_000
+
+/// The job as consecutive export requests, each under `maxChars` of page
+/// HTML: one request when the whole job fits, as before; otherwise runs of
+/// whole pages (a page is never split, and page numbers still count the
+/// whole job). The main process joins the parts' PDFs in order.
+export function printRequestParts(
+  documents: readonly SheetPrintDocument[],
+  fileName: string,
+  maxChars = MAX_EXPORT_PART_CHARS,
+  include: (jobPage: number) => boolean = () => true,
+): WorkbookExportPdfRequest[] {
+  // the pages the job prints, by their number in the whole job
+  let jobPage = 0
+  const sizes = documents
+    .flatMap((document) =>
+      document.pages.map((record, pageIndex) => {
+        jobPage += 1
+        const variant = pageVariant(document.headerFooter, pageIndex, jobPage)
+        return {
+          page: jobPage,
+          size: record.body.length + PAGE_FRAME_CHARS + pictureChars(document.pictures, variant),
+        }
+      }),
+    )
+    .filter(({ page }) => include(page))
+  const total = sizes.reduce((sum, { size }) => sum + size, 0)
+  if (total <= maxChars) return [printRequest(documents, fileName, include)]
+  const ranges: Array<readonly [number, number]> = []
+  let start = sizes[0]?.page ?? 1
+  let last = start
+  let filled = 0
+  for (const { page, size } of sizes) {
+    if (filled > 0 && filled + size > maxChars) {
+      ranges.push([start, last])
+      start = page
+      filled = 0
+    }
+    filled += size
+    last = page
+  }
+  ranges.push([start, last])
+  return ranges.map(([first, end]) =>
+    printRequest(documents, fileName, (page) => page >= first && page <= end && include(page)),
+  )
+}
+
+/// The job as the one request the system print takes. Printing has no parts to
+/// join, so a job past the request cap is refused as too large.
+export function wholePrintRequest(
+  documents: readonly SheetPrintDocument[],
+  fileName: string,
+  include?: (jobPage: number) => boolean,
+): WorkbookExportPdfRequest {
+  const request = printRequest(documents, fileName, include)
+  if (request.html.length > MAX_PRINT_HTML_CHARS) throw new PrintError(t('appPrintTooLarge'))
+  return request
+}
+
+/// The header and footer pictures a page of this variant carries: each is
+/// written into every page that shows it, as a data URL.
+function pictureChars(pictures: HeaderFooterPictures, variant: PageVariant): number {
+  let chars = 0
+  for (const kind of ['header', 'footer'] as const) {
+    for (const picture of Object.values(sectionPictures(pictures, kind, variant))) {
+      chars += picture?.dataUrl.length ?? 0
+    }
+  }
+  return chars
+}
+
+/// A page's markup beyond its body (pageHtml's frame and header/footer text).
+const PAGE_FRAME_CHARS = 2_000
+
 export function printRequest(
   documents: readonly SheetPrintDocument[],
   fileName: string,
@@ -841,15 +1190,114 @@ export function buildSheetPrintPayload(
   )
 }
 
-/// Excel's default print range covers the cells and the drawings over them.
-function usedArea(worksheet: PrintWorksheet, visuals: readonly PrintVisual[]): PrintArea {
+/// Excel's default print range covers the cells, the drawings over them, and
+/// the columns a text runs into past the last used one.
+function usedArea(
+  worksheet: PrintWorksheet,
+  visuals: readonly PrintVisual[],
+  text: TextReachInput,
+): PrintArea {
+  const endRow = Math.max(worksheet.getLastRow(), 0, ...visuals.map((visual) => visual.toRow))
+  const lastColumn = Math.max(worksheet.getLastColumn(), 0)
+  const reach = textReachColumn(worksheet, endRow, lastColumn, text)
   return {
     startRow: 0,
     startColumn: 0,
-    endRow: Math.max(worksheet.getLastRow(), 0, ...visuals.map((visual) => visual.toRow)),
-    endColumn: Math.max(worksheet.getLastColumn(), 0, ...visuals.map((visual) => visual.toColumn)),
+    endRow,
+    endColumn: Math.max(
+      (endRow + 1) * (reach + 1) > MAX_PRINT_CELLS ? lastColumn : reach,
+      ...visuals.map((visual) => visual.toColumn),
+    ),
   }
 }
+
+interface TextReachInput {
+  readonly rowHeightPt: (row: number) => number
+  readonly columnWidthPt: (column: number) => number
+  readonly measureTextPt: SheetPrintOptions['measureTextPt']
+}
+
+/// The last column that the text of a row's last cell reaches. Only that
+/// cell has nothing after it to stop its text.
+function textReachColumn(
+  worksheet: PrintWorksheet,
+  endRow: number,
+  lastColumn: number,
+  { rowHeightPt, columnWidthPt, measureTextPt }: TextReachInput,
+): number {
+  const sheet = worksheet.getSheet?.()
+  const stored = sheet?.getCellMatrix?.()
+  if (!measureTextPt || !sheet || !stored) return lastColumn
+  // the layout refuses a range this large whatever its width
+  if ((endRow + 1) * (lastColumn + 1) > MAX_PRINT_CELLS) return lastColumn
+  const maxColumn = (sheet.getMaxColumns?.() ?? lastColumn + 1) - 1
+  let merges: ReturnType<PrintWorksheet['getMergedRanges']> | undefined
+  const widths = new Map<number, number>()
+  // font size by style id: tells a text too short to leave its cell without
+  // asking the facade for each row
+  const sizes = new Map<string, number>()
+  let reach = lastColumn
+  const lastRow = worksheet.getLastRow()
+  for (let row = 0; row <= lastRow; row += 1) {
+    const cells = stored.getRow(row)
+    if (!cells) continue
+    let column = -1
+    for (const key in cells) {
+      const index = Number(key)
+      if (index > column && holdsContent(cells[index])) column = index
+    }
+    const cell = cells[column]
+    if (!cell || typeof cell.v === 'number' || typeof cell.v === 'boolean') continue
+    let ownPt = widths.get(column)
+    if (ownPt === undefined) widths.set(column, (ownPt = columnWidthPt(column)))
+    if (ownPt <= 0) continue
+    const styleId = typeof cell.s === 'string' ? cell.s : undefined
+    const knownSize = styleId === undefined ? undefined : sizes.get(styleId)
+    if (
+      knownSize !== undefined &&
+      typeof cell.v === 'string' &&
+      !cell.p &&
+      cell.v.length * knownSize * MAX_GLYPH_EM + 4 <= ownPt
+    )
+      continue
+    const style = worksheet.getRange(row, column).getCellStyleData()
+    if (styleId !== undefined) sizes.set(styleId, style?.fs ?? 11)
+    if (style?.tb === 2 || style?.tb === 3 || style?.ht === 3) continue
+    if (rowHeightPt(row) <= 0) continue
+    const range = worksheet.getRange(row, column, 1, 1)
+    const raw = range.getValues()[0]?.[0]
+    if (typeof raw !== 'string' || raw === '') continue
+    const display = range.getDisplayValues()[0]?.[0] ?? ''
+    if (display.length * (style?.fs ?? 11) * MAX_GLYPH_EM + 4 <= ownPt) continue
+    const widthPt = measureTextPt(display, printFont(style)) + 4
+    let pastPt = printAlign(style) === 2 ? (widthPt - ownPt) / 2 : widthPt - ownPt
+    if (pastPt <= 0) continue
+    merges ??= worksheet.getMergedRanges()
+    const merged = merges.some(
+      (merge) =>
+        row >= merge.getRow() &&
+        row < merge.getRow() + merge.getHeight() &&
+        column >= merge.getColumn() &&
+        column < merge.getColumn() + merge.getWidth(),
+    )
+    if (merged) continue
+    // hidden columns take none of the text and are not worth growing over
+    let end = column
+    for (let next = column + 1; pastPt > 0 && next <= maxColumn; next += 1) {
+      const widthPt = columnWidthPt(next)
+      if (widthPt <= 0) continue
+      end = next
+      pastPt -= widthPt
+    }
+    reach = Math.max(reach, end)
+    if (reach >= maxColumn) break
+  }
+  return reach
+}
+
+/// No run of text is wider than this many ems a character: a text shorter
+/// than its cell by this measure fits without being measured.
+const MAX_GLYPH_EM = 1.5
 
 /// The snapshot at its anchor. Columns are laid out at px × 0.75 pt, which
 /// is one CSS px per sheet px, so the clone keeps its px box inside a box of
@@ -919,6 +1367,14 @@ function offsets(
   return result
 }
 
+/// The merge's own last row or column when everything after `last` in it is
+/// hidden: the printed edge is then the merge's edge. A merge that goes on
+/// visibly (next page, outside the area) is cut at `last`.
+function pastHidden(last: number, end: number, sizePt: (index: number) => number): number {
+  for (let index = last + 1; index < end; index++) if (sizePt(index) > 0) return last
+  return end - 1
+}
+
 /// Merge anchors, and the cells each merge covers. Only covered cells inside
 /// `area` are recorded: the layout looks cells up within it alone, so a
 /// one-cell print inside a 400 x 400 merge stays one entry instead of 159,999
@@ -953,40 +1409,25 @@ function cellDisplay(worksheet: PrintWorksheet, row: number, column: number): st
 /// Borders paint as inset shadows (no layout share, unlike CSS borders, so
 /// the planned row heights hold); `edges` says which of the cell's four
 /// edges it owns.
+function printAlign(style: PrintCellStyle | null | undefined): number | undefined {
+  return isCenterAcross(style) ? 2 : style?.ht
+}
+
 function cellCss(
   style: PrintCellStyle | null,
   rawValue: unknown,
   gridlines: boolean,
   edges: { top: boolean; bottom: boolean; left: boolean; right: boolean },
 ): string {
-  const rules: string[] = []
-  if (style?.bl === 1) rules.push('font-weight:700')
-  if (style?.it === 1) rules.push('font-style:italic')
-  const decorations = [
-    style?.ul?.s === 1 ? 'underline' : '',
-    style?.st?.s === 1 ? 'line-through' : '',
-  ].filter(Boolean)
-  if (decorations.length > 0) rules.push(`text-decoration:${decorations.join(' ')}`)
-  // Univer TextDecoration.DOUBLE = 10
-  if (style?.ul?.s === 1 && style?.ul?.t === 10) rules.push('text-decoration-style:double')
-  if (style?.fs) rules.push(`font-size:${round(style.fs)}pt`)
-  // a font name comes straight from styles.xml; anything outside the whitelist could
-  // close the style attribute and inject markup into the exported page
-  const family = style?.ff?.replace(/[^\p{L}\p{N} \-_.]/gu, '')
-  // fallbacks mirror the body stack: an uninstalled family (e.g. Aptos)
-  // must not drop to the browser's serif default in the exported page
-  if (family)
-    rules.push(
-      `font-family:'${family}',Calibri,'Helvetica Neue',Arial,${printCjkFonts(getLang())},sans-serif`,
-    )
-  if (style?.cl?.rgb) rules.push(`color:${cssColor(style.cl.rgb)}`)
+  const rules = textRules(style)
   if (style?.bg?.rgb) rules.push(`background:${cssColor(style.bg.rgb)}`)
+  const ht = printAlign(style)
   const align =
-    style?.ht === 1
+    ht === 1
       ? 'left'
-      : style?.ht === 2
+      : ht === 2
         ? 'center'
-        : style?.ht === 3
+        : ht === 3
           ? 'right'
           : typeof rawValue === 'number'
             ? 'right'
@@ -994,7 +1435,11 @@ function cellCss(
               ? 'center'
               : 'left'
   rules.push(`text-align:${align}`)
-  rules.push(style?.tb === 3 ? 'white-space:pre-wrap;word-break:break-word' : 'white-space:pre')
+  rules.push(
+    style?.tb === 3 && !isCenterAcross(style)
+      ? 'white-space:pre-wrap;word-break:break-word'
+      : 'white-space:pre',
+  )
   const shadows: string[] = []
   const edge = (
     key: 't' | 'b' | 'l' | 'r',
@@ -1016,6 +1461,51 @@ function cellCss(
   edge('r', edges.right, (width) => `-${width}pt 0`)
   if (shadows.length > 0) rules.push(`box-shadow:${shadows.join(',')}`)
   return rules.join(';')
+}
+
+// a font name comes straight from styles.xml; anything outside the whitelist could
+// close the style attribute and inject markup into the exported page
+function fontFamily(style: PrintCellStyle | null): string | undefined {
+  return style?.ff?.replace(/[^\p{L}\p{N} \-_.]/gu, '') || undefined
+}
+
+// fallbacks mirror the body stack: an uninstalled family (e.g. Aptos)
+// must not drop to the browser's serif default in the exported page
+function fontStack(family: string | undefined): string {
+  return `${family ? `'${family}',` : ''}Calibri,'Helvetica Neue',Arial,${printCjkFonts(getLang())},sans-serif`
+}
+
+function textDecorationRules(style: PrintCellStyle | null): string[] {
+  const rules: string[] = []
+  const decorations = [
+    style?.ul?.s === 1 ? 'underline' : '',
+    style?.st?.s === 1 ? 'line-through' : '',
+  ].filter(Boolean)
+  if (decorations.length > 0) rules.push(`text-decoration:${decorations.join(' ')}`)
+  // Univer TextDecoration.DOUBLE = 10
+  if (style?.ul?.s === 1 && style?.ul?.t === 10) rules.push('text-decoration-style:double')
+  return rules
+}
+
+/// The font and colour of a cell's text.
+function textRules(style: PrintCellStyle | null): string[] {
+  const rules: string[] = []
+  if (style?.bl === 1) rules.push('font-weight:700')
+  if (style?.it === 1) rules.push('font-style:italic')
+  rules.push(...textDecorationRules(style))
+  if (style?.fs) rules.push(`font-size:${round(style.fs)}pt`)
+  const family = fontFamily(style)
+  if (family) rules.push(`font-family:${fontStack(family)}`)
+  if (style?.cl?.rgb) rules.push(`color:${cssColor(style.cl.rgb)}`)
+  return rules
+}
+
+/// The cell's font as a CSS font shorthand, as the page sets it.
+function printFont(style: PrintCellStyle | null): string {
+  return (
+    `${style?.it === 1 ? 'italic ' : ''}${style?.bl === 1 ? '700 ' : ''}` +
+    `${round(style?.fs ?? 11)}pt ${fontStack(fontFamily(style))}`
+  )
 }
 
 function cssColor(rgb: string): string {

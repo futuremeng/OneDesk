@@ -20,6 +20,7 @@ export default defineConfig({
         here,
         '../pptx-engine/src/chart-workbook.ts',
       ),
+      '@onedesk/pptx-engine/chart-part': resolve(here, '../pptx-engine/src/chart-part.ts'),
       '@onedesk/pptx-engine/chartex-build': resolve(here, '../pptx-engine/src/chartex-build.ts'),
       '@onedesk/pptx-engine': resolve(here, '../pptx-engine/src/index.ts'),
       '@onedesk/pptx-render': resolve(here, '../pptx-render/src/index.ts'),

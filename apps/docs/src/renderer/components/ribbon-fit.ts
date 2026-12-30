@@ -1,46 +1,57 @@
+import {
+  MAX_CARDS,
+  MIN_CARDS,
+  STRIP_GAP,
+  STYLE_CARD,
+  STYLE_FRAME,
+} from '@onedesk/ui/ribbon-metrics'
+import { canTake, FIT_ATTR } from '@onedesk/ui/ribbon-group-fit'
 import { wrapBigCaptions } from './ribbon-caption-wrap'
 
 /**
- * Word keeps the ribbon inside the window by taking each group down a ladder
- * as the window narrows: full-height buttons, then a stack of small captioned
- * controls, then icons alone, and at last one menu button named after the
- * group. Which step comes first is Word's own table, written as ranks in one
- * number space per tab: `data-wide` (buttons to a stack) and `data-collapse`
- * (captions to icons) on a stack, `data-icon` on a big button that goes
- * straight to its icon, `data-drop` on a control that leaves the ribbon, and
- * `data-menu` on a group that becomes a menu button. `data-tight` ranks a
- * group Word does not have, whose big buttons give up their captions. Stacks
- * without a rank lose their captions from the right, after the ranks below
- * UNRANKED.
+ * The ribbon stays usable in a narrow window by giving up captions, never
+ * commands, in Word's order:
+ *
+ * 1. Spacing goes first: the cells between groups shrink to their minimum (CSS,
+ *    see .ribbon-sep), then the band goes tight (BAND_TIGHT): narrower icon
+ *    buttons, gaps and paddings. Where everything fits it is never set.
+ * 2. Small controls lose their captions. A row of buttons first folds into a
+ *    stack of small captioned controls (`data-wide`), then a stack shows icons
+ *    alone (`data-collapse`). The ranks on those attributes are Word's own
+ *    table, one number space per tab; stacks without a rank go from the right,
+ *    after the ranks below UNRANKED.
+ * 3. The cells between groups squeeze to their narrowest (BAND_SNUG): the last
+ *    room spacing can give before any big caption has to go.
+ * 4. Groups fold into one button each, named after the group, from the right
+ *    (@onedesk/ui RibbonGroup), as Word's do. A big glyph never loses its
+ *    caption.
+ *
+ * The style cards on Home come and go before all of this (styleCardRoom). A
+ * band that still does not fit scrolls sideways, with an arrow at the edge
+ * that hides commands (@onedesk/ui RibbonEdgeScroll).
  */
 
 const WIDE = 'rb-col-wide'
 const TIGHT = 'rb-col-tight'
-const BIG_TIGHT = 'rb-big-tight'
-const GONE = 'rb-fit-gone'
-const GROUP_TIGHT = 'rb-group-tight'
-export const GROUP_MENU = 'rb-group-menu'
+const BAND_TIGHT = 'rb-band-tight'
+const BAND_SNUG = 'rb-band-snug'
 const WIDE_CAPTION = `.${WIDE} .rb-small-label`
 const UNRANKED = 1000
 const fitted = new WeakMap<HTMLElement, string>()
 
 export interface FitStep {
   el: HTMLElement
-  to: 'stack' | 'icons' | 'icon' | 'tight' | 'gone' | 'menu'
+  to: 'stack' | 'icons'
 }
 
 /** the steps down the ladder in the order they are taken */
 export function fitSteps(els: HTMLElement[]): FitStep[] {
   const rank = (value: string | undefined) => Number(value ?? UNRANKED)
-  // at one rank: buttons to stacks, captions to icons, and only then a whole group
-  const weight = { stack: 0, icons: 1, icon: 1, tight: 1, gone: 2, menu: 3 }
+  // at one rank: buttons to stacks, then captions to icons
+  const weight = { stack: 0, icons: 1 }
   return els
     .flatMap((el, index): (FitStep & { index: number; at: number })[] => {
-      const { wide, collapse, icon, drop, menu, tight } = el.dataset
-      if (menu) return [{ el, to: 'menu', index, at: rank(menu) }]
-      if (icon) return [{ el, to: 'icon', index, at: rank(icon) }]
-      if (drop) return [{ el, to: 'gone', index, at: rank(drop) }]
-      if (tight) return [{ el, to: 'tight', index, at: rank(tight) }]
+      const { wide, collapse } = el.dataset
       // a stack has to be a stack before it can lose its captions
       const icons = {
         el,
@@ -57,24 +68,48 @@ export function fitSteps(els: HTMLElement[]): FitStep[] {
     .map(({ el, to }) => ({ el, to }))
 }
 
-const RANKED = '[data-icon], [data-drop], .ribbon-group[data-menu], .ribbon-group[data-tight]'
-
 export function fitRibbon(body: HTMLElement): void {
   // in document order, which is what "from the right" is counted in
-  const rungs = [...body.querySelectorAll<HTMLElement>(`.rb-col, ${RANKED}`)].filter(
-    (el) => el.matches(RANKED) || el.querySelector('.rb-small-label'),
+  // a check box without its name says nothing: those columns only ever fold with their group
+  const stacks = [...body.querySelectorAll<HTMLElement>('.rb-col:not(.rb-check-col)')].filter(
+    (el) => el.querySelector('.rb-small-label'),
   )
-  const ranked = rungs.filter((el) => el.matches(RANKED))
-  const stacks = rungs.filter((el) => !el.matches(RANKED))
-  const groups = [...body.querySelectorAll<HTMLElement>('.ribbon-group')].filter((group) =>
-    group.querySelector('.rb-big'),
-  )
+  const groups = [...body.querySelectorAll<HTMLElement>('.ribbon-group[data-ribbon-group]')]
   // the compact ribbon has no captions to give up
   const compact = !!body.closest('.ribbon-compact')
-  const state = `${body.clientWidth}|${compact}|${stacks.length}|${ranked.length}|${groups.length}|${body.textContent?.length}`
+  const state = `${body.clientWidth}|${compact}|${stacks.length}|${groups.length}|${body.textContent?.length}`
   if (fitted.get(body) === state) return
   fitted.set(body, state)
   const captions = (stack: HTMLElement) => stack.querySelectorAll<HTMLElement>('.rb-small-label')
+  for (const stack of stacks) {
+    stack.classList.remove(TIGHT)
+    stack.classList.toggle(WIDE, !compact && !!stack.dataset.wide)
+    if (compact) for (const caption of captions(stack)) caption.style.maxWidth = ''
+  }
+  for (const group of groups) group.removeAttribute(FIT_ATTR)
+  body.classList.remove(BAND_TIGHT, BAND_SNUG)
+  if (compact) return
+  wrapBigCaptions(body, WIDE_CAPTION)
+  // spacing before captions: tight metrics often make room for every caption
+  if (body.scrollWidth > body.clientWidth) body.classList.add(BAND_TIGHT)
+  const fits = () => body.scrollWidth <= body.clientWidth
+  for (const { el, to } of fitSteps(stacks)) {
+    if (fits()) return
+    el.classList.remove(WIDE)
+    if (to === 'icons') el.classList.add(TIGHT)
+    for (const caption of captions(el)) caption.style.maxWidth = ''
+  }
+  if (fits()) return
+  body.classList.add(BAND_SNUG)
+  // Word keeps Styles in the open longest
+  const last = (group: HTMLElement) => Number(group.matches('.ribbon-group-styles'))
+  for (const group of groups.reverse().sort((a, b) => last(a) - last(b))) {
+    if (fits()) return
+    if (!canTake(group, 'fold')) continue
+    const width = group.offsetWidth
+    group.setAttribute(FIT_ATTR, 'fold')
+    if (group.offsetWidth >= width) group.removeAttribute(FIT_ATTR)
+
   try {
     for (const stack of stacks) {
       stack.classList.remove(TIGHT)
@@ -101,33 +136,19 @@ export function fitRibbon(body: HTMLElement): void {
         for (const inner of el.querySelectorAll(`.${TIGHT}, .${BIG_TIGHT}`))
           inner.classList.remove(TIGHT, BIG_TIGHT)
       } else {
-        el.classList.remove(WIDE)
-        for (const caption of captions(el)) caption.style.maxWidth = ''
       }
-    }
     // nothing left on the ladder: the big buttons still showing give up their captions, from the right
     for (const group of groups.reverse()) {
-      if (body.scrollWidth <= body.clientWidth) return
       if (group.classList.contains(GROUP_MENU)) continue
       group.classList.add(GROUP_TIGHT)
-    }
   } finally {
     // the big captions wrap by the layout the steps just chose: a wide stack
     // keeps its neighbour's caption on one line (nowrap in styles.css), and
     // stepping down hands it back its two lines. A step only moves classes,
     // never renders, so re-measure here — a resize alone would otherwise
     // leave the width chosen for the previous layout clipping the caption.
-    wrapBigCaptions(body)
-  }
+    wrapBigCaptions(body)  }
 }
-
-/** a style card and the gap after it */
-const STYLE_CARD = 77
-/** the opener at the end of the cards, and what separates it from them */
-const STYLE_MORE = 18
-const STRIP_GAP = 7
-/** Word shows its Styles button rather than a card or two */
-const MIN_CARDS = 3
 
 /**
  * How many style cards fit in place of the Styles button without making the ribbon
@@ -136,11 +157,7 @@ const MIN_CARDS = 3
 export function styleCardRoom(body: HTMLElement): number | null {
   const anchor = body.querySelector<HTMLElement>('.style-gallery-wrap')
   if (!anchor) return null
-  if (
-    body.closest('.ribbon-compact') ||
-    body.querySelector(`.${TIGHT}, .${GROUP_TIGHT}, .${BIG_TIGHT}, .${GONE}, .${GROUP_MENU}`)
-  )
-    return 0
+  if (body.closest('.ribbon-compact') || body.querySelector(`.${TIGHT}, [${FIT_ATTR}]`)) return 0
   const last = [...body.querySelectorAll<HTMLElement>('.ribbon-group')].at(-1)
   if (!last) return 0
   // measured along the reading direction: in a right-to-left UI the groups run from the right
@@ -155,14 +172,21 @@ export function styleCardRoom(body: HTMLElement): number | null {
   }
   // what the cards take is how far they push the Styles button: strip, margin and gap alike
   const strip = anchor.querySelector<HTMLElement>('.style-gallery-inline')
-  const next = strip?.nextElementSibling
-  const shown = strip && next ? start(next) - start(strip) : 0
-  // the cards stand in for the Styles button, and only their narrow opener stays
+  const shown = strip ? end(strip) - start(strip) + STRIP_GAP : 0
+  // the framed cards stand in for the Styles button (its ⌄ hangs below the frame)
   const button = anchor.querySelector<HTMLElement>('.rb-styles-gallery')
-  const swapped =
-    strip || !button ? 0 : button.getBoundingClientRect().width - STYLE_MORE - STRIP_GAP
+  const swapped = strip || !button ? 0 : button.getBoundingClientRect().width + STRIP_GAP
   const padding = parseFloat(getComputedStyle(body).paddingInlineEnd) || 0
-  const used = end(last) - start(body) + padding - shown - swapped
-  const cards = Math.floor((body.clientWidth - used - 4) / STYLE_CARD)
-  return cards < MIN_CARDS ? 0 : Math.min(8, cards)
+  // the cells between groups stretch into spare room and give it all back before
+  // anything overflows, so what they have taken beyond their minimum is still free
+  const stretch = [...body.querySelectorAll<HTMLElement>(':scope > .ribbon-sep')].reduce(
+    (sum, sep) => {
+      const least = parseFloat(getComputedStyle(sep).minWidth)
+      return least > 0 ? sum + Math.max(0, sep.getBoundingClientRect().width - least) : sum
+    },
+    0,
+  )
+  const used = end(last) - start(body) + padding - shown - swapped - stretch
+  const cards = Math.floor((body.clientWidth - used - 4 - STYLE_FRAME - STRIP_GAP) / STYLE_CARD)
+  return cards < MIN_CARDS ? 0 : Math.min(MAX_CARDS, cards)
 }

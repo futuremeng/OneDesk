@@ -20,6 +20,11 @@ export const he = {
   aiScopeSelection: 'נבחרו: {words} מילים',
   aiScopeSelectionTip: 'הוראות שכתוב חלות כברירת מחדל על הבחירה בלבד; לחץ לתצוגה מקדימה',
   aiScopeClearTitle: 'ביטול טווח הבחירה',
+  aiScopeOnly: 'הבחירה בלבד',
+  aiScopeOnlyOnTitle:
+    'הבחירה בלבד מופעלת: נשלחת רק הבחירה, בלי שאר המסמך וההודעות הקודמות, ורק אותה אפשר לשנות',
+  aiScopeOnlyOffTitle: 'שליחת הבחירה בלבד: בלי שאר המסמך וההודעות הקודמות, והשינויים נשארים בתוכה',
+  aiScopeOnlyQuote: 'הבחירה בלבד: {words} מילים',
   aiAskBtn: 'שאל את ה-AI',
   aiAskTitle: 'בקש שינוי בקטע שנבחר',
   aiAskEditTitle: 'ערוך הוראה זו בתור',
@@ -27,6 +32,9 @@ export const he = {
   aiAskSendNow: 'שלח עכשיו',
   aiAskQueue: 'הוסף לתור',
   aiAskUpdate: 'עדכן',
+  aiAskPolish: 'ליטוש',
+  aiAskShorten: 'קיצור',
+  aiAskExpand: 'הרחבה',
   aiChipPolish: 'לטש את הקטע הזה',
   aiChipShorten: 'קצר את הקטע הזה',
   aiChipExpand: 'הרחב את הקטע הזה',
@@ -65,7 +73,7 @@ export const he = {
   aiSwitchModelTitle: 'החלפת מודל AI',
   aiNewChatTitle: 'שיחה חדשה',
   aiCollapseTitle: 'כיווץ החלונית',
-  aiHistorySep: '—— שיחה קודמת ——',
+  aiHistorySep: 'שיחה קודמת',
   aiEmptyTitle: 'תנו ל-AI לעזור לכם לכתוב ולערוך',
   aiEmptyBody1: 'אפשר לתת הוראה או פשוט לשאול שאלה;',
   aiEmptyBody2: 'כאשר טקסט מסומן, פקודות שכתוב חלות על הקטע המסומן.',
@@ -82,6 +90,8 @@ export const he = {
   aiRegenerateTitle: 'יצירה מחדש',
   aiSnapshotsTitle: 'תמונות מצב של גרסאות',
   aiRollback: 'שחזור',
+  aiRolledBack: 'השינויים בוטלו',
+  aiRollbackUndo: 'החלה מחדש',
   aiScopeSelected: 'נבחרו {count} פסקאות',
   aiScopeEmptyDoc: 'מסמך ריק',
   aiScopeCursor: 'במיקום הסמן',
@@ -97,12 +107,14 @@ export const he = {
   aiTrackChanges: 'מעקב אחר שינויים',
   aiTrackOnTitle:
     'מעקב אחר שינויים פועל: שינויי תוכן של ה-AI מסומנים כתיקונים (הוספות בקו תחתון, מחיקות בקו חוצה); קבלו או דחו בסקירה',
-  aiTrackOffTitle:
-    'מעקב אחר שינויים כבוי: שינויי ה-AI חלים מיד (עדיין אפשר לשחזר באמצעות תמונות מצב של גרסאות)',
+  aiTrackOffTitle: 'מעקב אחר שינויים כבוי: שינויי ה-AI חלים מיד (עדיין אפשר לשחזר מתחת לתשובה)',
   aiRevisionBarTitle: 'שינויים',
   aiRevisionCount: '{count} שינויים ממתינים',
+  aiRevisionKindReplace: 'הוחלף',
+  aiRevisionKindInsert: 'הוסף',
   aiRevisionRejectAll: 'דחה הכול',
   aiRevisionAcceptAll: 'קבל הכול',
+
   aiProofreadProgress: 'מגיה · פסקה {done} מתוך {total}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -133,8 +145,7 @@ export const he = {
   aiRevTypeNumeral: 'מספרים',
   aiRevTypeQuantityUnit: 'יחידות',
   aiRevTypeSerialNo: 'מספור',
-  aiRevTypeOther: 'אחר',
-  aiTurnLimit:
+  aiRevTypeOther: 'אחר',  aiTurnLimit:
     '(הגעתם למגבלת סבבי קריאות הכלים לבקשה זו; התשובה שלמעלה מבוססת על השלבים שהושלמו עד כה ועשויה להיות חלקית.)',
   aiStopped: '(נעצר)',
   aiNoReply: 'ה-AI לא החזיר תוכן.',
@@ -179,6 +190,7 @@ export const he = {
   aiPartialAdopt: 'לשמור',
   aiPartialDiscard: 'להשליך',
   aiSumProtectedBlocked: 'לא הוחל: המסמך מוגן מחוץ לאזורים הניתנים לעריכה',
+  aiSumScopeBlocked: 'לא הוחל: מחוץ לבחירה',
   aiSumInsertedBlocks: 'הוספו {count} בלוקים',
   aiSumCreateDocument: 'יצירת מסמך חדש',
   aiSumCreatedDocument: '{name} נוצר',
@@ -217,7 +229,6 @@ export const he = {
   aiCmdImages: 'עודכנו {count} תמונות',
   aiCmdToc: 'הוסף תוכן עניינים ({count} ערכים)',
   aiCmdSkipped: ' (דולגו {count} בלוקים מוגנים)',
-  aiStarterMindMap: 'צור מפת חשיבה של המסמך הזה',
   aiMindMapBtn: 'מפת חשיבה AI',
   aiMindMapPrompt:
     'צור מפת חשיבה של המסמך הזה וארגן את הנושאים המרכזיים והמושגים המפתח לפי מבח הסעיפים',

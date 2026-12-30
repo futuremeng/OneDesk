@@ -1,8 +1,12 @@
 import {
   aiPanelWidthAtPointer,
-  AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
+  AiWorkSession,
+  planWorkSessions,
+  IconNewChat,
+  IconSidebarCollapse,
+  aiReplyStyleSuffix,
 } from '@onedesk/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -13,7 +17,11 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import { AgentLoop, withAttachedSkills } from '@onedesk/agent-core'
-import { imageGenerationAvailable, type AiSettings } from '@onedesk/ai-provider/browser'
+import {
+  endpointSupportsVision,
+  imageGenerationAvailable,
+  type AiSettings,
+} from '@onedesk/ai-provider/browser'
 import {
   AiComposer,
   AiQueueStrip,
@@ -24,15 +32,13 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  useAiStreamScroll,
   useChatRunQueue,
   type AiScopeQuoteData,
   type AiTokenUsageView,
 } from '@onedesk/ui'
 import { aiLangDirective, t as tGlobal, useI18n } from '../i18n/locale'
 import { createFileNav, Markdown } from '@onedesk/ui'
-import sendEnterOn from '../assets/send-enter-on.png'
-import sendEnterOff from '../assets/send-enter-off.png'
-import sendStop from '../assets/send-stop.png'
 import { createPdfSkill } from './pdf-skill'
 import { createElectronTransport } from './transport'
 import { PDF_NAV_SCHEME, parsePdfNavHref } from './pdf-nav'
@@ -116,6 +122,9 @@ export function AiPanel({
   const attachedSkillsRef = useRef(attachedSkills)
   attachedSkillsRef.current = attachedSkills
   const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  /** wall-clock start of the current run: the running work-session row counts up from it */
+  const [workSince, setWorkSince] = useState<number | null>(null)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
   const msgQueue = useChatRunQueue<void>({
     busy,
@@ -307,6 +316,19 @@ export function AiPanel({
   const langRef = useRef(lang)
   langRef.current = lang
   const apiRef = useRef(api)
+  /** the selection and region picture a run was sent with; null between runs and for retries */
+  const sentScopeRef = useRef<{
+    sel: ReturnType<PdfAppDeps['selection']>
+    picture: string | null
+  } | null>(null)
+  /** "Selection only" (onedesk#3161): off by default; a send with a selection then carries only that selection */
+  const [selectionOnly, setSelectionOnly] = useState(false)
+  const selectionOnlyRef = useRef(selectionOnly)
+  selectionOnlyRef.current = selectionOnly
+  /** the run about to start is limited to the selection; read by the skill as its context is built */
+  const scopedRunRef = useRef(false)
+  /** the run about to start carries the region's picture */
+  const pictureSentRef = useRef(false)
   apiRef.current = api
   const onRunDoneRef = useRef(onRunDone)
   onRunDoneRef.current = onRunDone
@@ -358,7 +380,14 @@ export function AiPanel({
       currentPage: () => apiRef.current.currentPage(),
       readOnly: () => apiRef.current.readOnly(),
       ocrText: (idx) => apiRef.current.ocrText(idx),
-      selection: () => apiRef.current.selection(),
+      selection: () =>
+        sentScopeRef.current ? sentScopeRef.current.sel : apiRef.current.selection(),
+      selectionOnly: () => scopedRunRef.current,
+      regionPictureSent: () => pictureSentRef.current,
+      regionImage: () =>
+        sentScopeRef.current
+          ? sentScopeRef.current.picture
+          : (apiRef.current.regionImage?.() ?? null),
       pendingSummary: () => apiRef.current.pendingSummary(),
       outline: () => apiRef.current.outline(),
       searchIndex: () => apiRef.current.searchIndex(),
@@ -394,6 +423,8 @@ export function AiPanel({
       formWidgets: (idx) => apiRef.current.formWidgets(idx),
       pageBoxes: (idx) => apiRef.current.pageBoxes(idx),
       textInserts: () => apiRef.current.textInserts(),
+      textEdits: () => apiRef.current.textEdits(),
+      pageEntry: (idx) => apiRef.current.pageEntry(idx),
       updateTextInsert: (id, edit) => apiRef.current.updateTextInsert(id, edit),
       moveTextInsert: (id, origin) => apiRef.current.moveTextInsert(id, origin),
       deleteTextInsert: (id) => apiRef.current.deleteTextInsert(id),
@@ -420,7 +451,7 @@ export function AiPanel({
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current!),
       skill: createPdfSkill(deps),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => {
           setPhase('replying')
@@ -511,17 +542,8 @@ export function AiPanel({
     })
   }
 
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight })
-    }
-  }, [chat, busy, fileOpConfirm])
-
-  const onChatScroll = (): void => {
-    const el = chatRef.current
-    if (!el) return
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-  }
+  // a sent query rests at the top of the stream; the reply follows unless the reader scrolls up
+  const onChatScroll = useAiStreamScroll(chatRef, stickToBottomRef, [chat, busy, fileOpConfirm])
 
   /** retryScope: null = a retry that had no scope; undefined = capture the live selection */
   const send = (
@@ -535,6 +557,15 @@ export function AiPanel({
     if (!instruction || !loop || loop.busy) return
     stickToBottomRef.current = true
     const scope = retryScope !== undefined ? (retryScope ?? undefined) : selectionScopeQuote()
+    // the run's scope is the selection the quote was taken from, not whatever is
+    // selected once the settings and skills have been read
+    sentScopeRef.current =
+      retryScope === undefined
+        ? {
+            sel: apiRef.current.selection(),
+            picture: apiRef.current.regionImage?.() ?? null,
+          }
+        : null
     persistMessage('user', instruction, undefined, scope)
     segTextRef.current = ''
     runTextsRef.current = []
@@ -554,13 +585,30 @@ export function AiPanel({
       { role: 'assistant', text: '', streaming: true },
     ])
     setPrompt('')
+    setWorkSince(Date.now())
     setBusy(true)
     setPhase('thinking')
     runMutatedRef.current = false
     void (async () => {
       try {
         settingsRef.current = await window.pdfApi.getAiSettings()
-        await loop.run(await withSkillBodies(instruction, sentSkills))
+        const body = await withSkillBodies(instruction, sentSkills)
+        // decided in the same tick the skill builds its context, from the same scope
+        const frozen = sentScopeRef.current
+        const sel = frozen ? frozen.sel : apiRef.current.selection()
+        const scoped = !!sel && (sel.text.trim().length > 0 || !!sel.region)
+        scopedRunRef.current = selectionOnlyRef.current && scoped
+        // a region with no text goes as a picture, when the model can see one
+        const livePicture = () => apiRef.current.regionImage?.() ?? null
+        const picture = sel?.region ? (frozen ? frozen.picture : livePicture()) : null
+        const send =
+          picture !== null && !!settingsRef.current && endpointSupportsVision(settingsRef.current)
+        pictureSentRef.current = send
+        await loop.run(
+          body,
+          send ? [{ base64: picture, mime: 'image/png' }] : undefined,
+          scopedRunRef.current ? { isolated: true } : undefined,
+        )
       } catch (err) {
         patchLast({
           streaming: false,
@@ -568,6 +616,8 @@ export function AiPanel({
           isError: true,
         })
         setBusy(false)
+      } finally {
+        sentScopeRef.current = null
       }
     })()
   }
@@ -614,8 +664,11 @@ export function AiPanel({
   // preset lands in the composer instead of being dropped silently (markdown parity)
   useEffect(() => {
     if (!preset) return
-    if (loopRef.current?.busy) setPrompt(preset.text)
-    else send(preset.text)
+    if (busy || loopRef.current?.busy) {
+      // the request waits in the composer, after what is typed there
+      setPrompt((typed) => (typed.trim() ? `${typed}\n${preset.text}` : preset.text))
+      inputRef.current?.focus()
+    } else send(preset.text)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per nonce
   }, [preset?.nonce])
 
@@ -670,18 +723,28 @@ export function AiPanel({
 
   // scope chip data, read per render (App re-renders on every selection change)
   const scopeSel = api.selection()
-  const hasScopeSelection = !!scopeSel && scopeSel.text.trim().length > 0
+  const hasScopeSelection = !!scopeSel && (scopeSel.text.trim().length > 0 || !!scopeSel.region)
+
+  /** the chip's words: a text selection's page and size, or the region's page */
+  const scopeLabel = (sel: NonNullable<ReturnType<PdfAppDeps['selection']>>): string => {
+    const page = sel.lastPage > sel.page ? `${sel.page}-${sel.lastPage}` : sel.page
+    if (sel.region)
+      return t('aiRegionChip', { page }) + (sel.region.picture ? t('aiRegionPicture') : '')
+    return t('aiScopeSelection', { page, words: countWords(sel.text) })
+  }
 
   const selectionScopeQuote = (): AiScopeQuoteData | undefined => {
     const sel = api.selection()
     const text = sel?.text.replace(/\s+/g, ' ').trim() ?? ''
-    if (!sel || !text) return undefined
+    if (!sel || (!text && !sel.region)) return undefined
     return {
-      label: t('aiScopeSelection', {
-        page: sel.lastPage > sel.page ? `${sel.page}-${sel.lastPage}` : sel.page,
-        words: countWords(text),
-      }),
-      text: text.length > SCOPE_TEXT_MAX ? `${text.slice(0, SCOPE_TEXT_MAX)}…` : text,
+      label:
+        selectionOnlyRef.current && !sel.region
+          ? t('aiScopeOnlyQuote', { words: countWords(text) })
+          : scopeLabel(sel),
+      ...(text
+        ? { text: text.length > SCOPE_TEXT_MAX ? `${text.slice(0, SCOPE_TEXT_MAX)}…` : text }
+        : {}),
     }
   }
 
@@ -699,9 +762,15 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path) => {
-    void window.pdfApi.openSourcePath(path)
+  const fileNav = createFileNav((path, page) => {
+    void window.pdfApi.openSourcePath(path, page !== undefined ? { page } : undefined)
   })
+
+  // which assistant rounds share one work-session row (one pass over the transcript)
+  const workPlan = planWorkSessions(chat)
+  // while the live tail belongs to a session, its header row is the in-progress state
+  const tailInSession =
+    workPlan.owners.has(chat.length - 1) || workPlan.absorbed.has(chat.length - 1)
 
   return (
     <aside
@@ -723,10 +792,6 @@ export function AiPanel({
           OneDesk
         </span>
         <div className="ai-panel-header-actions">
-          <AiPanelSideButton
-            lang={lang}
-            onMove={(side) => window.pdfApi.setAiPanelPrefs({ side })}
-          />
           {chat.length > 0 && (
             <button
               className="ai-header-btn"
@@ -741,7 +806,7 @@ export function AiPanel({
               data-tip={t('aiNewChat')}
               aria-label={t('aiNewChat')}
             >
-              <IconNewChat />
+              <IconNewChat size={15} />
             </button>
           )}
           <button
@@ -750,7 +815,7 @@ export function AiPanel({
             data-tip={t('aiCollapsePanel')}
             aria-label={t('aiCollapsePanel')}
           >
-            <IconCollapse />
+            <IconSidebarCollapse size={15} />
           </button>
         </div>
       </header>
@@ -760,9 +825,9 @@ export function AiPanel({
           <div className="ai-chat-empty">
             <div className="ai-chat-empty-title">{t('aiEmptyTitle')}</div>
             <div className="ai-chat-empty-body">{t('aiEmptyBody')}</div>
-            <div className="ai-quick-actions">
+            <div className="ai-starter-list">
               <button
-                className="ai-quick-btn"
+                className="ai-starter"
                 onClick={() =>
                   send(t(hasScopeSelection ? 'aiQuickSummarySelPrompt' : 'aiQuickSummaryPrompt'))
                 }
@@ -770,7 +835,7 @@ export function AiPanel({
                 {t('aiQuickSummary')}
               </button>
               <button
-                className="ai-quick-btn"
+                className="ai-starter"
                 onClick={() =>
                   send(
                     t(hasScopeSelection ? 'aiQuickKeyPointsSelPrompt' : 'aiQuickKeyPointsPrompt'),
@@ -778,6 +843,17 @@ export function AiPanel({
                 }
               >
                 {t('aiQuickKeyPoints')}
+              </button>
+              <button
+                className="ai-starter"
+                onClick={() =>
+                  send(t(hasScopeSelection ? 'aiQuickExplainSelPrompt' : 'aiQuickExplainPrompt'))
+                }
+              >
+                {t('aiQuickExplain')}
+              </button>
+              <button className="ai-starter" onClick={() => send(t('aiQuickSensitivePrompt'))}>
+                {t('aiQuickSensitive')}
               </button>
             </div>
           </div>
@@ -805,22 +881,42 @@ export function AiPanel({
               </div>
             )
           }
-          const hasTools = (entry.tools?.length ?? 0) > 0
-          if (!entry.text && !hasTools) return null
+          // the live turn ends when the run does; an earlier one when the next user message starts
+          const nextEntry = chat[i + 1]
+          const turnEnded = nextEntry ? nextEntry.role === 'user' : !busy
+          // Rounds with no prose between them share one work session, drawn by the first
+          const sessionSpan = workPlan.owners.get(i)
+          const sessionSteps = sessionSpan?.flatMap((j) => chat[j]?.tools ?? [])
+          // still working while the live turn's tail is part of this session
+          const sessionRunning =
+            busy && sessionSpan !== undefined && sessionSpan.at(-1) === chat.length - 1
+          // the request's token total shows once, under its reply, after the run ends
+          // (earlier rounds only hold running subtotals of the same figure)
+          const showUsage = !!entry.usage && turnEnded
+          if (!entry.text && !sessionSteps && !showUsage) return null
           return (
             <div
               key={i}
               className={`ai-msg ai-msg-assistant${entry.isError ? ' ai-msg-error' : ''}`}
             >
-              {hasTools && <ToolChipList tools={entry.tools!} />}
-              {entry.usage && (
-                <div className="ai-message-usage">
-                  <AiUsageChip usage={entry.usage} lang={lang} />
-                </div>
+              {sessionSteps && (
+                <AiWorkSession
+                  steps={sessionSteps}
+                  running={sessionRunning}
+                  since={sessionRunning ? workSince : null}
+                  workingLabel={t('aiGroupWorking')}
+                  doneLabel={t('aiWorkedSteps', { n: sessionSteps.length })}
+                />
               )}
               {entry.text && (
                 <div dir="auto">
                   <Markdown text={entry.text} navs={[pdfNav, fileNav]} />
+                </div>
+              )}
+              {/* reply footer: this panel has no reply actions, so the figure rests alone at the far end */}
+              {showUsage && entry.usage && (
+                <div className="ai-msg-toolbar">
+                  <AiUsageChip usage={entry.usage} conversation={sessionUsage} lang={lang} />
                 </div>
               )}
             </div>
@@ -853,11 +949,12 @@ export function AiPanel({
           </div>
         )}
         {/* In-progress state: a standalone three-dot row at the end of the stream, kept until done */}
-        {busy && <AiTypingIndicator label={typingLabel} />}
+        {busy && !tailInSession && <AiTypingIndicator label={typingLabel} />}
       </div>
 
       <div className="ai-composer">
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}
@@ -887,13 +984,7 @@ export function AiPanel({
                         aria-expanded={scopePreviewOpen}
                         data-tip={t('aiScopeSelectionTip')}
                       >
-                        {t('aiScopeSelection', {
-                          page:
-                            scopeSel!.lastPage > scopeSel!.page
-                              ? `${scopeSel!.page}-${scopeSel!.lastPage}`
-                              : scopeSel!.page,
-                          words: countWords(scopeSel!.text),
-                        })}
+                        {scopeLabel(scopeSel!)}
                       </button>
                       <button
                         className="ai-scope-clear"
@@ -915,7 +1006,16 @@ export function AiPanel({
                         </svg>
                       </button>
                     </span>
-                    {scopePreviewOpen && (
+                    <button
+                      type="button"
+                      className={`ai-scope-only-btn${selectionOnly ? ' on' : ''}`}
+                      onClick={() => setSelectionOnly((v) => !v)}
+                      aria-pressed={selectionOnly}
+                      data-tip={t(selectionOnly ? 'aiScopeOnlyOnTitle' : 'aiScopeOnlyOffTitle')}
+                    >
+                      <span>{t('aiScopeOnly')}</span>
+                    </button>
+                    {scopePreviewOpen && scopeSel!.text.trim() && (
                       <div className="ai-scope-preview">
                         {scopeSel!.text.length > 400
                           ? `${scopeSel!.text.slice(0, 400)}…`
@@ -935,8 +1035,6 @@ export function AiPanel({
           iconOnly
           footerStart={
             <>
-              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}
@@ -944,200 +1042,16 @@ export function AiPanel({
                 onToggle={toggleSkill}
                 onManage={() => void window.pdfApi.openSkillsSettings?.().catch(() => {})}
               />
+              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
             </>
           }
-          sendIconEnabled={<img src={sendEnterOn} alt="" aria-hidden />}
-          sendIconDisabled={<img src={sendEnterOff} alt="" aria-hidden />}
-          stopIcon={<img src={sendStop} alt="" aria-hidden />}
           onChange={setPrompt}
+          textareaRef={inputRef}
           onSend={() => send(prompt, undefined, true)}
           onStop={stop}
         />
       </div>
     </aside>
-  )
-}
-
-/** Tool row list (unified with docs/slides/sheets): dot + summary, expandable details when there's output */
-/** Step-row status icons (timeline glyphs: 14px in a 20px slot, 1.6 stroke) */
-function StepIcon({ status }: { status: 'running' | 'done' | 'error' }) {
-  if (status === 'running') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M6.5 3.5h11M6.5 20.5h11M8 3.5v3.2c0 2.6 4 4.2 4 5.3 0 1.1 4 2.7 4 5.3v3.2M16 3.5v3.2c0 2.6-4 4.2-4 5.3 0 1.1-4 2.7-4 5.3v3.2" />
-      </svg>
-    )
-  }
-  if (status === 'error') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" />
-      </svg>
-    )
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8.5 12.4 2.4 2.4 4.6-5" />
-    </svg>
-  )
-}
-
-/** Tool activity group: a single quiet summary row
- *  that auto-opens while tools run, auto-collapses into "Worked · N steps" when they finish,
- *  and a manual toggle that always wins. Rows inside are step rows with 1px connectors. */
-function ToolChipList({ tools }: { tools: ToolActivity[] }) {
-  const { t: tr } = useI18n()
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const [userOpen, setUserOpen] = useState<boolean | null>(null)
-
-  const toggle = (j: number) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(j)) next.delete(j)
-      else next.add(j)
-      return next
-    })
-  }
-
-  const open = userOpen ?? false
-  const label = tr('aiWorkedSteps', { n: tools.length })
-
-  return (
-    <div className="ai-work-group">
-      <button
-        type="button"
-        className={`ai-work-group-summary`}
-        aria-expanded={open}
-        onClick={() => setUserOpen(!open)}
-      >
-        <span className="ai-work-group-label">{label}</span>
-        <span className={`ai-tool-chip-caret${open ? ' open' : ''}`} aria-hidden>
-          ›
-        </span>
-      </button>
-      <div className={`ai-work-group-body${open ? ' open' : ''}`}>
-        <div className="ai-work-group-body-inner">
-          {tools.map((tool, j) => {
-            const hasOutput = !!tool.output
-            const isOpen = expanded.has(j)
-            const stepStatus = tool.isError ? 'error' : 'done'
-            return (
-              <div key={j} className="ai-step-row">
-                <span className={`ai-step-icon ${stepStatus}`} aria-hidden>
-                  <StepIcon status={stepStatus} />
-                </span>
-                <div className="ai-step-content">
-                  {hasOutput ? (
-                    <button
-                      type="button"
-                      className="ai-step-title clickable"
-                      data-tip={tool.name}
-                      aria-expanded={isOpen}
-                      onClick={() => toggle(j)}
-                    >
-                      {tool.summary}
-                    </button>
-                  ) : (
-                    <span className="ai-step-title" data-tip={tool.name}>
-                      {tool.summary}
-                    </span>
-                  )}
-                  {hasOutput && isOpen && (
-                    <div className="ai-step-detail">
-                      <div className="ai-tool-output">
-                        <div className="ai-tool-output-pre">{tool.output}</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function Svg({ children }: { children: React.ReactNode }): ReactElement {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.2"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  )
-}
-
-function IconNewChat(): ReactElement {
-  return (
-    <Svg>
-      <path
-        d="M13.5 7.2v-3A1.7 1.7 0 0 0 11.8 2.5H4.2a1.7 1.7 0 0 0-1.7 1.7v6.1a1.7 1.7 0 0 0 1.7 1.7h1.1v2l2.6-2h1.3"
-        strokeLinejoin="round"
-      />
-      <path d="M12.2 9.4v4M10.2 11.4h4" />
-    </Svg>
-  )
-}
-
-/* Same glyph as the sheets IconCollapse (16×16 viewBox, 1.2/1.3 stroke), rendered at 15px */
-function IconCollapse(): ReactElement {
-  return (
-    <svg
-      width={15}
-      height={15}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.2"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      {/* Mirrored: the AI panel docks on the LEFT, so the divider and arrow point left */}
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-      <path d="M5.5 2.5v11" />
-      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
   )
 }
 

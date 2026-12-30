@@ -1,14 +1,24 @@
 import { Fragment, type ReactNode } from 'react'
+import katex from 'katex'
+// Every chat host renders through this component, so the KaTeX stylesheet
+// rides along here instead of being repeated in each app's entry.
 
 /**
- * Minimal dependency-free markdown for chat bubbles: paragraphs, ul/ol,
- * headings, pipe tables, fenced code, **bold**, *italic*, `inline code`.
- * Tolerates partial (streaming) input — anything unrecognized renders as
+ * Minimal markdown for chat bubbles: paragraphs, ul/ol, headings, pipe
+ * tables, fenced code, **bold**, *italic*, `inline code`, and LaTeX math
+ * (`$…$`, `\(…\)` inline; `$$…$$`, `\[…\]` display, also across lines),
+ * typeset with KaTeX — KaTeX is its only dependency and the only HTML this
+ * component injects. Tolerates partial (streaming) input — anything
+ * unrecognized, an unclosed formula or a formula KaTeX rejects renders as
  * plain text.
  *
  * Markdown links stay literal text unless the host passes a nav (single `nav`
  * prop or a `navs` list) whose scheme the href carries — then they become
  * in-app navigation links. External URLs never turn into clickable links here.
+ *
+ * Every text block takes its direction from its own text (`dir="auto"`), so an
+ * Arabic paragraph and an English one in the same reply each read their own
+ * way. Code and math are always left-to-right.
  */
 
 export interface MarkdownNav {
@@ -30,14 +40,68 @@ function matchNav(navs: readonly MarkdownNav[], href: string): MarkdownNav | und
 // Hrefs may carry one level of balanced parens (sheet names like `Data (2)`
 // arrive as sheetnav://Data%20(2)!B2), so the href cannot simply stop at ')'.
 const HREF = /(?:[^\s()]|\([^\s()]*\))+/.source
+// Math spans, tried at the same position as the markdown tokens below so that
+// `*` and `_` inside a formula are never emphasis. A `\$` is a literal dollar.
+// `$…$` follows the pandoc rule that keeps prices like `$5 and $10` text: the
+// opening `$` is not followed by whitespace, the closing `$` is not preceded
+// by whitespace and not followed by a word character; the opening `$` is not
+// preceded by one either (a `\$` escape is its own token). That keeps shell
+// variables like `$HOME/bin:$PATH` and `$a$b` text. Bodies are length-capped so a long run of unclosed openers
+// cannot make the scan quadratic. A `\\` pair is its own token so that the
+// backslash before a `$` is only an escape when it is not itself escaped.
+const MATH = [
+  /\\\\/,
+  /\\\$/,
+  /\$\$.{1,2000}?\$\$/,
+  /\\\[.{1,2000}?\\\]/,
+  /\\\(.{1,2000}?\\\)/,
+  /(?<!\w)\$(?![\s$])(?:\\.|[^$\\\n]){1,2000}?(?<!\s)\$(?!\w)/,
+]
+  .map((r) => r.source)
+  .join('|')
 const INLINE_RE = new RegExp(
-  `(\`[^\`\\n]+\`|\\*\\*[^*\\n]+?\\*\\*|\\*[^*\\n]+?\\*|!\\[[^\\]\\n]*\\]\\(${HREF}\\)|\\[[^\\]\\n]+\\]\\(${HREF}\\))`,
+  `(\`[^\`\\n]+\`|\\*\\*[^*\\n]+?\\*\\*|\\*[^*\\n]+?\\*|${MATH}|!\\[[^\\]\\n]*\\]\\(${HREF}\\)|\\[[^\\]\\n]+\\]\\(${HREF}\\))`,
   'g',
 )
 const LINK_RE = new RegExp(`^\\[([^\\]]+)\\]\\((${HREF})\\)$`)
 const IMG_RE = new RegExp(`^!\\[([^\\]]*)\\]\\((${HREF})\\)$`)
 /** a whole line that is nothing but an image, the manual's figure syntax */
 const IMG_LINE_RE = new RegExp(`^\\s*!\\[([^\\]]*)\\]\\((${HREF})\\)$`)
+
+/**
+ * KaTeX markup for a formula, or null when KaTeX rejects it (caller keeps the
+ * source). `maxSize` and `maxExpand` keep a reply from typesetting a box wider
+ * than the bubble or expanding macros without end.
+ */
+function typeset(tex: string, displayMode: boolean): string | null {
+  try {
+    return katex.renderToString(tex, {
+      throwOnError: true,
+      displayMode,
+      strict: 'ignore',
+      maxSize: 20,
+      maxExpand: 1000,
+    })
+  } catch {
+    return null
+  }
+}
+
+/** a math token without its n-character delimiters on each side */
+const unwrap = (tok: string, n: number): string => tok.slice(n, -n)
+
+function renderMath(tok: string, tex: string, displayMode: boolean, key: number): ReactNode {
+  const html = tex.trim() ? typeset(tex, displayMode) : null
+  if (html === null) return tok
+  return (
+    <span
+      key={key}
+      dir="ltr"
+      className={displayMode ? 'ai-md-math ai-md-math-display' : 'ai-md-math'}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  )
+}
 
 function renderInline(
   text: string,
@@ -51,7 +115,18 @@ function renderInline(
     const i = m.index ?? 0
     if (i > last) out.push(text.slice(last, i))
     const tok = m[0] ?? ''
-    if (tok.startsWith('`')) out.push(<code key={key++}>{tok.slice(1, -1)}</code>)
+    if (tok.startsWith('`'))
+      out.push(
+        <code key={key++} dir="ltr">
+          {tok.slice(1, -1)}
+        </code>,
+      )
+    else if (tok === '\\\\') out.push(tok)
+    else if (tok === '\\$') out.push('$')
+    else if (tok.startsWith('$$')) out.push(renderMath(tok, unwrap(tok, 2), true, key++))
+    else if (tok.startsWith('\\[')) out.push(renderMath(tok, unwrap(tok, 2), true, key++))
+    else if (tok.startsWith('\\(')) out.push(renderMath(tok, unwrap(tok, 2), false, key++))
+    else if (tok.startsWith('$')) out.push(renderMath(tok, unwrap(tok, 1), false, key++))
     else if (tok.startsWith('**'))
       // emphasis wraps inline content, so a cite link inside it still navigates
       out.push(<strong key={key++}>{renderInline(tok.slice(2, -2), navs, images)}</strong>)
@@ -107,8 +182,38 @@ type MdBlock =
   | { kind: 'table'; align: CellAlign[]; head: string[]; rows: string[][] }
   | { kind: 'code'; lines: string[] }
   | { kind: 'img'; alt: string; href: string }
+  | { kind: 'math'; tex: string; source: string[] }
 
 const FENCE_RE = /^\s*(`{3,}|~{3,})/
+/** a line that opens a display formula and leaves it open: `$$` or `\[` */
+const MATH_OPEN_RE = /^\s*(\$\$|\\\[)(.*)$/
+
+/**
+ * A display formula that opens on `lines[start]` and closes at the end of a
+ * later line. Null when the opener is already closed on its own line (the
+ * inline pass takes that one) or no closer turns up before a blank line — a
+ * formula still streaming in stays plain text.
+ */
+function matchMathBlock(lines: string[], start: number): { end: number; block: MdBlock } | null {
+  const open = MATH_OPEN_RE.exec((lines[start] ?? '').trimEnd())
+  if (!open) return null
+  const closer = open[1] === '$$' ? '$$' : '\\]'
+  if ((open[2] ?? '').includes(closer)) return null
+  const source = [lines[start] ?? '']
+  const body = [open[2] ?? '']
+  for (let j = start + 1; j < lines.length; j++) {
+    const ln = (lines[j] ?? '').trimEnd()
+    if (!ln.trim()) return null
+    source.push(ln)
+    if (ln.endsWith(closer)) {
+      body.push(ln.slice(0, -closer.length))
+      return { end: j, block: { kind: 'math', tex: body.join('\n'), source } }
+    }
+    body.push(ln)
+  }
+  return null
+}
+
 const DELIM_CELL_RE = /^\s*:?-+:?\s*$/
 
 /** Splits a table row on pipes that are neither escaped nor inside inline code. */
@@ -208,6 +313,13 @@ function parseBlocks(text: string): MdBlock[] {
         }
       }
     }
+    const math = matchMathBlock(lines, idx)
+    if (math) {
+      flush()
+      blocks.push(math.block)
+      idx = math.end
+      continue
+    }
     const h = /^(#{1,6})\s+(.*)$/.exec(line)
     if (h) {
       flush()
@@ -242,6 +354,20 @@ function parseBlocks(text: string): MdBlock[] {
   return blocks
 }
 
+const RTL_LETTER =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}]/u
+
+/**
+ * Column order of a table: the first letter of its header, else of its body.
+ * Worked out here because the cells carry their own `dir`, and `dir="auto"`
+ * on the table would skip them all.
+ */
+function tableDir(b: { head: string[]; rows: string[][] }): 'rtl' | 'ltr' {
+  for (const ch of [...b.head, ...b.rows.flat()].join(' ').replace(/`[^`]*`/g, ''))
+    if (/\p{L}/u.test(ch)) return RTL_LETTER.test(ch) ? 'rtl' : 'ltr'
+  return 'ltr'
+}
+
 export function Markdown({
   text,
   nav,
@@ -263,7 +389,7 @@ export function Markdown({
           // level class lets hosts scale heading sizes (chat keeps them equal;
           // the manual styles h2/h3 distinctly)
           return (
-            <p key={i} className={`ai-md-h ai-md-h${b.level}`}>
+            <p key={i} dir="auto" className={`ai-md-h ai-md-h${b.level}`}>
               {renderInline(b.text, navList, images)}
             </p>
           )
@@ -274,16 +400,47 @@ export function Markdown({
           // the AI panels pass no resolver at all, and swallowing a line
           // because a host cannot draw it loses whatever the model actually
           // said there.
-          if (!src) return <p key={i}>{`![${b.alt}](${b.href})`}</p>
+          if (!src)
+            return (
+              <p key={i} dir="auto">
+                {`![${b.alt}](${b.href})`}
+              </p>
+            )
           return <img key={i} className="ai-md-img" src={src} alt={b.alt} loading="lazy" />
+        }
+        if (b.kind === 'math') {
+          const node = renderMath(b.source.join('\n'), b.tex, true, 0)
+          return typeof node === 'string' ? (
+            <p key={i} dir="auto">
+              {b.source.map((ln, j) => (
+                <Fragment key={j}>
+                  {j > 0 && <br />}
+                  {ln}
+                </Fragment>
+              ))}
+            </p>
+          ) : (
+            <div key={i} className="ai-md-math-block">
+              {node}
+            </div>
+          )
         }
         if (b.kind === 'ul' || b.kind === 'ol') {
           const items = b.items.map((it, j) => <li key={j}>{renderInline(it, navList, images)}</li>)
-          return b.kind === 'ul' ? <ul key={i}>{items}</ul> : <ol key={i}>{items}</ol>
+          // the items carry no dir of their own: one list keeps its markers on one side
+          return b.kind === 'ul' ? (
+            <ul key={i} dir="auto">
+              {items}
+            </ul>
+          ) : (
+            <ol key={i} dir="auto">
+              {items}
+            </ol>
+          )
         }
         if (b.kind === 'code') {
           return (
-            <pre key={i} className="ai-md-pre">
+            <pre key={i} dir="ltr" className="ai-md-pre">
               <code>{b.lines.join('\n')}</code>
             </pre>
           )
@@ -293,11 +450,11 @@ export function Markdown({
             b.align[j] ? { textAlign: b.align[j] } : undefined
           return (
             <div key={i} className="ai-md-table-wrap">
-              <table className="ai-md-table">
+              <table className="ai-md-table" dir={tableDir(b)}>
                 <thead>
                   <tr>
                     {b.head.map((c, j) => (
-                      <th key={j} style={cellStyle(j)}>
+                      <th key={j} dir="auto" style={cellStyle(j)}>
                         {renderInline(c, navList, images)}
                       </th>
                     ))}
@@ -307,7 +464,7 @@ export function Markdown({
                   {b.rows.map((row, r) => (
                     <tr key={r}>
                       {row.map((c, j) => (
-                        <td key={j} style={cellStyle(j)}>
+                        <td key={j} dir="auto" style={cellStyle(j)}>
                           {renderInline(c, navList, images)}
                         </td>
                       ))}
@@ -319,7 +476,7 @@ export function Markdown({
           )
         }
         return (
-          <p key={i}>
+          <p key={i} dir="auto">
             {b.lines.map((ln, j) => (
               <Fragment key={j}>
                 {j > 0 && <br />}

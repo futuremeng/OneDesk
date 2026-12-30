@@ -1,3 +1,4 @@
+import type { CreateDocumentRequest, CreateDocumentResult } from './create-document'
 import type { AiPanelPrefs, ThemeColorPick, ThemePaletteCell } from '@onedesk/ui'
 /**
  * slides main-process <-> renderer IPC contract (Phase 3: open/save/edit, AI not included yet).
@@ -9,6 +10,7 @@ import type { AiPanelPrefs, ThemeColorPick, ThemePaletteCell } from '@onedesk/ui
  * them to the model and rebuilds the RenderSlide.
  */
 import type { RenderSlide, TextLine } from '@onedesk/pptx-render'
+import type { PictureAlternates } from './picture-alternates'
 import type { NotesMath } from './notes-math'
 import type { CommandId, CommandMenuState } from './commands'
 import type {
@@ -36,7 +38,7 @@ import type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  OneDeskAccountStatus,
+  GenSparkAccountStatus,
 } from '@onedesk/ai-provider'
 
 import type {
@@ -88,7 +90,7 @@ export type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  OneDeskAccountStatus,
+  GenSparkAccountStatus,
 } from '@onedesk/ai-provider'
 export { AI_PROVIDERS } from '@onedesk/ai-provider/browser'
 export type { AgentToolCall, AgentToolDef } from '@onedesk/agent-core'
@@ -351,6 +353,10 @@ export interface EditTextOp {
   groupId?: string
 }
 
+export interface UndoneTextOp extends Omit<EditTextOp, 'paragraphs'> {
+  states: EditParagraph[][]
+}
+
 /**
  * Change font/size directly on a selected element (not in text-editing mode): applies to all of
  * the element's text runs (text/shape/table; like changing font on a selected shape in PowerPoint).
@@ -548,8 +554,8 @@ export interface MasterAddElementOp {
   fillColor?: string
   /** Shape stroke (solid color + point width) */
   stroke?: { color: string; widthPt: number }
-  /** Text body wrap / autofit (click-to-type text boxes); absent = wrap="square", no autofit */
-  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize' }
+  /** Text body wrap / autofit (click-to-type text boxes) / anchor; absent = wrap="square", no autofit, top */
+  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize'; anchor?: 'ctr' }
 }
 
 /** Find/replace: matches within runs across pages; firstOnly+elementId used by "Replace" for the current hit. */
@@ -603,8 +609,8 @@ export interface AddElementOp {
   fillColor?: string
   /** Shape stroke (solid color + point width) */
   stroke?: { color: string; widthPt: number }
-  /** Text body wrap / autofit (click-to-type text boxes); absent = wrap="square", no autofit */
-  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize' }
+  /** Text body wrap / autofit (click-to-type text boxes) / anchor; absent = wrap="square", no autofit, top */
+  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize'; anchor?: 'ctr' }
 }
 
 export interface DeleteElementOp {
@@ -659,6 +665,8 @@ export interface EditFillOp {
   groupId?: string
   /** the one item of a real diagram the pick is for; every item when left out */
   smartArtNode?: number[]
+  /** One pick with the edit before it: undo takes back both */
+  sameStep?: boolean
 }
 
 /**
@@ -694,6 +702,8 @@ export interface EditStrokeOp {
   groupId?: string
   /** the one item of a real diagram the pick is for; every item when left out */
   smartArtNode?: number[]
+  /** One pick with the edit before it: undo takes back both */
+  sameStep?: boolean
 }
 
 /**
@@ -902,6 +912,13 @@ export interface AnimationItem {
   sourceId: string
   /** the target is a member of this top-level group, at any depth (`sourceId` is the member's id) */
   groupId?: string
+  /**
+   * The effect plays on these shapes of the diagram `sourceId` is, not on the whole of it
+   * (filled by the main process from the kept effect; none for a part with no shape)
+   */
+  partIds?: string[]
+  /** The sound the effect plays as it starts: its relationship id on the slide (filled by the main process) */
+  sound?: string
   /** Target element display name (shown in the animation pane, filled by the main process) */
   targetName: string
   effect: AnimEffectKind
@@ -1518,12 +1535,14 @@ export interface EditTransformOp {
 }
 
 /**
- * Several editTransform commits as one undo step (arrow-key nudge, multi-rotate).
+ * Several editTransform commits as one undo step (arrow-key nudge, multi-rotate, multi-resize).
  * Each item follows EditTransformOp exactly (group-local boxes, table grid resize).
  */
 export interface EditTransformMultiOp {
   slideIndex: number
   fitWidthPx: number
+  /** A frame of a selection being sized by its handles; same undo contract as EditTransformOp.preview */
+  preview?: boolean
   items: Array<{
     sourceId: string
     groupId?: string
@@ -1759,6 +1778,15 @@ export type AddImageBytesOp = {
   | { naturalPx: { width: number; height: number }; centerPx?: { x: number; y: number } }
 )
 
+/** A picture another tab hands over: placed on the slide being shown, answered by request id. */
+export interface ExternalPictureRequest {
+  requestId: string
+  /** base64 PNG without the data: prefix */
+  base64: string
+  width: number
+  height: number
+}
+
 /** Swap a picture's backing image in place: frame, z-order, border and effects survive. */
 /** A 3D model the renderer read and rendered: inserted centred, half the slide high. */
 export interface AddModel3dOp {
@@ -1843,6 +1871,8 @@ export interface ActionFilePick {
   slides?: string[]
   /** each slide's id in that presentation, beside `slides` */
   slideIds?: number[]
+  /** the slides to draw, beside `slides`; absent when they could not be laid out */
+  previews?: RenderSlide[]
 }
 
 /** Where a link to another presentation leads: its file and the slide named in it */
@@ -2441,6 +2471,8 @@ export interface SlidesApi {
     size?: { cx: number; cy: number }
     /** The deck's Style Skill; when it is a style object, the page may refer to its styles and colors by name */
     style?: string
+    /** Other search results to try, in order, for a picture of the spec that does not download */
+    imageAlternates?: PictureAlternates
   }) => Promise<LocalPageResult>
   /** What a page spec still being written already draws, pictures as plain boxes; null while it draws no more than `have` elements */
   localPageDraft: (op: {
@@ -2451,6 +2483,7 @@ export interface SlidesApi {
     style?: string
   }) => Promise<{ slide: RenderSlide; elements: number } | null>
   editText: (op: EditTextOp) => Promise<RenderSlide | null>
+  keepUndoneText: (op: UndoneTextOp) => Promise<boolean>
   /** Change font/size on selected elements wholesale (elements without text ignored; returns null if all ignored) */
   setElementFont: (op: SetElementFontOp) => Promise<RenderSlide | null>
   /** Change paragraph format on selected elements (bullet/line spacing/paragraph spacing/align; elements without text ignored) */
@@ -2862,6 +2895,8 @@ export interface SlidesApi {
   getLinkedDeckSlides: () => Promise<RenderSlide[] | null>
   /** the slide's transition sound as a data URL for the show; null when it has none */
   getTransitionSoundUrl: (slideIndex: number) => Promise<string | null>
+  /** The sound an effect of the slide plays, by its relationship id, as a data URL */
+  getEffectSoundUrl: (slideIndex: number, rId: string) => Promise<string | null>
   /** Give every other slide the transition, direction, duration and advance settings of one slide, in one undo step; false when no slide was changed */
   applyTransitionToAll: (slideIndex: number) => Promise<boolean>
   getShowTiming: (slideIndex: number) => Promise<ShowTiming>
@@ -3014,6 +3049,8 @@ export interface SlidesApi {
   ) => () => void
   /** tells the menu bar which toggle commands are on */
   reportCommandState: (state: CommandMenuState) => void
+  onExternalPicture: (handler: (request: ExternalPictureRequest) => void) => () => void
+  reportExternalPicture: (requestId: string, ok: boolean) => void
   onOpened: (handler: (result: OpenResult) => void) => () => void
   /** The file was renamed externally (shell Home list rename) — pushes the new path, the renderer updates the title bar */
   onRenamed: (handler: (newPath: string) => void) => () => void
@@ -3036,7 +3073,7 @@ export interface SlidesApi {
   aiStream: (request: AiStreamRequest) => Promise<void>
   aiStreamCancel: (requestId: string) => Promise<void>
   /** OneDesk account status (onedesk login state); with withEmail also fetches the email (needs a network request, slower) */
-  aiOneDeskStatus: (withEmail?: boolean) => Promise<OneDeskAccountStatus>
+  aiOneDeskStatus: (withEmail?: boolean) => Promise<GenSparkAccountStatus>
   /** Open the browser to log into OneDesk (fire-and-forget; aiOneDeskStatus turns logged-in once done) */
   aiOneDeskLogin: () => Promise<void>
   /** A browser-approved OneDesk login landed (whichever surface started it) */
@@ -3128,6 +3165,8 @@ export interface SlidesApi {
       layout?: LayoutSkeleton
     },
   ) => Promise<{ ok: boolean; error?: string }>
+  /** AI create_document: a new standalone file in the default save folder, opened in a new tab */
+  createDocument: (request: CreateDocumentRequest) => Promise<CreateDocumentResult>
   /** List saved Style templates */
   listStyleTemplates: () => Promise<Array<{ name: string; topic: string; createdAt: string }>>
   /** Load a given Style template's content */
@@ -3192,6 +3231,8 @@ export interface SlidesApi {
   onShowInk: (handler: (ev: ShowInkEvent) => void) => () => void
   /** Presenter: subscribe to navigation actions sent back by the audience window */
   onAudienceNav: (handler: (action: AudienceNavAction) => void) => () => void
+  /** Presenter: notified when the external audience window connects or disconnects (display hot-plug) */
+  onPresenterAudienceChanged: (handler: (hasAudience: boolean) => void) => () => void
 }
 
 declare global {

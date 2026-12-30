@@ -12,6 +12,9 @@
 <p align="center"><b>Suite Office AI open-source pertama di dunia yang paling lengkap.</b><br>
 File Word, Excel, PowerPoint, dan PDF, diedit oleh Anda dan AI Anda, disimpan kembali dalam format aslinya.</p>
 
+<p align="center"><b>Baru:</b> <a href="#voice-control"><b>kontrol suara — seperti OpenAI Skydive, tetapi open-source</b></a>.<br>
+Ucapkan perintah dan OneDesk mengedit file aslinya, di Mac, Windows, dan Linux. Eksperimental, dan nonaktif secara default.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="License: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Latest release"></a>
@@ -24,6 +27,7 @@ File Word, Excel, PowerPoint, dan PDF, diedit oleh Anda dan AI Anda, disimpan ke
 
 <p align="center">
   <a href="#download"><b>Unduh</b></a> ·
+  <a href="#voice-control"><b>Kontrol suara</b></a> ·
   <a href="#skills"><b>Skill</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -76,6 +80,10 @@ OOXML, tidak pernah format sumbernya.
   Mistral, OpenRouter, Requesty, Opper, Cheaper Inference, Atlas Cloud, atau
   endpoint apa pun yang kompatibel dengan OpenAI,
   termasuk server lokal.
+- **Bicaralah padanya.** Kontrol suara eksperimental, sejiwa dengan OpenAI
+  Skydive dan open-source: ucapkan "make a three-slide deck from this" atau
+  "undo that" dan OneDesk mengedit file yang sedang terbuka. Nonaktif secara
+  default — lihat [Kontrol suara](#voice-control).
 - **Dapat dijalankan lewat skrip dan siap untuk agen.** Aplikasi ini
   menyertakan baris perintah `onedesk` dan sebuah skill untuk Claude Code,
   Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode, dan Windsurf, sehingga
@@ -87,9 +95,54 @@ OOXML, tidak pernah format sumbernya.
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb, rpm, AppImage) —
 detail dan persyaratan ada di bagian [Download](#download).
 
+## <a id="voice-control"></a>Kontrol suara — seperti OpenAI Skydive, tetapi open-source
+
+**Ucapkan, dan OneDesk mengerjakannya — di file aslinya.** Skydive
+menunjukkan seperti apa rasanya berbicara dengan komputer Anda. OneDesk
+membawa gagasan yang sama ke suite office yang kode sumbernya bisa Anda baca:
+ucapkan perintah dan aplikasi ini mengedit dokumen yang sedang terbuka,
+membuat dokumen baru darinya, dan membatalkan langkah terakhir saat Anda
+mengucapkan "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Video kontrol suara OneDesk yang diputar berulang tanpa suara: kontrol suara dinyalakan di Settings, sebuah perintah lisan mewarnai merah sel September yang di atas 100.000 dan perintah lain membatalkannya, sebuah deck dibuat dari workbook dan judulnya diperbesar serta dijadikan biru, sebuah flowchart digambar di papan tulis, dan sebuah landing page kedai kopi dibuat, diganti namanya, dan diubah warnanya" width="100%">
+
+Semua yang ada di video adalah rekaman aplikasi yang menjalankan perintah pada
+takarir; waktu tunggu dipercepat dan perintah dikirim ke jendela suara oleh
+sebuah skrip.
+
+- **"Give every September figure above one hundred thousand a red
+  background."** Format bersyarat diterapkan pada sheet. **"Undo that."** —
+  format itu hilang.
+- **"Make a three-slide deck from this."** Workbook diserahkan ke Slides dan
+  kembali sebagai `.pptx` yang bisa diedit. **"Make the title bigger and turn
+  it blue."** Judul berubah di slide yang ada di depan Anda.
+- **"Open a whiteboard and draw our order approval flow."** Papan tulis baru,
+  dengan diagram swimlane di atasnya.
+- **"Make a landing page for a small neighborhood coffee shop."** Sebuah
+  halaman ditulis, lalu **"Change the shop name to Blue Door Coffee."** dan
+  **"Make the buttons green."** terus mengeditnya.
+
+|                   | Kontrol suara OneDesk                                                   | OpenAI Skydive                    |
+| ----------------- | ------------------------------------------------------------------------- | --------------------------------- |
+| Berjalan di       | macOS, Windows, Linux                                                     | macOS (Windows sedang dikerjakan) |
+| Kode sumber       | Terbuka, Apache-2.0                                                       | Tertutup                          |
+| Akses             | Aplikasi gratis; masuk dengan OneDesk atau gunakan model Anda sendiri    | ChatGPT Pro dan Business Premium  |
+| Yang dioperasikan | Dokumen yang terbuka di OneDesk, dan aplikasi lain di macOS dan Windows | Aplikasi di Mac Anda              |
+
+**Eksperimental, dan nonaktif secara default.** Nyalakan di **Settings ›
+General › Experimental › Voice control**; tombol mikrofon akan muncul di bilah
+tab. Ucapkan, atau ketik perintah yang sama di jendela suara. Saat Anda masuk
+ke OneDesk, ucapan dan perintah Anda dikirim ke OneDesk untuk dikenali dan
+dijalankan; jika tidak, isi model Anda sendiri di **Settings › General › Voice
+control models**. Model yang menentukan cara menjalankan setiap perintah,
+sehingga kalimat yang sama tidak selalu menempuh jalur yang sama — ucapkan
+"undo that" bila suatu langkah tidak sesuai maksud Anda. Mengoperasikan
+aplikasi lain memerlukan izin aksesibilitas dan perekaman layar dari sistem,
+dan tersedia di macOS dan Windows.
+
 ## Demo
 
-Enam aplikasi, satu panel AI, pencarian file yang diurutkan ulang oleh
+Tujuh aplikasi, satu panel AI, pencarian file yang diurutkan ulang oleh
 TypeSafe Jev, Ask AI yang menjawab dari file berbintang Anda lengkap dengan
 sumbernya, dan satu baris perintah untuk coding agent Anda.
 Setiap tangkapan layar adalah aplikasi asli di macOS, dengan AI yang dijalankan
@@ -296,6 +349,23 @@ terlihat sambil Anda menyaksikannya.
 File `.doc` Word 97–2003, `.xls` Excel, atau `.ppt` PowerPoint dibuka sebagai salinan hasil konversi `.docx`, `.xlsx`, atau `.pptx` yang dibuat di komputer Anda; file asli tidak pernah diubah. Gambar, tabel, rumus, format angka, isian, dan tata letak ikut terbawa. Apa yang dipertahankan dan apa yang hilang pada tiap format dijelaskan di [File lama dan ODF dibuka sebagai salinan hasil konversi](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Selang waktu OneDesk membuka file .ppt, .doc, dan .xls dari laporan tahunan fiktif 2004, lalu satu slide ditampilkan di PowerPoint di samping dek hasil konversi di OneDesk" width="100%">
+
+### 12 · Papan tulis — dari satu kalimat menjadi diagram, dan AI terus mengeditnya
+
+Jelaskan sebuah sistem, proses, atau tim, lalu AI menggambarnya di papan sebagai objek yang bisa Anda pindahkan dan ubah gayanya: diagram alur, swimlane, bagan organisasi, peta pikiran, arsitektur berlapis, dan diagram urutan. Minta lagi, dan AI mewarnai ulang, memindahkan, menghubungkan, atau memberi catatan pada yang sudah ada. Gambar Visio `.vsdx` terbuka sebagai objek yang bisa diedit, file Mermaid, draw.io, dan Excalidraw bisa diimpor, dan papan diekspor ke PNG, SVG, PDF, atau Visio — atau langsung masuk ke halaman Docs atau slide Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Selang waktu papan tulis OneDesk: satu kalimat di panel AI menjadi diagram arsitektur toko online empat lapis; permintaan kedua mengubah jalur pembayaran menjadi oranye dan menambahkan catatan tempel; lalu panel ekspor menyisipkan papan ke presentasi Slides baru" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Papan tulis OneDesk: diagram arsitektur dengan jalur pembayaran berwarna oranye dan catatan tempel, di samping panel AI yang menampilkan perubahan yang diterapkan"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: presentasi baru dengan gambar diagram papan tulis di slide pertama"></td>
+</tr>
+<tr>
+<td><b>Edit dengan meminta</b> — “Jadikan semua yang ada di jalur pembayaran berwarna oranye, dan tambahkan catatan tempel di samping diagram.” Balasan mencantumkan apa yang akan berubah (<i>Edit 4 · Add 1</i>) dan tidak ada yang bergerak sampai Anda menerapkannya.</td>
+<td><b>Dari papan ke presentasi</b> — Export board → Insert into Slides menaruh gambar papan di sebuah slide. Panel yang sama mengekspor PNG, SVG, PDF, dan Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Mengapa OneDesk
 

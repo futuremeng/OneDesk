@@ -5,13 +5,13 @@
  * Text on a picture in a line of text, and Scale and the preset places in
  * Size and Position. Each is checked on the page and in the saved file.
  */
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Locator } from '@playwright/test'
 import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   docxWith,
   para,
@@ -83,6 +83,10 @@ async function pictureItem(page: Page, nth: number, label: RegExp) {
   await expect(item).toBeEnabled()
   await item.click()
 }
+
+/** a control works on the tab that shows it */
+const showDialogTab = (dialog: Locator, name: string) =>
+  dialog.getByRole('tab', { name, exact: true }).click()
 
 test('a picture in a line of text is described; Size and Position scales a picture and puts it at a preset place', async () => {
   test.setTimeout(180_000)
@@ -158,6 +162,7 @@ test('a picture in a line of text is described; Size and Position scales a pictu
     await expect(scaleW).toHaveValue('250')
     // a preset place: against the right margin, at the bottom of the text area
     await expect(size.locator('input[name="place"][value="offset"]')).toBeChecked()
+    await showDialogTab(size, 'Position')
     await size.locator('input[name="place"][value="preset"]').check()
     await size.locator('select[name="presetH"]').selectOption('right')
     await size.locator('select[name="presetV"]').selectOption('bottom')
@@ -311,7 +316,7 @@ test('Align is on the Shape Format and Picture Format tabs; a dragged group foll
     await expect(page.locator('.doc-multi-selected')).toHaveCount(1)
     const before = await rects(page, OBJECTS)
     await showTab(page, /^Shape Format$/)
-    await page.locator('.ribbon-body .rb-align-objects').click()
+    await (await reveal(page.locator('.ribbon-body .rb-align-objects'))).click()
     await page.screenshot({ path: test.info().outputPath('shape-format-align.png') })
     await page.locator('.layout-menu button', { hasText: /^Align Left$/ }).click()
     await expect
@@ -335,7 +340,7 @@ test('Align is on the Shape Format and Picture Format tabs; a dragged group foll
     // Picture Format, a picture beside text: against the margin once that is what Align lines up with
     await objects.nth(3).click()
     await showTab(page, /^Picture Format$/)
-    await page.locator('.ribbon-body .rb-align-objects').click()
+    await (await reveal(page.locator('.ribbon-body .rb-align-objects'))).click()
     await page.locator('.layout-menu button', { hasText: /^Align to Margin$/ }).click()
     await expect(
       page.locator('.layout-menu button', { hasText: /^Align to Margin$/ }),
@@ -355,7 +360,9 @@ test('Align is on the Shape Format and Picture Format tabs; a dragged group foll
     for (const i of [1, 2, 3]) await objects.nth(i).click({ modifiers: ['Shift'] })
     await expect(page.locator('.doc-multi-selected')).toHaveCount(3)
     await showTab(page, /^Layout$/)
-    await page.locator('.rb-big', { hasText: /^Group$/ }).click()
+    await (
+      await reveal(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ }))
+    ).click()
     await page.locator('.layout-menu button', { hasText: /^Group$/ }).click()
     await page.locator('.doc-page p', { hasText: 'Last' }).click()
     await objects.nth(1).click()

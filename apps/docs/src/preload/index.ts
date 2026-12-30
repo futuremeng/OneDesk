@@ -3,6 +3,7 @@ import type { IpcRendererEvent } from 'electron'
 import { VIEW_IMAGE_CHANNEL, type MarkdownImage, type PdfInternalLink } from '../shared/ipc'
 import { toCommandMenuState, type CommandMenuState } from '../shared/commands'
 import type { KeyOverrides } from '../shared/keybindings'
+import { mergedSuggestions, mergedVerdict, type SystemVerdict } from '../shared/spell-verdict'
 import type { AiPanelPrefs } from '@onedesk/ui'
 import { MEASUREMENT_UNIT_CHANNELS } from '@onedesk/ui/measurement'
 import type {
@@ -27,6 +28,15 @@ import type {
 } from '../shared/ipc'
 import type { ProjectApi } from '@onedesk/project-store'
 import { installDropOpenBridge } from '@onedesk/electron-utils/drop-open'
+
+/** one round trip for all the words: Windows answers for its languages, the downloaded dictionaries for theirs */
+function misspelledOnWindows(words: string[]): boolean[] {
+  const system = ipcRenderer.sendSync('docs:spell-system-verdicts', words) as
+    (SystemVerdict | null)[] | null
+  return words.map((word, i) =>
+    mergedVerdict(system?.[i] ?? null, () => webFrame.isWordMisspelled(word)),
+  )
+}
 
 const api: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
@@ -157,9 +167,22 @@ const api: DesktopApi = {
   spellIgnoreWord: (word: string) => ipcRenderer.invoke('docs:spell-ignore-word', word),
   spellResetIgnored: () => ipcRenderer.invoke('docs:spell-reset-ignored'),
   spellReplace: (word: string) => ipcRenderer.invoke('docs:spell-replace', word),
-  spellIsMisspelled: (word: string) => webFrame.isWordMisspelled(word),
-  spellSuggestions: (word: string) => webFrame.getWordSuggestions(word),
+  spellIsMisspelled: (word: string) =>
+    process.platform === 'win32' ? misspelledOnWindows([word])[0] : webFrame.isWordMisspelled(word),
+  ...(process.platform === 'win32' ? { spellAreMisspelled: misspelledOnWindows } : {}),
+  spellSuggestions: (word: string) =>
+    process.platform === 'win32'
+      ? mergedSuggestions(
+          ipcRenderer.sendSync('docs:spell-system-suggestions', word) as string[],
+          webFrame.getWordSuggestions(word),
+        )
+      : webFrame.getWordSuggestions(word),
   spellLanguages: () => ipcRenderer.invoke('docs:spell-languages'),
+  onSpellDictionaryReady: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on('docs:spell-dictionary-ready', listener)
+    return () => ipcRenderer.removeListener('docs:spell-dictionary-ready', listener)
+  },
   spellSetLanguages: (langs: string[]) => ipcRenderer.invoke('docs:spell-set-languages', langs),
   saveTemplate: (
     defaultName: string,
@@ -190,6 +213,7 @@ const api: DesktopApi = {
   },
   reportMcpResult: (result) => ipcRenderer.send('docs:mcp-result', result),
   signalMcpReady: () => ipcRenderer.send('docs:mcp-ready'),
+  signalTabReady: () => ipcRenderer.send('app:tab-ready'),
   getRecentFiles: () => ipcRenderer.invoke('docs:recent'),
   pickImage: () => ipcRenderer.invoke('docs:pick-image'),
   pickDocx: () => ipcRenderer.invoke('docs:pick-docx'),
@@ -250,6 +274,8 @@ const api: DesktopApi = {
   ) => ipcRenderer.invoke('docs:export-markdown', defaultName, markdown, images, outPath),
   printPdfBuffer: (pageWidthTwips: number, pageHeightTwips: number, scale?: number) =>
     ipcRenderer.invoke('docs:print-pdf-buffer', pageWidthTwips, pageHeightTwips, scale),
+  collectPrintGarbage: () => ipcRenderer.invoke('docs:collect-print-garbage'),
+  captureWindow: () => ipcRenderer.invoke('docs:capture-window'),
   saveMergedPdf: (
     defaultName: string,
     base64Parts: string[],
@@ -317,7 +343,8 @@ const api: DesktopApi = {
   kbRead: (path: string, offset: number) => ipcRenderer.invoke('kb:read', { path, offset }),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   openNewTab: (openPath?: string | null) => ipcRenderer.invoke('win:new', openPath ?? null),
-  openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  openSourcePath: (path: string, opts?: { page?: number }) =>
+    ipcRenderer.invoke('home:open-path', path, opts),
   listDocsTabs: () => ipcRenderer.invoke('win:list'),
   arrangeAllWindows: () => ipcRenderer.invoke('win:arrange-all'),
   gatherWindows: () => ipcRenderer.invoke('win:gather'),

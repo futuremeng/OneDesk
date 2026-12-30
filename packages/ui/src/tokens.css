@@ -26,7 +26,7 @@
   /* Office's ribbon on Mac: grey chrome around the command band, which sits on
      it as a raised card */
   --ribbon-frame-bg: #eeeff1;
-  --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 5%);
+  --ribbon-card-shadow: 0 1px 4px rgb(0 0 0 / 5%);
   --canvas: #e6e6e6;
   --border: #e3e6ea;
   --border-subtle: #efefef;
@@ -70,6 +70,25 @@
   --shadow-btn-hover: 0 2px 8px rgb(35 36 37 / 15%);
   --shadow-menu: 0 8px 24px rgb(0 0 0 / 18%);
 
+  /* dialogs (dialog-base.css, dialog.css) */
+  --dlg-focus-ring: rgb(35 36 37 / 20%);
+  --dlg-input-focus: #0f7fff;
+  --dlg-input-ring: rgb(15 127 255 / 10%);
+  /* error text, icons and field edges: 4.5 : 1 on every dialog ground */
+  --dlg-error: #d13438;
+  --dlg-error-ring: rgb(209 52 56 / 10%);
+  /* ring of a colour chip: a white one in light and a black one in dark keep their shape */
+  --dlg-swatch-edge: rgb(0 0 0 / 14%);
+  /* no dimming behind dialogs (Word for Mac): the shadow and a hairline carry the edge */
+  --dlg-shadow: 0 12px 40px rgb(0 0 0 / 22%), 0 0 0 1px rgb(0 0 0 / 8%);
+  --dlg-shadow-form: 0 12px 40px rgb(0 0 0 / 16%);
+  /* samples of a page inside a dialog: white paper and dark ink in both themes */
+  --dlg-paper: #ffffff;
+  --dlg-paper-ink: #000;
+  --dlg-paper-ink-mid: #555;
+  --dlg-paper-ink-faint: #888;
+  --dlg-paper-rule: #d0d0d0;
+
   /* AI panel (canonical names from the former per-app copies) */
   --gs-font-sans:
     'Arial', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
@@ -77,8 +96,10 @@
   --color-btn-primary: #232425;
   --color-btn-primary-hover: #393a3b;
   --color-btn-primary-text: #ffffff;
-  --color-ai-action: #e8663f;
-  --color-ai-action-hover: #d4552f;
+  /* everything AI wears one blue: the ribbon's AI icons, the panel's chips,
+     and through these the in-document AI entry and its confirm button */
+  --color-ai-action: var(--color-brand-secondary);
+  --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 88%, black);
   --color-ai-action-text: #ffffff;
   --color-brand-secondary: #0f7fff;
   --color-text-primary: #232425;
@@ -92,6 +113,69 @@
   --color-error: #ef4444;
   --color-error-hover: #dc2626;
 
+  /* Toolbar chrome shared by every app's ribbon (measured off Apple Pages):
+     grey glyph and caption ink a step lighter than the text ramp, translucent
+     hover / pressed plates that work on any band colour, and quiet rules.
+     The divider is band-tall, so it carries about two thirds of the edge
+     hairline's contrast. */
+  --toolbar-ink: #5a5c5f;
+  --toolbar-label: #6c6f72;
+  --toolbar-hover: rgb(0 0 0 / 6%);
+  --toolbar-pressed: rgb(0 0 0 / 10%);
+  --toolbar-hairline: #d8d8d8;
+  --toolbar-divider: rgb(0 0 0 / 12%);
+  --toolbar-field-border: #dcdcdc;
+  /* side panes (AI panel) sit in a grey well that holds white fields */
+  --toolbar-well: #efefef;
+
+  /* Ribbon glyph fills and coloured strokes (word-glyph.tsx / word-glyph.css),
+     sampled off Word for Mac and shared by every app's ribbon.
+     Chrome, so all three theme blocks carry them; never use them for
+     document data (chart palettes, highlight maps, WordArt presets). */
+  /* Office's one yellow, for a manila surface (a clipboard, a card behind) */
+  --wd-ico-tan: #f8db8f;
+  --wd-ico-metal: #9aa0a6;
+  /* Word's glyph paper: #fafafa, a step brighter than its #f5f5f5 ribbon */
+  --wd-ico-paper: #fafafa;
+  /* a small orange mark or a lock's outline, the pale fill of an outlined
+     block, and a bare band (a page's header) that the pale fill would lose */
+  --wd-ico-orange: #f2a33a;
+  --wd-ico-orange-fill: #f8db8f;
+  --wd-ico-orange-band: #f5c678;
+  --wd-ico-pink: #f4a7c2;
+  /* Office's blues, read off the Mac build's own glyphs: a line or a small
+     mark, and the paler fill of a blue block (the soft tint is its wash) */
+  --wd-ico-blue: #3b9adc;
+  --wd-ico-blue-fill: #83beec;
+  --wd-ico-blue-soft: #d6e7f8;
+  --wd-ico-shade: #c8c6c4;
+  /* Word paints #eee on its white ribbon; ours is #eeeff1, so a step darker */
+  --wd-ico-bar: #d4d4d4;
+  /* Word's eraser (Clear Formatting) and its phonetic-guide blue */
+  --wd-ico-purple: #922e9b;
+  --wd-ico-purple-soft: #d492d8;
+  --wd-ico-sky: var(--wd-ico-blue);
+  /* Office's red line and small mark, the pale fill of a red block, and its
+     new-comment green */
+  --wd-ico-red: #ed3d3b;
+  --wd-ico-red-fill: #ff9198;
+  --wd-ico-green: #18ab50;
+  --wd-ico-wordart: #1e8bcd;
+
+  /* The flat ribbon band every editor shares (Docs' Word-for-Mac values,
+     RIBBON-SPEC.md "Chrome and tokens"): one near-white band from title bar
+     through ribbon to status bar, its rules, Word's darker caret ink, the
+     status bar's current-view plate and zoom slider. New names: an app opts
+     in by reading them; nothing that exists changes. */
+  --ribbon-band-bg: #f5f5f5;
+  --ribbon-band-rule: #cccccc;
+  --status-band-rule: #c1c1c1;
+  --ribbon-caret-ink: #3a3a38;
+  --status-view-on: rgb(0 0 0 / 25%);
+  --zoom-track: #a8a8a8;
+  --zoom-knob: #ffffff;
+  --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 22%);
+
   /* non-color */
   --radius-6: 6px;
   --radius-8: 8px;
@@ -104,6 +188,22 @@
   --text-caption: 12px;
 
   color-scheme: light;
+  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 8%);
+  /* AI input box (measured off the OneDesk composer): the card, its hint
+     text, the outline shared by the footer pills, and the idle send plate */
+  --ai-composer-bg: #ffffff;
+  --ai-composer-placeholder: #757575;
+  --ai-chip-border: #efefef;
+  --ai-chip-border-hover: #e0e0e0;
+  --ai-send-disabled-bg: #f4f4f4;
+  /* turns a brand-coloured vendor mark into a one-ink glyph in the text colour */
+  --ai-logo-mono: brightness(0) invert(0.14);
+  --ai-focus-ring: rgb(74 141 246 / 30%);
+  --ai-error: #c62828;
+  --ai-shimmer-base: #666666;
+  --ai-shimmer-hi: #d9d9d9;
+  /* the running work-session header sweeps from a lighter gray than the thinking label */
+  --ai-shimmer-quiet: #888888;
 }
 
 [data-theme='dark'] {
@@ -111,7 +211,7 @@
   --surface-subtle: #2a2a2a;
   --chrome-bg: #252525;
   --ribbon-frame-bg: #1a1a1a;
-  --ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
+  --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 20%);
   --canvas: #2b2b2b;
   --border: #3a3a3a;
   --border-subtle: #3a3a3a;
@@ -150,12 +250,25 @@
   --shadow-modal-strong: 0 20px 25px rgb(0 0 0 / 30%);
   --shadow-btn-hover: 0 2px 8px rgb(0 0 0 / 50%);
   --shadow-menu: 0 8px 24px rgb(0 0 0 / 55%);
+  --dlg-focus-ring: rgb(228 228 228 / 25%);
+  --dlg-input-focus: #4a9eff;
+  --dlg-input-ring: rgb(74 158 255 / 20%);
+  --dlg-error: #f26d6d;
+  --dlg-error-ring: rgb(242 109 109 / 20%);
+  --dlg-swatch-edge: rgb(255 255 255 / 36%);
+  --dlg-shadow: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
+  --dlg-shadow-form: 0 20px 50px rgb(0 0 0 / 65%);
+  --dlg-paper: #ffffff;
+  --dlg-paper-ink: #000;
+  --dlg-paper-ink-mid: #555;
+  --dlg-paper-ink-faint: #888;
+  --dlg-paper-rule: #d0d0d0;
 
   --color-btn-primary: #e4e4e4;
   --color-btn-primary-hover: #d0d0d0;
   --color-btn-primary-text: #1e1e1e;
-  --color-ai-action: #e8663f;
-  --color-ai-action-hover: #f07a55;
+  --color-ai-action: var(--color-brand-secondary);
+  --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 85%, white);
   --color-ai-action-text: #ffffff;
   --color-brand-secondary: #4a9eff;
   --color-text-primary: #e4e4e4;
@@ -167,7 +280,57 @@
   --color-border-strong: #555;
   --color-border-brand: #4a9eff;
 
+  --toolbar-ink: #c2c2c2;
+  --toolbar-label: #a9a9a9;
+  --toolbar-hover: rgb(255 255 255 / 8%);
+  --toolbar-pressed: rgb(255 255 255 / 14%);
+  --toolbar-hairline: #3a3a3a;
+  --toolbar-divider: rgb(255 255 255 / 14%);
+  --toolbar-field-border: #4a4a4a;
+  --toolbar-well: #232323;
+
+  --wd-ico-tan: #b8955a;
+  --wd-ico-metal: #8a9096;
+  --wd-ico-paper: #3a3a3a;
+  --wd-ico-orange: #d98c2b;
+  --wd-ico-orange-fill: #b8955a;
+  --wd-ico-orange-band: #b8955a;
+  --wd-ico-pink: #c77d98;
+  --wd-ico-blue: #3b9adc;
+  --wd-ico-blue-fill: #5a91bf;
+  --wd-ico-blue-soft: #1e3a5f;
+  --wd-ico-shade: #5a5a5a;
+  --wd-ico-bar: #4a4a4a;
+  --wd-ico-purple: #c77dd0;
+  --wd-ico-purple-soft: #6a3a72;
+  --wd-ico-sky: var(--wd-ico-blue);
+  --wd-ico-red: #de6f6c;
+  --wd-ico-red-fill: #be7575;
+  --wd-ico-green: #6ccb5f;
+  --wd-ico-wordart: #4ba9e6;
+
+  --ribbon-band-bg: #1a1a1a;
+  --ribbon-band-rule: var(--toolbar-hairline);
+  --status-band-rule: var(--toolbar-hairline);
+  --ribbon-caret-ink: #d6d6d6;
+  --status-view-on: rgb(255 255 255 / 20%);
+  --zoom-track: #5c5c5c;
+  --zoom-knob: #cfcfcf;
+  --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+
   color-scheme: dark;
+  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+  --ai-composer-bg: #2b2b2e;
+  --ai-composer-placeholder: #b8bbbf;
+  --ai-chip-border: #444444;
+  --ai-chip-border-hover: #555555;
+  --ai-send-disabled-bg: rgb(238 238 238 / 19%);
+  --ai-logo-mono: brightness(0) invert(0.89);
+  --ai-focus-ring: rgb(74 158 255 / 40%);
+  --ai-error: #f28b82;
+  --ai-shimmer-base: #8a8a8a;
+  --ai-shimmer-hi: #d0d0d0;
+  --ai-shimmer-quiet: #8a8a8a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -176,7 +339,7 @@
     --surface-subtle: #2a2a2a;
     --chrome-bg: #252525;
     --ribbon-frame-bg: #1a1a1a;
-    --ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
+    --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 20%);
     --canvas: #2b2b2b;
     --border: #3a3a3a;
     --border-subtle: #3a3a3a;
@@ -215,12 +378,25 @@
     --shadow-modal-strong: 0 20px 25px rgb(0 0 0 / 30%);
     --shadow-btn-hover: 0 2px 8px rgb(0 0 0 / 50%);
     --shadow-menu: 0 8px 24px rgb(0 0 0 / 55%);
+    --dlg-focus-ring: rgb(228 228 228 / 25%);
+    --dlg-input-focus: #4a9eff;
+    --dlg-input-ring: rgb(74 158 255 / 20%);
+    --dlg-error: #f26d6d;
+    --dlg-error-ring: rgb(242 109 109 / 20%);
+    --dlg-swatch-edge: rgb(255 255 255 / 36%);
+    --dlg-shadow: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
+    --dlg-shadow-form: 0 20px 50px rgb(0 0 0 / 65%);
+    --dlg-paper: #ffffff;
+    --dlg-paper-ink: #000;
+    --dlg-paper-ink-mid: #555;
+    --dlg-paper-ink-faint: #888;
+    --dlg-paper-rule: #d0d0d0;
 
     --color-btn-primary: #e4e4e4;
     --color-btn-primary-hover: #d0d0d0;
     --color-btn-primary-text: #1e1e1e;
-    --color-ai-action: #e8663f;
-    --color-ai-action-hover: #f07a55;
+    --color-ai-action: var(--color-brand-secondary);
+    --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 85%, white);
     --color-ai-action-text: #ffffff;
     --color-brand-secondary: #4a9eff;
     --color-text-primary: #e4e4e4;
@@ -232,6 +408,56 @@
     --color-border-strong: #555;
     --color-border-brand: #4a9eff;
 
+    --toolbar-ink: #c2c2c2;
+    --toolbar-label: #a9a9a9;
+    --toolbar-hover: rgb(255 255 255 / 8%);
+    --toolbar-pressed: rgb(255 255 255 / 14%);
+    --toolbar-hairline: #3a3a3a;
+    --toolbar-divider: rgb(255 255 255 / 14%);
+    --toolbar-field-border: #4a4a4a;
+    --toolbar-well: #232323;
+
+    --wd-ico-tan: #b8955a;
+    --wd-ico-metal: #8a9096;
+    --wd-ico-paper: #3a3a3a;
+    --wd-ico-orange: #d98c2b;
+    --wd-ico-orange-fill: #b8955a;
+    --wd-ico-orange-band: #b8955a;
+    --wd-ico-pink: #c77d98;
+    --wd-ico-blue: #3b9adc;
+    --wd-ico-blue-fill: #5a91bf;
+    --wd-ico-blue-soft: #1e3a5f;
+    --wd-ico-shade: #5a5a5a;
+    --wd-ico-bar: #4a4a4a;
+    --wd-ico-purple: #c77dd0;
+    --wd-ico-purple-soft: #6a3a72;
+    --wd-ico-sky: var(--wd-ico-blue);
+    --wd-ico-red: #de6f6c;
+    --wd-ico-red-fill: #be7575;
+    --wd-ico-green: #6ccb5f;
+    --wd-ico-wordart: #4ba9e6;
+
+    --ribbon-band-bg: #1a1a1a;
+    --ribbon-band-rule: var(--toolbar-hairline);
+    --status-band-rule: var(--toolbar-hairline);
+    --ribbon-caret-ink: #d6d6d6;
+    --status-view-on: rgb(255 255 255 / 20%);
+    --zoom-track: #5c5c5c;
+    --zoom-knob: #cfcfcf;
+    --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+
     color-scheme: dark;
+    --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+    --ai-composer-bg: #2b2b2e;
+    --ai-composer-placeholder: #b8bbbf;
+    --ai-chip-border: #444444;
+    --ai-chip-border-hover: #555555;
+    --ai-send-disabled-bg: rgb(238 238 238 / 19%);
+    --ai-logo-mono: brightness(0) invert(0.89);
+    --ai-focus-ring: rgb(74 158 255 / 40%);
+    --ai-error: #f28b82;
+    --ai-shimmer-base: #8a8a8a;
+    --ai-shimmer-hi: #d0d0d0;
+    --ai-shimmer-quiet: #8a8a8a;
   }
 }

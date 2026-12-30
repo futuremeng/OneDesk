@@ -31,7 +31,7 @@ export const de = {
   saving: 'Wird gespeichert…',
   savedOk: 'Gespeichert',
   unsaved: 'Nicht gespeichert',
-  autoSave: 'Automatisch speichern',
+  autoSave: 'Automatisches Speichern',
   findPlaceholder: 'Suchen',
   replacePlaceholder: 'Ersetzen durch',
   matchCase: 'Groß-/Kleinschreibung beachten',
@@ -74,6 +74,7 @@ export const de = {
   aiNameFile: 'Mit KI benennen…',
   ribbonCollapse: 'Menüband reduzieren',
   ribbonExpand: 'Menüband erweitern',
+  ribbonCompact: 'Kompaktes Menüband (nur Symbole)',
   ribbonGroupInsert: 'Einfügen',
   editText: 'Text bearbeiten',
   fontSize: 'Schriftgröße',
@@ -166,7 +167,9 @@ export const de = {
   imageResetSize: 'Größe zurücksetzen',
   imageCutoutTolerance: 'Toleranz',
   imageCutoutHint:
-    'Die Hintergrundfarbe wird automatisch an den Bildrändern ermittelt; je höher die Toleranz, desto mehr ähnliche Farben werden entfernt. In dieser Vorschau wurden etwa {pct} % der Pixel entfernt.',
+    'Die Hintergrundfarbe wird automatisch an den Bildrändern ermittelt; je höher die Toleranz, desto mehr ähnliche Farben werden entfernt.',
+  imageCutoutRemoved: ' In dieser Vorschau wurden etwa {pct} % der Pixel entfernt.',
+  imageCutoutAlmostAll: 'Fast das gesamte Bild würde entfernt; verringern Sie die Toleranz.',
   imageCropHint:
     'Ziehpunkte ziehen oder Rahmen verschieben, um den zu behaltenden Bereich zu wählen; Eingabetaste zum Anwenden, Esc zum Abbrechen',
   imageApply: 'Anwenden',

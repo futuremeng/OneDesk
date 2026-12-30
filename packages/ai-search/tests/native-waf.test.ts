@@ -88,7 +88,7 @@ describe('optional cookie admission', () => {
 
   it('admitted hosts come from the configured base URL and the extra-hosts setting', async () => {
     expect([...nativeWafHosts({})]).toEqual(['onedesk.jiulu.ltd'])
-    expect([...nativeWafHosts({ GSK_BASE_URL: 'https://office.example.com/' })]).toEqual([
+    expect([...nativeWafHosts({ ONEDESK_BASE_URL: 'https://office.example.com/' })]).toEqual([
       'office.example.com',
     ])
     expect([

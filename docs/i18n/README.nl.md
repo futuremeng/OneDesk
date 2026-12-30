@@ -12,6 +12,9 @@
 <p align="center"><b>De eerste volwaardige open-source AI-officesuite ter wereld.</b><br>
 Word-, Excel-, PowerPoint- en PDF-bestanden, bewerkt door jou en je AI, opgeslagen in de echte formaten.</p>
 
+<p align="center"><b>Nieuw:</b> <a href="#voice-control"><b>spraakbesturing — zoals OpenAI Skydive, maar open source</b></a>.<br>
+Spreek een opdracht uit en het echte bestand wordt bewerkt, op Mac, Windows en Linux. Experimenteel, en standaard uitgeschakeld.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="Licentie: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Nieuwste release"></a>
@@ -24,6 +27,7 @@ Word-, Excel-, PowerPoint- en PDF-bestanden, bewerkt door jou en je AI, opgeslag
 
 <p align="center">
   <a href="#download"><b>Download</b></a> ·
+  <a href="#voice-control"><b>Spraakbesturing</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -75,6 +79,10 @@ bronformaat.
   Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud, of elk OpenAI-compatibel endpoint,
   inclusief lokale servers.
+- **Praat ertegen.** Experimentele spraakbesturing, in de geest van OpenAI
+  Skydive en open source: zeg "make a three-slide deck from this" of "undo
+  that" en OneDesk bewerkt het geopende bestand. Standaard uitgeschakeld —
+  zie [Spraakbesturing](#voice-control).
 - **Scriptbaar en klaar voor agents.** De app levert een
   `onedesk`-opdrachtregel en een skill voor Claude Code, Codex, Cursor,
   Gemini CLI, GitHub Copilot, OpenCode en Windsurf mee, zodat een coding
@@ -86,9 +94,53 @@ bronformaat.
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb, rpm, AppImage) —
 details en vereisten in [Download](#download).
 
+## <a id="voice-control"></a>Spraakbesturing — zoals OpenAI Skydive, maar open source
+
+**Zeg het, en OneDesk doet het — in het echte bestand.** Skydive liet zien
+hoe het kan voelen om tegen je computer te praten. OneDesk brengt hetzelfde
+idee naar een officesuite waarvan je de broncode kunt lezen: spreek een
+opdracht uit en de app bewerkt het geopende document, maakt er een nieuw
+document van, en draait de laatste stap terug wanneer je "undo that" zegt.
+
+<img src="../assets/readme/voice-control-motion.webp" alt="De video over OneDesk-spraakbesturing, afgespeeld als stille loop: spraakbesturing wordt aangezet in Settings, een gesproken opdracht kleurt de septembercellen boven 100.000 rood en een tweede maakt dat ongedaan, van de werkmap wordt een deck gemaakt waarvan de titel groter en blauw wordt, op een whiteboard wordt een stroomdiagram getekend, en een landingspagina voor een koffiezaak wordt gebouwd, hernoemd en van kleur veranderd" width="100%">
+
+Alles in de video is een opname van de app die de opdracht uit het
+onderschrift uitvoert; de wachttijden zijn versneld en de opdrachten zijn door
+een script naar het spraakvenster gestuurd.
+
+- **"Give every September figure above one hundred thousand a red
+  background."** Er komt een voorwaardelijke opmaak op het blad. **"Undo
+  that."** — en die is weer weg.
+- **"Make a three-slide deck from this."** De werkmap wordt aan Slides
+  doorgegeven en komt terug als bewerkbare `.pptx`. **"Make the title bigger
+  and turn it blue."** De titel verandert op de dia die je voor je hebt.
+- **"Open a whiteboard and draw our order approval flow."** Een nieuw
+  whiteboard, met het swimlanediagram erop.
+- **"Make a landing page for a small neighborhood coffee shop."** Er wordt een
+  pagina geschreven, waarna **"Change the shop name to Blue Door Coffee."** en
+  **"Make the buttons green."** die verder bewerken.
+
+|                   | OneDesk-spraakbesturing                                                           | OpenAI Skydive                  |
+| ----------------- | ----------------------------------------------------------------------------------- | ------------------------------- |
+| Draait op         | macOS, Windows, Linux                                                               | macOS (Windows in de maak)      |
+| Broncode          | Open, Apache-2.0                                                                    | Gesloten                        |
+| Toegang           | Gratis app; log in met OneDesk of gebruik je eigen modellen                        | ChatGPT Pro en Business Premium |
+| Waar het op werkt | Het document dat in OneDesk geopend is, en andere applicaties op macOS en Windows | De applicaties op je Mac        |
+
+**Experimenteel, en standaard uitgeschakeld.** Zet het aan onder **Settings ›
+General › Experimental › Voice control**; er verschijnt een microfoonknop op
+de tabbalk. Spreek, of typ dezelfde opdracht in het spraakvenster. Als je bij
+OneDesk bent ingelogd, gaan je spraak en de opdracht naar OneDesk om te
+worden herkend en uitgevoerd; vul anders je eigen modellen in onder **Settings
+› General › Voice control models**. Het model bepaalt hoe elke opdracht wordt
+uitgevoerd, dus dezelfde zin volgt niet altijd dezelfde route — zeg "undo
+that" als een stap niet is wat je bedoelde. Het bedienen van andere
+applicaties vereist de toegankelijkheids- en schermopnamerechten van het
+systeem en is beschikbaar op macOS en Windows.
+
 ## Demo
 
-Zes apps, één AI-paneel, een bestandszoekfunctie met herrangschikking door
+Zeven apps, één AI-paneel, een bestandszoekfunctie met herrangschikking door
 TypeSafe Jev, een Ask AI die vanuit je bestanden met een ster antwoordt, met
 bronnen, en een opdrachtregel voor je coding agent. Elke
 screenshot toont de echte app op macOS, met de AI aangestuurd vanuit de
@@ -297,6 +349,23 @@ editortabblad terwijl je toekijkt.
 Een Word 97–2003-bestand `.doc`, een Excel-bestand `.xls` of een PowerPoint-bestand `.ppt` opent als geconverteerde `.docx`-, `.xlsx`- of `.pptx`-kopie die op je eigen computer wordt gemaakt; het originele bestand wordt nooit gewijzigd. Afbeeldingen, tabellen, formules, getalnotaties, opvullingen en opmaak blijven behouden. Wat elk formaat behoudt en laat vallen, staat in [Oude formaten en ODF-bestanden openen als geconverteerde kopieën](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Timelapse van OneDesk dat de .ppt-, .doc- en .xls-bestanden van een fictief jaarverslag 2004 opent, daarna één dia in PowerPoint naast de geconverteerde presentatie in OneDesk" width="100%">
+
+### 12 · Whiteboard — van één zin naar een diagram, en de AI blijft het bewerken
+
+Beschrijf een systeem, een proces of een team en de AI tekent het op het bord als objecten die je kunt verplaatsen en opmaken: stroomdiagrammen, swimlanes, organogrammen, mindmaps, gelaagde architecturen en sequentiediagrammen. Vraag het opnieuw en de AI kleurt, verplaatst, verbindt of annoteert wat er al staat. Visio-tekeningen (`.vsdx`) openen als bewerkbare objecten, Mermaid-, draw.io- en Excalidraw-bestanden kun je importeren, en een bord exporteer je naar PNG, SVG, PDF of Visio — of zet je direct op een Docs-pagina of een Slides-dia.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Timelapse van het OneDesk-whiteboard: één zin in het AI-paneel wordt een architectuurdiagram van een webwinkel in vier lagen; een tweede verzoek kleurt het betaalpad oranje en voegt een plaknotitie toe; daarna voegt het exportpaneel het bord in een nieuwe Slides-presentatie in" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="OneDesk-whiteboard: het architectuurdiagram met het betaalpad in oranje en een plaknotitie, naast het AI-paneel met de toegepaste wijzigingen"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: een nieuwe presentatie met de afbeelding van het whiteboarddiagram op de eerste dia"></td>
+</tr>
+<tr>
+<td><b>Bewerken door te vragen</b> — “Maak alles op het betaalpad oranje en voeg een plaknotitie toe naast het diagram.” Het antwoord somt op wat er verandert (<i>Edit 4 · Add 1</i>) en er beweegt niets tot je het toepast.</td>
+<td><b>Van het bord naar een presentatie</b> — Export board → Insert into Slides zet een afbeelding van het bord op een dia. Hetzelfde paneel exporteert PNG, SVG, PDF en Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Waarom OneDesk
 

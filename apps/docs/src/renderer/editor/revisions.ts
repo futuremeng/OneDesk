@@ -154,6 +154,7 @@ export const PARAGRAPH_FORMAT_FIELDS = [
   'tabStops',
   'dropCap',
   'bidi',
+  'bidiOff',
 ] as const
 const PARAGRAPH_STRUCTURE_FIELDS = ['styleId', 'level', 'kind', 'numId', 'ilvl'] as const
 /** recorded and restored with a paragraph-format change, but not what starts one while typing */
@@ -176,6 +177,15 @@ export interface ParagraphSnapshot {
   ilvl: unknown
 }
 
+/**
+ * Whether recorded paragraph properties say left-to-right themselves. The
+ * editor's records say it as bidiOff; one read from a file has no such key and
+ * holds bidi false only for a w:bidi that is switched off.
+ */
+export function recordedBidiOff(format: Record<string, unknown>): boolean {
+  return 'bidiOff' in format ? format.bidiOff === true : format.bidi === false
+}
+
 /** what a paragraph-format change records of a paragraph, from its node type and attrs */
 export function paragraphSnapshotOf(
   type: string,
@@ -184,6 +194,7 @@ export function paragraphSnapshotOf(
   const format: Record<string, unknown> = {}
   for (const field of [...PARAGRAPH_FORMAT_FIELDS, ...PARAGRAPH_FLOW_FIELDS])
     format[field] = attrs[field] ?? null
+  format.bidiOff = recordedBidiOff(attrs)
   return {
     type,
     format,
@@ -822,6 +833,7 @@ export function applyRevisions(
           ) as Record<string, unknown>
           const restore: Record<string, unknown> = {}
           for (const field of PARAGRAPH_FORMAT_FIELDS) restore[field] = oldFormat[field] ?? null
+          restore.bidiOff = recordedBidiOff(oldFormat)
           // a record read from a file lists every property the paragraph had; an older snapshot may not
           const fromFile = oldFormat === old
           for (const field of PARAGRAPH_FLOW_FIELDS)
@@ -877,6 +889,7 @@ export function applyRevisions(
             // fields above agree with it, so the merge keeps its bytes
             if (oldRPr != null) nextAttrs.rawRPr = oldRPr ? `<w:rPr>${oldRPr}</w:rPr>` : null
             if (ts) nextAttrs.tblRun = ts.attrs.tblRun ?? null
+            if (old.effRtl === true) nextAttrs.effRtl = true
             const hasAny = Object.values(nextAttrs).some((v) => v !== null && v !== undefined)
             if (ts || hasAny) tr.addMark(from, to, tsType.create(nextAttrs))
           }
@@ -1572,6 +1585,22 @@ export function selectRevision(editor: Editor, target: RevisionRange): void {
   tr.scrollIntoView()
   tr.setMeta(TRACK_IGNORE, true)
   editor.view.dispatch(tr)
+}
+
+/**
+ * After selectRevision from a side panel. A click there leaves the editor
+ * without focus, and an unfocused editor neither draws its selection nor
+ * scrolls to it: the change is selected and nothing on screen says so. Focus
+ * the editor and bring the start of the change on screen — a long change is
+ * selected whole, and its end, where the selection's own scroll would go, can
+ * be pages further on.
+ */
+export function revealSelectedRevision(editor: Editor): void {
+  const { view } = editor
+  view.focus()
+  const dom = view.domAtPos(view.state.selection.from).node
+  const el = dom instanceof HTMLElement ? dom : dom.parentElement
+  el?.scrollIntoView({ block: 'center' })
 }
 
 /** move the selection to the next / previous revision (wraps around) */

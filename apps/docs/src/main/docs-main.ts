@@ -23,8 +23,11 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
+import { createCloseStateQuery } from './close-state-query'
 import { moveFile, renamedDocPath } from './doc-move'
 import { linkSourcePath } from './link-source'
+import { createWindowsSpelling, helperPath, spawnSpellHelper } from './win-spelling'
+import { languagesToAdd, withLearnedWords } from '../shared/spell-verdict'
 import { pathToFileURL } from 'node:url'
 import {
   BrowserWindow,
@@ -101,8 +104,14 @@ import type {
   WebContents,
 } from 'electron'
 import { parseFileToText } from '@onedesk/file-parse'
-import { convertLegacyDocToDocx } from '../../../../packages/doc2docx/src'
-import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
+import {
+  convertLegacyDocToDocx,
+  convertRtfToDocx,
+  sniffDocContent,
+  unpackMhtml,
+} from '../../../../packages/doc2docx/src'
+
+import { convertLegacyDocToDocx } from '../../../../packages/doc2docx/src'import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
 import { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
 import { convertOdtToDocx } from '../../../../packages/odf2ooxml/src'
 import { convertHwpToDocx } from '../../../../packages/hwp2docx/src'
@@ -186,7 +195,12 @@ import type {
   TemplateEntry,
   TemplatePreviewRect,
 } from '../shared/ipc'
-import { ATTACHMENT_IMAGE_EXTS, MARKDOWN_MEDIA_DIR_TOKEN, type MarkdownImage } from '../shared/ipc'
+import {
+  ATTACHMENT_IMAGE_EXTS,
+  MARKDOWN_MEDIA_DIR_TOKEN,
+  MAX_COPY_IMAGE_META_CHARS,
+  type MarkdownImage,
+} from '../shared/ipc'
 import {
   COMMANDS,
   toCommandMenuState,
@@ -274,6 +288,7 @@ import {
   starredGroupNames,
   toggleStarredItem,
   writeStarredItems,
+  addStarredItems,
 } from './starred-files'
 import { initDocsAutoUpdater } from './updater'
 import { registerZoteroIpc, teardownZoteroIpc } from './zotero-ipc'
@@ -335,6 +350,7 @@ const tMain = createI18n({
     errTooLarge: '超过 {mb}MB 上限',
     errImageTooLarge: '图片超过 5MB 上限',
     errUnreadable: '无法读取',
+    errDocOtherFormat: '内容其实是 {format}，暂时无法打开。请用 Word 另存为 .docx。',
     errFileTooLarge: '文件超过大小上限',
     errParseFailed: '文件解析失败',
     errImageNoText: '图片附件不提供文本,已作为图像随用户消息发送,直接看图即可',
@@ -573,6 +589,7 @@ const tMain = createI18n({
     menuProtectDocument: '保护文档…',
     menuEnvelopes: '信封…',
     menuLabels: '标签…',
+    menuOrganizer: '管理器…',
     menuCustomizeKeyboard: '自定义键盘…',
     menuPreferences: '偏好设置…',
     menuAiProofread: 'AI 校对',
@@ -629,6 +646,8 @@ const tMain = createI18n({
     errTooLarge: 'exceeds the {mb}MB limit',
     errImageTooLarge: 'image exceeds the 5MB limit',
     errUnreadable: 'cannot be read',
+    errDocOtherFormat:
+      'holds {format} content under a Word 97-2003 name, which cannot be opened yet. Open it in Word and save it as .docx.',
     errFileTooLarge: 'File exceeds the size limit',
     errParseFailed: 'Failed to parse file',
     errImageNoText: 'Image attachments have no text; the image is sent along with the user message',
@@ -869,6 +888,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Protect Document…',
     menuEnvelopes: 'Envelopes…',
     menuLabels: 'Labels…',
+    menuOrganizer: 'Organizer…',
     menuCustomizeKeyboard: 'Customize Keyboard…',
     menuPreferences: 'Preferences…',
     menuAiProofread: 'AI Proofread',
@@ -925,6 +945,8 @@ const tMain = createI18n({
     errTooLarge: 'vượt quá giới hạn {mb}MB',
     errImageTooLarge: 'hình ảnh vượt quá giới hạn 5MB',
     errUnreadable: 'không thể đọc được',
+    errDocOtherFormat:
+      'là tệp {format} mang tên Word 97-2003, hiện chưa mở được. Hãy mở trong Word và lưu thành .docx.',
     errFileTooLarge: 'Tệp vượt quá giới hạn kích thước',
     errParseFailed: 'Không thể phân tích tệp',
     errImageNoText:
@@ -1166,6 +1188,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Bảo vệ Tài liệu…',
     menuEnvelopes: 'Phong bì…',
     menuLabels: 'Nhãn…',
+    menuOrganizer: 'Bộ tổ chức…',
     menuCustomizeKeyboard: 'Tùy chỉnh Bàn phím…',
     menuPreferences: 'Tùy chọn…',
     menuAiProofread: 'Hiệu đính bằng AI',
@@ -1222,6 +1245,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB sınırını aşıyor',
     errImageTooLarge: 'resim 5MB sınırını aşıyor',
     errUnreadable: 'okunamıyor',
+    errDocOtherFormat:
+      "Word 97-2003 adı taşıyan bir {format} dosyası ve henüz açılamıyor. Word'de açıp .docx olarak kaydedin.",
     errFileTooLarge: 'Dosya boyut sınırını aşıyor',
     errParseFailed: 'Dosya ayrıştırılamadı',
     errImageNoText: 'Resim eklerinde metin yok; resim kullanıcı iletisiyle birlikte gönderilir',
@@ -1462,6 +1487,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Belgeyi Koru…',
     menuEnvelopes: 'Zarflar…',
     menuLabels: 'Etiketler…',
+    menuOrganizer: 'Düzenleyici…',
     menuCustomizeKeyboard: 'Klavyeyi Özelleştir…',
     menuPreferences: 'Tercihler…',
     menuAiProofread: 'AI Düzeltme Okuması',
@@ -1519,6 +1545,8 @@ const tMain = createI18n({
     errTooLarge: 'túllépi a(z) {mb}MB-os korlátot',
     errImageTooLarge: 'a kép túllépi az 5MB-os korlátot',
     errUnreadable: 'nem olvasható',
+    errDocOtherFormat:
+      'Word 97-2003 nevű {format} fájl, amely még nem nyitható meg. Nyissa meg a Wordben, és mentse .docx formátumban.',
     errFileTooLarge: 'A fájl túllépi a méretkorlátot',
     errParseFailed: 'Nem sikerült értelmezni a fájlt',
     errImageNoText:
@@ -1765,6 +1793,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Dokumentum védelme…',
     menuEnvelopes: 'Borítékok…',
     menuLabels: 'Címkék…',
+    menuOrganizer: 'Rendező…',
     menuCustomizeKeyboard: 'Billentyűzet testreszabása…',
   },
   ja: {
@@ -1815,6 +1844,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB の上限を超えています',
     errImageTooLarge: '画像が 5MB の上限を超えています',
     errUnreadable: '読み取れません',
+    errDocOtherFormat:
+      'は Word 97-2003 の拡張子が付いた {format} ファイルで、まだ開けません。Word で開いて .docx として保存してください。',
     errFileTooLarge: 'ファイルがサイズ上限を超えています',
     errParseFailed: 'ファイルの解析に失敗しました',
     errImageNoText:
@@ -2056,6 +2087,7 @@ const tMain = createI18n({
     menuProtectDocument: '文書の保護…',
     menuEnvelopes: '封筒…',
     menuLabels: 'ラベル…',
+    menuOrganizer: '構成内容変更…',
     menuCustomizeKeyboard: 'キーボードのユーザー設定…',
     menuPreferences: '環境設定…',
     menuAiProofread: 'AI 校正',
@@ -2112,6 +2144,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB 제한을 초과했습니다',
     errImageTooLarge: '이미지가 5MB 제한을 초과했습니다',
     errUnreadable: '읽을 수 없습니다',
+    errDocOtherFormat:
+      'Word 97-2003 확장자를 쓴 {format} 파일이며 아직 열 수 없습니다. Word에서 열어 .docx로 저장하세요.',
     errFileTooLarge: '파일이 크기 제한을 초과했습니다',
     errParseFailed: '파일을 분석하지 못했습니다',
     errImageNoText:
@@ -2353,6 +2387,7 @@ const tMain = createI18n({
     menuProtectDocument: '문서 보호…',
     menuEnvelopes: '봉투…',
     menuLabels: '레이블…',
+    menuOrganizer: '구성 도우미…',
     menuCustomizeKeyboard: '키보드 사용자 지정…',
     menuPreferences: '기본 설정…',
     menuAiProofread: 'AI 교정',
@@ -2410,6 +2445,8 @@ const tMain = createI18n({
     errTooLarge: 'dépasse la limite de {mb} Mo',
     errImageTooLarge: "l'image dépasse la limite de 5 Mo",
     errUnreadable: 'lecture impossible',
+    errDocOtherFormat:
+      'est un fichier {format} portant un nom Word 97-2003, qui ne peut pas encore être ouvert. Ouvrez-le dans Word et enregistrez-le en .docx.',
     errFileTooLarge: 'Le fichier dépasse la taille maximale',
     errParseFailed: "Échec de l'analyse du fichier",
     errImageNoText:
@@ -2651,6 +2688,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Protéger le document…',
     menuEnvelopes: 'Enveloppes…',
     menuLabels: 'Étiquettes…',
+    menuOrganizer: 'Organiser…',
     menuCustomizeKeyboard: 'Personnaliser le clavier…',
     menuPreferences: 'Préférences…',
     menuAiProofread: 'Relecture IA',
@@ -2708,6 +2746,8 @@ const tMain = createI18n({
     errTooLarge: 'überschreitet das Limit von {mb} MB',
     errImageTooLarge: 'Bild überschreitet das Limit von 5 MB',
     errUnreadable: 'kann nicht gelesen werden',
+    errDocOtherFormat:
+      'ist eine {format}-Datei mit Word-97-2003-Namen und kann noch nicht geöffnet werden. Öffnen Sie sie in Word und speichern Sie sie als .docx.',
     errFileTooLarge: 'Datei überschreitet die maximale Größe',
     errParseFailed: 'Datei konnte nicht analysiert werden',
     errImageNoText:
@@ -2949,6 +2989,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Dokument schützen…',
     menuEnvelopes: 'Umschläge…',
     menuLabels: 'Etiketten…',
+    menuOrganizer: 'Organisieren…',
     menuCustomizeKeyboard: 'Tastatur anpassen…',
     menuPreferences: 'Einstellungen…',
     menuAiProofread: 'KI-Korrektur',
@@ -3005,6 +3046,8 @@ const tMain = createI18n({
     errTooLarge: 'supera el límite de {mb} MB',
     errImageTooLarge: 'la imagen supera el límite de 5 MB',
     errUnreadable: 'no se puede leer',
+    errDocOtherFormat:
+      'es un archivo {format} con nombre de Word 97-2003 y aún no se puede abrir. Ábralo en Word y guárdelo como .docx.',
     errFileTooLarge: 'El archivo supera el tamaño máximo',
     errParseFailed: 'No se pudo analizar el archivo',
     errImageNoText:
@@ -3247,6 +3290,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Proteger documento…',
     menuEnvelopes: 'Sobres…',
     menuLabels: 'Etiquetas…',
+    menuOrganizer: 'Organizador…',
     menuCustomizeKeyboard: 'Personalizar teclado…',
     menuPreferences: 'Preferencias…',
     menuAiProofread: 'Corrección con IA',
@@ -3302,6 +3346,8 @@ const tMain = createI18n({
     errTooLarge: 'เกินขีดจำกัด {mb}MB',
     errImageTooLarge: 'รูปภาพเกินขีดจำกัด 5MB',
     errUnreadable: 'ไม่สามารถอ่านได้',
+    errDocOtherFormat:
+      'เป็นไฟล์ {format} ที่ใช้ชื่อแบบ Word 97-2003 ซึ่งยังเปิดไม่ได้ โปรดเปิดใน Word แล้วบันทึกเป็น .docx',
     errFileTooLarge: 'ไฟล์เกินขนาดสูงสุด',
     errParseFailed: 'แยกวิเคราะห์ไฟล์ไม่สำเร็จ',
     errImageNoText:
@@ -3543,6 +3589,7 @@ const tMain = createI18n({
     menuProtectDocument: 'ป้องกันเอกสาร…',
     menuEnvelopes: 'ซองจดหมาย…',
     menuLabels: 'ป้ายผนึก…',
+    menuOrganizer: 'ตัวจัดระเบียบ…',
     menuCustomizeKeyboard: 'กำหนดคีย์บอร์ดเอง…',
     menuPreferences: 'การตั้งค่า…',
     menuAiProofread: 'พิสูจน์อักษรด้วย AI',
@@ -3599,6 +3646,8 @@ const tMain = createI18n({
     errTooLarge: 'melebihi batas {mb}MB',
     errImageTooLarge: 'gambar melebihi batas 5MB',
     errUnreadable: 'tidak dapat dibaca',
+    errDocOtherFormat:
+      'adalah file {format} dengan nama Word 97-2003 dan belum dapat dibuka. Buka di Word lalu simpan sebagai .docx.',
     errFileTooLarge: 'File melebihi batas ukuran',
     errParseFailed: 'Gagal mengurai file',
     errImageNoText:
@@ -3840,6 +3889,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Proteksi Dokumen…',
     menuEnvelopes: 'Amplop…',
     menuLabels: 'Label…',
+    menuOrganizer: 'Pengatur…',
     menuCustomizeKeyboard: 'Kustomisasi Keyboard…',
     menuPreferences: 'Preferensi…',
     menuAiProofread: 'Koreksi AI',
@@ -3896,6 +3946,8 @@ const tMain = createI18n({
     errTooLarge: 'превышает лимит {mb} МБ',
     errImageTooLarge: 'изображение превышает лимит 5 МБ',
     errUnreadable: 'не удается прочитать',
+    errDocOtherFormat:
+      '— это файл {format} с именем Word 97-2003, открыть его пока нельзя. Откройте его в Word и сохраните как .docx.',
     errFileTooLarge: 'Файл превышает максимальный размер',
     errParseFailed: 'Не удалось разобрать файл',
     errImageNoText:
@@ -4137,6 +4189,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Защитить документ…',
     menuEnvelopes: 'Конверты…',
     menuLabels: 'Наклейки…',
+    menuOrganizer: 'Организатор…',
     menuCustomizeKeyboard: 'Настройка клавиатуры…',
     menuPreferences: 'Параметры…',
     menuAiProofread: 'ИИ-корректура',
@@ -4193,6 +4246,8 @@ const tMain = createI18n({
     errTooLarge: 'يتجاوز الحد {mb}MB',
     errImageTooLarge: 'الصورة تتجاوز حد 5MB',
     errUnreadable: 'تعذرت القراءة',
+    errDocOtherFormat:
+      'هو ملف {format} باسم Word 97-2003 ولا يمكن فتحه بعد. افتحه في Word واحفظه بصيغة .docx.',
     errFileTooLarge: 'الملف يتجاوز الحد الأقصى للحجم',
     errParseFailed: 'فشل تحليل الملف',
     errImageNoText:
@@ -4434,6 +4489,7 @@ const tMain = createI18n({
     menuProtectDocument: 'حماية المستند…',
     menuEnvelopes: 'مغلفات…',
     menuLabels: 'تسميات…',
+    menuOrganizer: 'المنظم…',
     menuCustomizeKeyboard: 'تخصيص لوحة المفاتيح…',
     menuPreferences: 'التفضيلات…',
     menuAiProofread: 'تدقيق بالذكاء الاصطناعي',
@@ -4490,6 +4546,8 @@ const tMain = createI18n({
     errTooLarge: 'excede o limite de {mb}MB',
     errImageTooLarge: 'a imagem excede o limite de 5MB',
     errUnreadable: 'não é possível ler',
+    errDocOtherFormat:
+      'é um arquivo {format} com nome de Word 97-2003 e ainda não pode ser aberto. Abra-o no Word e salve como .docx.',
     errFileTooLarge: 'O arquivo excede o limite de tamanho',
     errParseFailed: 'Falha ao analisar o arquivo',
     errImageNoText:
@@ -4731,6 +4789,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Proteger Documento…',
     menuEnvelopes: 'Envelopes…',
     menuLabels: 'Etiquetas…',
+    menuOrganizer: 'Organizador…',
     menuCustomizeKeyboard: 'Personalizar Teclado…',
     menuPreferences: 'Preferências…',
     menuAiProofread: 'Revisão com IA',
@@ -4787,6 +4846,8 @@ const tMain = createI18n({
     errTooLarge: 'supera il limite di {mb} MB',
     errImageTooLarge: "l'immagine supera il limite di 5 MB",
     errUnreadable: 'impossibile leggere',
+    errDocOtherFormat:
+      'è un file {format} con nome Word 97-2003 e non può ancora essere aperto. Aprilo in Word e salvalo come .docx.',
     errFileTooLarge: 'Il file supera il limite di dimensione',
     errParseFailed: 'Impossibile analizzare il file',
     errImageNoText:
@@ -5028,6 +5089,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Proteggi documento…',
     menuEnvelopes: 'Buste…',
     menuLabels: 'Etichette…',
+    menuOrganizer: 'Organizzazione…',
     menuCustomizeKeyboard: 'Personalizza tastiera…',
     menuPreferences: 'Preferenze…',
     menuAiProofread: 'Correzione IA',
@@ -5084,6 +5146,8 @@ const tMain = createI18n({
     errTooLarge: 'przekracza limit {mb} MB',
     errImageTooLarge: 'obraz przekracza limit 5 MB',
     errUnreadable: 'nie można odczytać',
+    errDocOtherFormat:
+      'to plik {format} z nazwą Word 97-2003 i nie można go jeszcze otworzyć. Otwórz go w programie Word i zapisz jako .docx.',
     errFileTooLarge: 'Plik przekracza limit rozmiaru',
     errParseFailed: 'Nie udało się przeanalizować pliku',
     errImageNoText:
@@ -5325,6 +5389,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Chroń dokument…',
     menuEnvelopes: 'Koperty…',
     menuLabels: 'Etykiety…',
+    menuOrganizer: 'Organizator…',
     menuCustomizeKeyboard: 'Dostosuj klawiaturę…',
     menuPreferences: 'Preferencje…',
     menuAiProofread: 'Korekta AI',
@@ -5381,6 +5446,8 @@ const tMain = createI18n({
     errTooLarge: 'překračuje limit {mb} MB',
     errImageTooLarge: 'obrázek překračuje limit 5 MB',
     errUnreadable: 'nelze přečíst',
+    errDocOtherFormat:
+      'je soubor {format} s názvem Word 97-2003 a zatím jej nelze otevřít. Otevřete jej ve Wordu a uložte jako .docx.',
     errFileTooLarge: 'Soubor překračuje limit velikosti',
     errParseFailed: 'Soubor se nepodařilo zpracovat',
     errImageNoText:
@@ -5622,6 +5689,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Zamknout dokument…',
     menuEnvelopes: 'Obálky…',
     menuLabels: 'Štítky…',
+    menuOrganizer: 'Organizátor…',
     menuCustomizeKeyboard: 'Vlastní klávesnice…',
     menuPreferences: 'Předvolby…',
     menuAiProofread: 'Korektura AI',
@@ -5678,6 +5746,8 @@ const tMain = createI18n({
     errTooLarge: 'overschrijdt de limiet van {mb} MB',
     errImageTooLarge: 'afbeelding overschrijdt de limiet van 5 MB',
     errUnreadable: 'kan niet worden gelezen',
+    errDocOtherFormat:
+      'is een {format}-bestand met een Word 97-2003-naam en kan nog niet worden geopend. Open het in Word en sla het op als .docx.',
     errFileTooLarge: 'Bestand overschrijdt de maximale grootte',
     errParseFailed: 'Kan bestand niet parseren',
     errImageNoText:
@@ -5919,6 +5989,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Document beveiligen…',
     menuEnvelopes: 'Enveloppen…',
     menuLabels: 'Etiketten…',
+    menuOrganizer: 'Organisator…',
     menuCustomizeKeyboard: 'Toetsenbord aanpassen…',
     menuPreferences: 'Voorkeuren…',
     menuAiProofread: 'AI-proeflezen',
@@ -5975,6 +6046,8 @@ const tMain = createI18n({
     errTooLarge: 'melebihi had {mb}MB',
     errImageTooLarge: 'imej melebihi had 5MB',
     errUnreadable: 'tidak dapat dibaca',
+    errDocOtherFormat:
+      'ialah fail {format} dengan nama Word 97-2003 dan belum boleh dibuka. Buka dalam Word dan simpan sebagai .docx.',
     errFileTooLarge: 'Fail melebihi had saiz',
     errParseFailed: 'Gagal menghurai fail',
     errImageNoText:
@@ -6216,6 +6289,7 @@ const tMain = createI18n({
     menuProtectDocument: 'Lindungi Dokumen…',
     menuEnvelopes: 'Sampul Surat…',
     menuLabels: 'Label…',
+    menuOrganizer: 'Penyusun…',
     menuCustomizeKeyboard: 'Sesuaikan Papan Kekunci…',
     menuPreferences: 'Keutamaan…',
     menuAiProofread: 'Pembacaan Pruf AI',
@@ -6271,6 +6345,8 @@ const tMain = createI18n({
     errTooLarge: 'חורג מהמגבלה של {mb}MB',
     errImageTooLarge: 'התמונה חורגת מהמגבלה של 5MB',
     errUnreadable: 'לא ניתן לקרוא',
+    errDocOtherFormat:
+      'הוא קובץ {format} בשם של Word 97-2003 ועדיין אי אפשר לפתוח אותו. פתחו אותו ב-Word ושמרו כ-.docx.',
     errFileTooLarge: 'הקובץ חורג ממגבלת הגודל',
     errParseFailed: 'ניתוח הקובץ נכשל',
     errImageNoText:
@@ -6510,6 +6586,7 @@ const tMain = createI18n({
     menuProtectDocument: 'הגן על המסמך…',
     menuEnvelopes: 'מעטפות…',
     menuLabels: 'תוויות…',
+    menuOrganizer: 'מארגן…',
     menuCustomizeKeyboard: 'התאמה אישית של המקלדת…',
     menuPreferences: 'העדפות…',
     menuAiProofread: 'הגהת AI',
@@ -6566,6 +6643,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB की सीमा से अधिक है',
     errImageTooLarge: 'छवि 5MB की सीमा से अधिक है',
     errUnreadable: 'पढ़ा नहीं जा सकता',
+    errDocOtherFormat:
+      'Word 97-2003 नाम वाली {format} फ़ाइल है, जिसे अभी खोला नहीं जा सकता। इसे Word में खोलकर .docx के रूप में सहेजें।',
     errFileTooLarge: 'फ़ाइल आकार सीमा से अधिक है',
     errParseFailed: 'फ़ाइल पार्स करने में विफल',
     errImageNoText:
@@ -6807,6 +6886,7 @@ const tMain = createI18n({
     menuProtectDocument: 'दस्तावेज़ सुरक्षित करें…',
     menuEnvelopes: 'लिफ़ाफ़े…',
     menuLabels: 'लेबल…',
+    menuOrganizer: 'आयोजक…',
     menuCustomizeKeyboard: 'कीबोर्ड अनुकूलित करें…',
     menuPreferences: 'प्राथमिकताएँ…',
     menuAiProofread: 'AI प्रूफ़रीडिंग',
@@ -6861,6 +6941,7 @@ const tMain = createI18n({
     errTooLarge: '超過 {mb}MB 上限',
     errImageTooLarge: '圖片超過 5MB 上限',
     errUnreadable: '無法讀取',
+    errDocOtherFormat: '內容其實是 {format}，暫時無法開啟。請用 Word 另存為 .docx。',
     errFileTooLarge: '檔案超過大小上限',
     errParseFailed: '檔案解析失敗',
     errImageNoText: '圖片附件不提供文字,已作為影像隨使用者訊息傳送,直接看圖即可',
@@ -7099,6 +7180,7 @@ const tMain = createI18n({
     menuProtectDocument: '保護文件…',
     menuEnvelopes: '信封…',
     menuLabels: '標籤…',
+    menuOrganizer: '組合管理…',
     menuCustomizeKeyboard: '自訂鍵盤…',
     menuPreferences: '偏好設定…',
     menuAiProofread: 'AI 校對',
@@ -7407,6 +7489,14 @@ export function toggleStarredFile(filePath: string): void {
   writeStarredItems(STARRED_PATH(), toggleStarredItem(readStarredItems(STARRED_PATH()), filePath))
 }
 
+/** Bulk star (Home's "Star all files in this folder", onedesk#3167); returns how many were new */
+export function addStarredFiles(filePaths: string[]): number {
+  const items = readStarredItems(STARRED_PATH())
+  const next = addStarredItems(items, filePaths)
+  if (next) writeStarredItems(STARRED_PATH(), next)
+  return next ? next.length - items.length : 0
+}
+
 /** Bulk unstar (in-app delete, bulk unfollow from the Starred view, or
  *  removing an unavailable entry from the recents list): the star must not
  *  outlive the row it pointed at (r158) */
@@ -7491,6 +7581,7 @@ const docWritablePaths = new Map<number, Set<string>>()
 /** per-renderer PDF export targets authorized via the export save dialog */
 const pdfWritablePaths = new Map<number, Set<string>>()
 const tornDownWcIds = new Set<number>()
+const crashedWcIds = new Set<number>()
 
 // per renderer, kept current on open/save/save-as/rename; only the local-media allowlist reads it
 const openDocByWc = new Map<number, string>()
@@ -7566,6 +7657,13 @@ function isImageExportTemp(wcId: number, filePath: string): boolean {
 // renderer holds it and leaves when the last holder goes; the journal pulls
 // crash-orphaned words back out on the next start.
 const SPELL_IGNORED_PATH = () => userDataPath('spell-ignored.json')
+const SPELL_OFFERED_PATH = () => userDataPath('spell-offered-languages.json')
+const windowsSpelling =
+  process.platform === 'win32'
+    ? createWindowsSpelling(() =>
+        spawnSpellHelper(helperPath(process.resourcesPath, app.getAppPath())),
+      )
+    : null
 const spellIgnored = new Map<string, Set<number>>()
 const journalIgnoredWords = () => writeJsonAtomic(SPELL_IGNORED_PATH(), [...spellIgnored.keys()])
 
@@ -7643,7 +7741,9 @@ export function teardownDocsRenderer(contents: WebContents): void {
   // Sweep recovery copies for this renderer's documents: every non-crash close
   // either saved (docs:save already cleared it) or explicitly discarded, so a
   // copy still on disk here is a leftover from an in-flight recovery write.
-  for (const p of docWritablePaths.get(contents.id) ?? []) clearRecoveryCopy(p)
+  // A crashed renderer saved nothing: its copy is what the next open restores.
+  if (!contents.isDestroyed() && contents.isCrashed()) crashedWcIds.add(contents.id)
+  else for (const p of docWritablePaths.get(contents.id) ?? []) clearRecoveryCopy(p)
   // reclaim every per-wcId grant, not just doc saves — the orphaned renderer
   // must also lose its dialog-authorized PDF targets and disk-state cache
   docWritablePaths.delete(contents.id)
@@ -7826,22 +7926,56 @@ async function prepareDocumentForOpen(
     }
     const source = new Uint8Array(await readFile(filePath))
     const result = word97
-      ? await convertLegacyDocToDocx(source)
+      ? { docx: await convertWord97Import(source) }
       : isHwp
         ? await convertHwpToDocx(source)
         : await convertOdtToDocx(source)
     await atomicWriteFile(picked.filePath, Buffer.from(result.docx))
-  } catch {
+  } catch (err) {
     if (parent && !parent.isDestroyed()) {
       await dialog.showMessageBox(parent, {
         type: 'error',
         message: tm('dlgOpenDoc'),
-        detail: `${basename(filePath)}: ${tm('errUnreadable')}`,
+        detail: `${basename(filePath)}: ${importErrorDetail(err)}`,
       })
     }
     return null
   }
   return picked.filePath
+}
+
+const UNSUPPORTED_DOC_CONTENT = { mhtml: 'MHTML', wordml: 'Word 2003 XML' } as const
+
+class DocContentError extends Error {
+  constructor(readonly format: string) {
+    super(`${format} content under a Word 97-2003 name`)
+  }
+}
+
+/** A .doc/.dot is read by what it holds, as Word does: HTML, a web archive or RTF is often saved under the name. */
+async function convertWord97Import(source: Uint8Array): Promise<Uint8Array> {
+  const kind = sniffDocContent(source)
+  // an archive unpacks to one page; the BOM says its text is UTF-8 now
+  const archived = kind === 'mhtml' ? unpackMhtml(source) : null
+  if (kind === 'html' || archived) {
+    // Word lays such a page out at the column widths it declares, not stretched to the page
+    const docx = await htmlToDocxBytes(archived ? `\ufeff${archived}` : source, {
+      naturalTableWidth: true,
+    })
+    if (!docx) throw new Error('the HTML content could not be converted')
+    return docx
+  }
+  if (kind === 'rtf') return (await convertRtfToDocx(source)).docx
+  if (kind in UNSUPPORTED_DOC_CONTENT) {
+    throw new DocContentError(UNSUPPORTED_DOC_CONTENT[kind as keyof typeof UNSUPPORTED_DOC_CONTENT])
+  }
+  return (await convertLegacyDocToDocx(source)).docx
+}
+
+function importErrorDetail(err: unknown): string {
+  return err instanceof DocContentError
+    ? tm('errDocOtherFormat', { format: err.format })
+    : tm('errUnreadable')
 }
 
 /** The lossy-import warning, unless the user asked not to see it again for this kind; false cancels. */
@@ -8898,6 +9032,51 @@ const ALT_CHUNK_HTML_MAX_CHARS = 64 * 1024 * 1024
 // conversion window; the slides export path uses the same shape.
 const ALT_CHUNK_TIMEOUT_MS = 120_000
 
+/**
+ * The html2docx chain of the HTML app's export, in a hidden window; null when
+ * the conversion fails. Bytes are written as they are, so the page's own
+ * charset declaration decides how they read.
+ */
+async function htmlToDocxBytes(
+  html: string | Uint8Array,
+  options: { naturalTableWidth?: boolean } = {},
+): Promise<Uint8Array | null> {
+  const workDir = await mkdtemp(join(tmpdir(), 'onedesk-altchunk-'))
+  let driver: ElectronBrowserDriver | null = null
+  try {
+    const htmlPath = join(workDir, 'chunk.html')
+    await writeFile(htmlPath, html)
+    // The markup comes out of a file somebody was sent, so the page is laid
+    // out but not run. The watchdog stays for a page that never settles: the
+    // finally below would otherwise never run and leak the window and workDir.
+    driver = await ElectronBrowserDriver.create(ALT_CHUNK_VIEWPORT, { inert: true })
+    const conversion = convertHtmlToDocx(
+      { url: pathToFileURL(htmlPath).href },
+      driver,
+      options,
+    ).then(({ docx }) => docx)
+    let watchdog: ReturnType<typeof setTimeout> | undefined
+    const docx = await Promise.race([
+      conversion,
+      new Promise<null>((resolve) => {
+        watchdog = setTimeout(() => {
+          if (driver && !driver.isWindowDestroyed()) driver.destroyNow()
+          driver = null
+          console.warn('[docs] HTML conversion timed out; window destroyed')
+          resolve(null)
+        }, ALT_CHUNK_TIMEOUT_MS)
+      }),
+    ]).finally(() => clearTimeout(watchdog))
+    return docx
+  } catch (err) {
+    console.warn('[docs] HTML conversion failed:', err)
+    return null
+  } finally {
+    await driver?.close()
+    await rm(workDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 /** an encrypted save leaves no plain file to serve lazy pictures from: the
  *  renderer takes the materialized document back and leaves lazy mode */
 const reissuedDoc = (
@@ -8974,6 +9153,9 @@ export function registerDocsIpc(): void {
     if (typeof html !== 'string' || !html.trim() || html.length > ALT_CHUNK_HTML_MAX_CHARS) {
       return null
     }
+    // the BOM outranks a stale <meta charset> left in the decoded markup
+    return htmlToDocxBytes(`\ufeff${html}`, { naturalTableWidth: true })
+
     const workDir = await mkdtemp(join(tmpdir(), 'onedesk-altchunk-'))
     let driver: ElectronBrowserDriver | null = null
     try {
@@ -9008,8 +9190,7 @@ export function registerDocsIpc(): void {
     } finally {
       await driver?.close()
       await rm(workDir, { recursive: true, force: true }).catch(() => {})
-    }
-  })
+    }  })
 
   // Review > Protect > Encrypt with Password: set/clear the open password.
   // Takes effect on the next save (docs:save / save-as / save-new all consult the store).
@@ -9249,11 +9430,11 @@ export function registerDocsIpc(): void {
       // revokes access) or the document saved (docs:save clears the copy) while
       // the write was in flight. A write that lost either race would offer
       // discarded or already-saved content as recovery on the next open — undo it.
-      if (
-        tornDownWcIds.has(event.sender.id) ||
-        !canDocWrite(event.sender.id, filePath) ||
-        (recoveryClearEpochs.get(filePath) ?? 0) !== epoch
-      ) {
+      // A renderer that crashed during the write discarded nothing: the copy stays.
+      const closed =
+        !crashedWcIds.has(event.sender.id) &&
+        (tornDownWcIds.has(event.sender.id) || !canDocWrite(event.sender.id, filePath))
+      if (closed || (recoveryClearEpochs.get(filePath) ?? 0) !== epoch) {
         clearRecoveryCopy(filePath)
         return { ok: false }
       }
@@ -9305,6 +9486,49 @@ export function registerDocsIpc(): void {
     const orphans = readJson<string[]>(SPELL_IGNORED_PATH(), [])
     for (const w of orphans) session.defaultSession.removeWordFromSpellCheckerDictionary(w)
     if (orphans.length) journalIgnoredWords()
+    // a dictionary that finished downloading has verdicts the open pages asked for too early
+    session.defaultSession.on('spellcheck-dictionary-initialized', () => {
+      for (const wc of webContents.getAllWebContents())
+        if (!wc.isDestroyed()) wc.send('docs:spell-dictionary-ready')
+    })
+    if (!windowsSpelling) return
+    const spell = session.defaultSession
+    const active = spell.getSpellCheckerLanguages()
+    const { add, offered } = languagesToAdd(
+      app.getPreferredSystemLanguages(),
+      spell.availableSpellCheckerLanguages,
+      active,
+      readJson<string[]>(SPELL_OFFERED_PATH(), []),
+    )
+    if (add.length) spell.setSpellCheckerLanguages([...active, ...add])
+    writeJsonAtomic(SPELL_OFFERED_PATH(), offered)
+    windowsSpelling.warm(spell.getSpellCheckerLanguages())
+  })
+  // the page's word lookup is synchronous: it stays blocked until returnValue is set, here once the helper answered
+  ipcMain.on('docs:spell-system-verdicts', (event, words: unknown) => {
+    const spell = event.sender.session
+    const list = Array.isArray(words) ? words.map(String) : []
+    const asked = windowsSpelling
+      ? Promise.all([
+          windowsSpelling.verdicts(spell.getSpellCheckerLanguages(), list),
+          spell.listWordsInSpellCheckerDictionary(),
+        ]).then(([verdicts, learned]) => withLearnedWords(verdicts, list, learned))
+      : Promise.resolve(null)
+    void asked.then(
+      (verdicts) => (event.returnValue = verdicts),
+      () => (event.returnValue = null),
+    )
+  })
+  ipcMain.on('docs:spell-system-suggestions', (event, word: unknown) => {
+    const languages = event.sender.session.getSpellCheckerLanguages()
+    const asked =
+      windowsSpelling && typeof word === 'string'
+        ? windowsSpelling.suggestions(languages, word)
+        : Promise.resolve([])
+    void asked.then(
+      (words) => (event.returnValue = words),
+      () => (event.returnValue = []),
+    )
   })
   ipcMain.handle('docs:spell-ignore-word', (event, word: unknown) => {
     if (typeof word !== 'string' || !word.trim()) return false
@@ -9924,7 +10148,7 @@ export function registerDocsIpc(): void {
       let width = image.getSize().width
       let height = image.getSize().height
       let metaAttr = ''
-      if (typeof meta === 'string' && meta.length <= 2048) {
+      if (typeof meta === 'string' && meta.length <= MAX_COPY_IMAGE_META_CHARS) {
         try {
           const parsed = copyImageDisplaySize(meta)
           if (parsed.width !== undefined) width = parsed.width
@@ -10320,10 +10544,10 @@ export function registerDocsIpc(): void {
         if (!(await confirmLossyImport(filePath, 'word97', dialogParent(event)))) return null
         if ((await stat(filePath)).size > MAX_OPEN_BYTES) return tooLarge()
         try {
-          const converted = await convertLegacyDocToDocx(new Uint8Array(await readFile(filePath)))
-          return opened(Buffer.from(converted.docx))
-        } catch {
-          await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errUnreadable')}`)
+          const docx = await convertWord97Import(new Uint8Array(await readFile(filePath)))
+          return opened(Buffer.from(docx))
+        } catch (err) {
+          await showOpenError(event.sender.id, `${basename(filePath)}: ${importErrorDetail(err)}`)
           return null
         }
       }
@@ -10470,6 +10694,37 @@ export function registerDocsIpc(): void {
       }
     },
   )
+
+  // each print job's switch to print media and back leaves the pages' styles
+  // and layout as garbage, which Chromium collects only once the renderer has
+  // idled for seconds: a chunked export piled up 3 GB of it (onedesk#3151)
+  ipcMain.handle('docs:capture-window', async (event) => {
+    try {
+      const image = await event.sender.capturePage()
+      return image.isEmpty()
+        ? null
+        : `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}`
+    } catch {
+      return null
+    }
+  })
+
+  ipcMain.handle('docs:collect-print-garbage', async (event) => {
+    const wc = event.sender
+    if (wc.isDestroyed() || wc.debugger.isAttached()) return
+    try {
+      wc.debugger.attach('1.3')
+      await wc.debugger.sendCommand('HeapProfiler.collectGarbage')
+    } catch {
+      /* DevTools holds the debugger */
+    } finally {
+      try {
+        if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
+      } catch {
+        /* already gone */
+      }
+    }
+  })
 
   // merge grouped PDF fragments into one file in page order (pdf-lib)
   ipcMain.handle(
@@ -11178,10 +11433,11 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
     pendingWindowOpens.delete(webContentsId)
     dropDocWriter(webContentsId)
     // release any close-guard waiter still keyed on the gone webContents
+    closeState.answer(webContentsId, { dirty: false, autoSave: false })
+
     closeCheckWaiters.get(webContentsId)?.({ dirty: false, autoSave: false })
     closeCheckWaiters.delete(webContentsId)
-    docsDirtyByWc.delete(webContentsId)
-    closeSaveWaiters.get(webContentsId)?.(false)
+    docsDirtyByWc.delete(webContentsId)    closeSaveWaiters.get(webContentsId)?.(false)
     closeSaveWaiters.delete(webContentsId)
     if (mainWindow === win) {
       mainWindow = BrowserWindow.getAllWindows().find((w) => w !== win) ?? null
@@ -11194,15 +11450,7 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
 /** tab-mode equivalent of createDocsWindow: same runtime/IPC wiring, no BrowserWindow of its own. */
 // ── Close guard (aligned with sheets/pdf/slides): dirty documents prompt Save/Don't Save/Cancel before closing a tab/window ──
 // docs' dirty state is a composite flag in the renderer; the main process doesn't mirror it and queries once at close time.
-interface DocsCloseState {
-  dirty: boolean
-  autoSave: boolean
-  /** Open file path (for recovery-copy cleanup on "Don't Save") */
-  filePath?: string | null
-  /** The renderer never replied to the close check (busy or wedged) */
-  unresponsive?: boolean
-}
-const closeCheckWaiters = new Map<number, (state: DocsCloseState) => void>()
+const closeState = createCloseStateQuery()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
 
 /**
@@ -11316,11 +11564,9 @@ function armAndPastePlain(): void {
 }
 
 ipcMain.on('docs:close-check-result', (event, state: unknown) => {
-  const waiter = closeCheckWaiters.get(event.sender.id)
-  if (!waiter) return
-  closeCheckWaiters.delete(event.sender.id)
   const s = state as { dirty?: unknown; autoSave?: unknown; filePath?: unknown } | boolean
-  waiter(
+  closeState.answer(
+    event.sender.id,
     typeof s === 'boolean'
       ? { dirty: s, autoSave: false }
       : {
@@ -11338,33 +11584,8 @@ ipcMain.on('docs:close-save-result', (event, ok: unknown) => {
   waiter(ok === true)
 })
 
-/** Ask the renderer for pre-close state (dirty flag + autosave switch); no reply within 2s
- * fails CLOSED — a busy or wedged renderer may well hold unsaved changes, so the caller
- * prompts instead of closing silently. Concurrent callers share one query: a second
- * request must not overwrite the pending waiter (that stranded the first until timeout). */
-const closeStateQueries = new Map<number, Promise<DocsCloseState>>()
-
-function queryCloseState(contents: WebContents): Promise<DocsCloseState> {
-  if (contents.isDestroyed()) return Promise.resolve({ dirty: false, autoSave: false })
-  const pending = closeStateQueries.get(contents.id)
-  if (pending) return pending
-  const query = new Promise<DocsCloseState>((resolve) => {
-    const timer = setTimeout(() => {
-      closeCheckWaiters.delete(contents.id)
-      resolve({ dirty: true, autoSave: false, unresponsive: true })
-    }, 2000)
-    closeCheckWaiters.set(contents.id, (state) => {
-      clearTimeout(timer)
-      resolve(state)
-    })
-    contents.send('docs:close-check')
-  }).finally(() => closeStateQueries.delete(contents.id))
-  closeStateQueries.set(contents.id, query)
-  return query
-}
-
 export async function docsQueryDirty(contents: WebContents): Promise<boolean> {
-  return (await queryCloseState(contents)).dirty
+  return (await closeState.query(contents)).dirty
 }
 
 /** Ask the renderer to run the full save flow and await the result (failure/timeout = false). */
@@ -11409,7 +11630,7 @@ async function performDocsClose(
   contents: WebContents,
   parent?: BrowserWindow | null,
 ): Promise<boolean> {
-  const state = await queryCloseState(contents)
+  const state = await closeState.query(contents)
   if (!state.dirty || contents.isDestroyed()) return true
   if (state.unresponsive) {
     // No reply: saving through the renderer won't work either — offer Close Anyway / Cancel
@@ -11479,8 +11700,7 @@ export function createDocsView(openPath?: string): WebContentsView {
   view.webContents.once('destroyed', () => {
     pendingWindowOpens.delete(wcId)
     dropDocWriter(wcId)
-    closeCheckWaiters.get(wcId)?.({ dirty: false, autoSave: false })
-    closeCheckWaiters.delete(wcId)
+    closeState.answer(wcId, { dirty: false, autoSave: false })
     closeSaveWaiters.get(wcId)?.(false)
     closeSaveWaiters.delete(wcId)
   })

@@ -5,7 +5,7 @@ export const th = {
   aiEmptyDraftBody1: 'อธิบายหัวข้อและประเด็นสำคัญ หรือวางเอกสารอ้างอิง',
   aiEmptyDraftBody2: 'AI จะเขียนร่างแรกลงหน้ากระดาษให้ทันที',
   aiStarterSummarize: 'สรุปประเด็นสำคัญของเอกสารนี้',
-  aiStarterPolishAll: 'ขัดเกลาทั้งเอกสารให้น้ำเสียงเป็นมืออาชีพยิ่งขึ้น',
+  aiStarterPolishAll: 'ปรับน้ำเสียงให้เป็นมืออาชีพยิ่งขึ้น',
   aiStarterContinue: 'เขียนต่อจากเนื้อหาที่มีอยู่',
   aiStarterFillTemplate: 'ค้นหาและกรอกตัวยึดตำแหน่งในเอกสาร',
   aiOneDeskLoginBtn: 'ลงชื่อเข้าใช้ OneDesk',
@@ -20,6 +20,12 @@ export const th = {
   aiScopeSelection: 'เลือกแล้ว {words} คำ',
   aiScopeSelectionTip: 'คำสั่งเขียนใหม่จะมีผลกับส่วนที่เลือกโดยค่าเริ่มต้น คลิกเพื่อดูตัวอย่าง',
   aiScopeClearTitle: 'ยกเลิกขอบเขตที่เลือก',
+  aiScopeOnly: 'เฉพาะส่วนที่เลือก',
+  aiScopeOnlyOnTitle:
+    'เปิดเฉพาะส่วนที่เลือกอยู่: ส่งเฉพาะส่วนที่เลือก โดยไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และแก้ไขได้เฉพาะส่วนนั้น',
+  aiScopeOnlyOffTitle:
+    'ส่งเฉพาะส่วนที่เลือก: ไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และการแก้ไขอยู่ภายในส่วนที่เลือก',
+  aiScopeOnlyQuote: 'เฉพาะส่วนที่เลือก: {words} คำ',
   aiAskBtn: 'ถาม AI',
   aiAskTitle: 'ขอแก้ไขส่วนที่เลือก',
   aiAskEditTitle: 'แก้ไขคำสั่งที่อยู่ในคิว',
@@ -27,6 +33,9 @@ export const th = {
   aiAskSendNow: 'ส่งทันที',
   aiAskQueue: 'เพิ่มลงคิว',
   aiAskUpdate: 'อัปเดต',
+  aiAskPolish: 'ขัดเกลา',
+  aiAskShorten: 'ทำให้สั้นลง',
+  aiAskExpand: 'ขยายความ',
   aiChipPolish: 'ขัดเกลาข้อความนี้',
   aiChipShorten: 'ทำให้ข้อความนี้กระชับขึ้น',
   aiChipExpand: 'ขยายความเนื้อหานี้',
@@ -65,7 +74,7 @@ export const th = {
   aiSwitchModelTitle: 'สลับโมเดล AI',
   aiNewChatTitle: 'การสนทนาใหม่',
   aiCollapseTitle: 'ยุบแผง',
-  aiHistorySep: '—— ด้านบนคือการสนทนาก่อนหน้า ——',
+  aiHistorySep: 'ด้านบนคือการสนทนาก่อนหน้า',
   aiEmptyTitle: 'ให้ AI ช่วยคุณเขียนและแก้ไข',
   aiEmptyBody1: 'สามารถสั่งงานหรือถามคำถามได้โดยตรง',
   aiEmptyBody2: 'เมื่อเลือกข้อความไว้ คำสั่งเขียนใหม่จะมีผลกับส่วนที่เลือก',
@@ -82,6 +91,8 @@ export const th = {
   aiRegenerateTitle: 'สร้างใหม่',
   aiSnapshotsTitle: 'สแนปช็อตของเวอร์ชัน',
   aiRollback: 'ย้อนกลับ',
+  aiRolledBack: 'ย้อนกลับการเปลี่ยนแปลงแล้ว',
+  aiRollbackUndo: 'ใช้อีกครั้ง',
   aiScopeSelected: 'เลือก {count} ย่อหน้า',
   aiScopeEmptyDoc: 'เอกสารเปล่า',
   aiScopeCursor: 'ที่ตำแหน่งเคอร์เซอร์',
@@ -98,11 +109,14 @@ export const th = {
   aiTrackOnTitle:
     'เปิดการติดตามการเปลี่ยนแปลง: การแก้ไขเนื้อหาของ AI จะถูกทำเครื่องหมายเป็นการเปลี่ยนแปลง (แทรกขีดเส้นใต้ ลบขีดทับ) ยอมรับหรือปฏิเสธได้ในรีวิว',
   aiTrackOffTitle:
-    'ปิดการติดตามการเปลี่ยนแปลง: การแก้ไขของ AI มีผลทันที (ยังย้อนกลับได้ผ่านสแนปช็อตของเวอร์ชัน)',
+    'ปิดการติดตามการเปลี่ยนแปลง: การแก้ไขของ AI มีผลทันที (ยังย้อนกลับได้ที่ใต้คำตอบ)',
   aiRevisionBarTitle: 'การแก้ไข',
   aiRevisionCount: 'การเปลี่ยนแปลง {count} รายการ',
+  aiRevisionKindReplace: 'แทนที่',
+  aiRevisionKindInsert: 'แทรก',
   aiRevisionRejectAll: 'ปฏิเสธทั้งหมด',
   aiRevisionAcceptAll: 'ยอมรับทั้งหมด',
+
   aiProofreadProgress: 'กำลังตรวจแก้ · ย่อหน้า {done} จาก {total}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -134,8 +148,7 @@ export const th = {
   aiRevTypeNumeral: 'ตัวเลข',
   aiRevTypeQuantityUnit: 'หน่วย',
   aiRevTypeSerialNo: 'เลขลำดับ',
-  aiRevTypeOther: 'อื่นๆ',
-  aiTurnLimit:
+  aiRevTypeOther: 'อื่นๆ',  aiTurnLimit:
     '(ถึงขีดจำกัดรอบการเรียกเครื่องมือของคำขอนี้แล้ว คำตอบด้านบนอิงจากขั้นตอนที่เสร็จสิ้นแล้ว อาจไม่สมบูรณ์)',
   aiStopped: '(หยุดแล้ว)',
   aiNoReply: 'AI ไม่ได้ส่งเนื้อหากลับมา',
@@ -184,6 +197,7 @@ export const th = {
   aiPartialAdopt: 'เก็บไว้',
   aiPartialDiscard: 'ทิ้ง',
   aiSumProtectedBlocked: 'ไม่ได้นำไปใช้: เอกสารได้รับการป้องกันนอกพื้นที่ที่แก้ไขได้',
+  aiSumScopeBlocked: 'ไม่ได้ใช้: อยู่นอกส่วนที่เลือก',
   aiSumInsertedBlocks: 'แทรก {count} บล็อก',
   aiSumCreateDocument: 'สร้างเอกสารใหม่',
   aiSumCreatedDocument: 'สร้าง {name} แล้ว',
@@ -222,7 +236,6 @@ export const th = {
   aiCmdImages: 'อัปเดตรูปภาพ {count} รูปแล้ว',
   aiCmdToc: 'แทรกสารบัญแล้ว ({count} รายการ)',
   aiCmdSkipped: ' (ข้ามบล็อกที่ได้รับการป้องกัน {count} บล็อก)',
-  aiStarterMindMap: 'สร้างแผนที่ความคิดของเอกสารนี้',
   aiMindMapBtn: 'แผนที่ความคิด AI',
   aiMindMapPrompt:
     'สร้างแผนที่ความคิดของเอกสารนี้ โดยจัดเรียงหัวข้อหลักและแนวคิดสำคัญตามโครงสร้างส่วนต่างๆ',

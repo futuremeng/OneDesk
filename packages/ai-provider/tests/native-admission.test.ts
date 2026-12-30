@@ -206,7 +206,7 @@ describe('native admission for OneDesk provider requests', () => {
 describe('nativeAdmissionHosts', () => {
   it('keeps the default proxy host and adds the configured ones', () => {
     expect([...nativeAdmissionHosts({})]).toEqual(['onedesk.jiulu.ltd'])
-    expect([...nativeAdmissionHosts({ GSK_BASE_URL: 'https://office.example.com/x' })]).toEqual([
+    expect([...nativeAdmissionHosts({ ONEDESK_BASE_URL: 'https://office.example.com/x' })]).toEqual([
       'onedesk.jiulu.ltd',
       'office.example.com',
     ])

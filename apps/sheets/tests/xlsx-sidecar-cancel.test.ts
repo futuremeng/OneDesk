@@ -4,7 +4,9 @@ import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 class FakeSidecarProcess extends EventEmitter {
-  readonly stdin = new PassThrough()
+  // Observe the order of writes directly. A single PassThrough.read() can
+  // return just the first of several writes in the same tick on Node 26.
+  readonly stdin = Object.assign(new EventEmitter(), { write: vi.fn<(line: string) => void>() })
   readonly stdout = new PassThrough()
   readonly stderr = new PassThrough()
   readonly killed = false
@@ -12,6 +14,12 @@ class FakeSidecarProcess extends EventEmitter {
 }
 
 function writtenRequests(fake: FakeSidecarProcess): Record<string, unknown>[] {
+  const requests = fake.stdin.write.mock.calls.map(
+    ([line]) => JSON.parse(line) as Record<string, unknown>,
+  )
+  fake.stdin.write.mockClear()
+  return requests
+
   // Node >= 26 returns one chunk per read(); drain the buffer on every version
   let raw = ''
   for (let chunk = fake.stdin.read(); chunk; chunk = fake.stdin.read())
@@ -20,8 +28,7 @@ function writtenRequests(fake: FakeSidecarProcess): Record<string, unknown>[] {
   return raw
     .split('\n')
     .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as Record<string, unknown>)
-}
+    .map((line) => JSON.parse(line) as Record<string, unknown>)}
 
 const spawnMock = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ spawn: spawnMock }))
@@ -89,6 +96,21 @@ describe('XlsxSidecarClient cancel wiring', () => {
     vi.advanceTimersByTime(30_000)
     await expect(closed).rejects.toThrow('timed out')
     expect(writtenRequests(fake).map((request) => request.command)).toEqual(['close'])
+  })
+
+  it('gives open the archive timeout and cancels a stalled open at the deadline', async () => {
+    vi.useFakeTimers()
+    const { client, fake } = await clientWithFake()
+    const opened = client.open('/sample.xlsx', 'en', undefined, true)
+    const [request] = writtenRequests(fake)
+    expect(request).toMatchObject({ command: 'open', progressive: true })
+    vi.advanceTimersByTime(179_999)
+    expect(writtenRequests(fake)).toEqual([])
+    vi.advanceTimersByTime(1)
+    await expect(opened).rejects.toThrow('timed out')
+    expect(writtenRequests(fake)).toMatchObject([
+      { command: 'cancel', targetRequestId: request!.requestId },
+    ])
   })
 
   it('a client-side timeout sends a cancel for the abandoned request', async () => {

@@ -93,7 +93,7 @@ const NOTES: Record<string, string> = {
   set_freeze: '0/0 unfreezes',
   set_filter_criteria: 'needs a filter without criteria; null clears the column',
   set_page_setup:
-    'paperSize 9 = A4, 1 = Letter; scale and fitToWidth/fitToHeight are exclusive; margins normal|wide|narrow; printArea/printTitles/header/footer null clears; rowBreaks/colBreaks replace the manual breaks',
+    'paperSize 9 = A4, 1 = Letter; scale and fitToWidth/fitToHeight are exclusive; margins normal|wide|narrow or {left,right,top,bottom,header,footer} in inches (0-3); printArea/printTitles/header/footer null clears; rowBreaks/colBreaks replace the manual breaks',
   add_pivot:
     'sourceRange first row = field names; the output is written as cells at targetCell (must be empty) plus a native pivot Excel can refresh; targetSheet must already exist in the file; not in a batch with sheet or row/column ops',
   add_sparkline:
@@ -112,7 +112,8 @@ const NOTES: Record<string, string> = {
     'header row and a leading category column are detected; the chart lands two columns right of the data unless anchorCell',
   edit_chart:
     '`onedesk sheet read` lists chart paths under features.charts; repointing a series at other cells needs the app',
-  add_image: 'path is a local file (absolute or relative) or an https URL',
+  add_image:
+    'path is a local file (absolute or relative) or an https URL; placement "inCell" makes the picture the content of anchorCell (Excel Place in Cell; it replaces any value there, including one written in the same batch), default floats over the cells',
   add_shape: 'shapeType "textbox" for a text box',
   sort_range: 'hasHeader keeps the first row in place',
   duplicate_sheet: 'the copy is cloned from the file; cell edits of the same batch are not in it',

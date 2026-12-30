@@ -1,6 +1,6 @@
 # Schnellstart: die Oberfläche und die Grundlagen
 
-OneDesk ist ein Office-Paket, das vollständig auf Ihrem Rechner läuft: ein Fenster, eine Reihe von Tabs, darin sechs Editoren — Docs (Textverarbeitung), Sheets (Tabellenkalkulation), Slides (Präsentationen), PDF, Markdown und HTML. Die Dateien sind echte .docx / .xlsx / .pptx / .pdf und lassen sich vollständig mit Word, Excel und PowerPoint austauschen. Kein Netzwerk nötig.
+OneDesk ist ein Office-Paket, das vollständig auf Ihrem Rechner läuft: ein Fenster, eine Reihe von Tabs, darin sieben Editoren — Docs (Textverarbeitung), Sheets (Tabellenkalkulation), Slides (Präsentationen), PDF, Markdown, HTML und Whiteboard (Diagramme). Die Dateien sind echte .docx / .xlsx / .pptx / .pdf und lassen sich vollständig mit Word, Excel und PowerPoint austauschen. Kein Netzwerk nötig.
 
 ## Überblick über die Oberfläche
 
@@ -17,7 +17,7 @@ Das Fenster besteht aus drei Teilen:
 
 Eines davon genügt:
 
-- Klicken Sie auf eine Schnellerstellungskarte im Bereich [Schnellstart](help://getting-started) der **Startseite** (AI Docs, AI Sheets, AI Slides, …).
+- Klicken Sie auf eine Schnellerstellunonedeskarte im Bereich [Schnellstart](help://getting-started) der **Startseite** (AI Docs, AI Sheets, AI Slides, …).
 - Menü **Datei ▸ Neu**: Docs (⌘N/ctrl+N), Sheets, Slides, Markdown, HTML oder PDF.
 - Ziehen Sie eine Datei auf das Fenster oder doppelklicken Sie sie im Dateimanager (wenn OneDesk die Standard-App ist).
 

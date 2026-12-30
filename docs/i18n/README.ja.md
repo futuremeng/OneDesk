@@ -12,6 +12,9 @@
 <p align="center"><b>世界初のフル機能を備えたオープンソース AI オフィススイート。</b><br>
 Word、Excel、PowerPoint、PDF ファイルを、あなたとあなたの AI が編集し、実際のファイル形式のまま保存します。</p>
 
+<p align="center"><b>新機能：</b><a href="#voice-control"><b>音声コントロール — OpenAI Skydive のような体験を、オープンソースで</b></a>。<br>
+コマンドを話しかけると、Mac・Windows・Linux で実際のファイルを編集します。実験的機能で、既定ではオフです。</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="License: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Latest release"></a>
@@ -24,6 +27,7 @@ Word、Excel、PowerPoint、PDF ファイルを、あなたとあなたの AI �
 
 <p align="center">
   <a href="#download"><b>ダウンロード</b></a> ·
+  <a href="#voice-control"><b>音声コントロール</b></a> ·
   <a href="#skills"><b>スキル</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -41,6 +45,7 @@ OneDesk は、macOS・Windows・Linux で動作する、Microsoft Office に代�
 - **ファイルを中身で探す。** ホーム画面では、`.docx`・`.xlsx`・`.pptx`・PDF・Markdown・HTML ファイルの名前、フォルダー、全文を、ローカルの SQLite インデックスから検索できます。CJK にも対応しています。オプションで、上位のヒットを System One の判定モデル **[TypeSafe Jev](https://typesafe.ai/)** が並べ替え、質問に答えているファイルが先頭に来るようにします。
 - **ファイルに質問し、出典付きで答えを得る。** ドキュメントにスターを付けておくと、ホーム画面の **Ask AI** がそれらを横断して質問に答え、主張ごとに根拠となるファイルを引用するので、開いて確かめられます。
 - **キーを使うか使わないかはあなた次第。** OneDesk でサインインすればキーの用意は不要です。あるいは、Claude、OpenAI、Gemini、DeepSeek、Kimi、GLM、Qwen、Doubao、MiniMax、Grok、Mistral、OpenRouter、Requesty、Opper、Cheaper Inference、Atlas Cloud、または任意の OpenAI 互換エンドポイント（ローカルサーバーを含む）向けに、自分の API キーを持ち込むこともできます。
+- **話しかけて操作。** OpenAI Skydive と同じ発想の、オープンソースで実験的な音声コントロールです。「make a three-slide deck from this」や「undo that」と話しかけると、OneDesk が開いているファイルを編集します。既定ではオフです — [音声コントロール](#voice-control)を参照してください。
 - **スクリプト化でき、エージェントからも使える。** アプリには `onedesk` コマンドラインと、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode、Windsurf 向けのスキルが同梱されているため、コーディングエージェントはウィンドウを一つも開かずに、お使いのマシン上で本物の Office ファイルを作成・変換・読み取り・編集できます。
 
 **入手方法：** [macOS](https://onedesk.jiulu.ltd/releases/latest)（Apple Silicon および Intel）·
@@ -48,9 +53,31 @@ OneDesk は、macOS・Windows・Linux で動作する、Microsoft Office に代�
 [Linux](https://onedesk.jiulu.ltd/releases/latest)（deb、rpm、AppImage）—
 詳細と要件は[ダウンロード](#download)を参照してください。
 
+## <a id="voice-control"></a>音声コントロール — OpenAI Skydive のような体験を、オープンソースで
+
+**話しかければ、OneDesk が実行します — 実際のファイルの中で。** Skydive は、コンピューターに話しかけるとはどういう体験かを示しました。OneDesk は同じ発想を、ソースコードを読めるオフィススイートに持ち込みます。コマンドを話しかけると、開いているドキュメントを編集し、そこから新しいドキュメントを作り、「undo that」と言えば直前の操作を元に戻します。
+
+<img src="../assets/readme/voice-control-motion.webp" alt="OneDesk の音声コントロール動画の無音ループ再生：Settings で音声コントロールをオンにし、音声コマンドで 9 月の 100,000 を超えるセルを赤く塗り、別のコマンドでそれを元に戻し、ワークブックからデッキを作ってタイトルを大きく青くし、ホワイトボードにフローチャートを描き、コーヒーショップのランディングページを作って店名と色を変える" width="100%">
+
+動画の内容はすべて、字幕に表示されたコマンドをアプリが実行している様子の録画です。待ち時間は早送りし、コマンドはスクリプトから音声ウィンドウに送信しています。
+
+- **"Give every September figure above one hundred thousand a red background."** 条件付き書式がシートに適用されます。 **"Undo that."** — 書式は消えます。
+- **"Make a three-slide deck from this."** ワークブックが Slides に渡され、編集可能な `.pptx` として戻ってきます。 **"Make the title bigger and turn it blue."** 目の前のスライドでタイトルが変わります。
+- **"Open a whiteboard and draw our order approval flow."** 新しいホワイトボードに、スイムレーン図が描かれます。
+- **"Make a landing page for a small neighborhood coffee shop."** ページが作成され、続く **"Change the shop name to Blue Door Coffee."** と **"Make the buttons green."** でさらに編集されます。
+
+|              | OneDesk 音声コントロール                                                    | OpenAI Skydive                  |
+| ------------ | ----------------------------------------------------------------------------- | ------------------------------- |
+| 対応 OS      | macOS、Windows、Linux                                                         | macOS（Windows は開発中）       |
+| ソースコード | オープン、Apache-2.0                                                          | クローズド                      |
+| 利用条件     | 無料アプリ。OneDesk でサインインするか、自分のモデルを使用                   | ChatGPT Pro と Business Premium |
+| 操作対象     | OneDesk で開いているドキュメントと、macOS・Windows 上の他のアプリケーション | Mac 上のアプリケーション        |
+
+**実験的機能で、既定ではオフです。** **Settings › General › Experimental › Voice control** でオンにすると、タブバーにマイクボタンが表示されます。話しかけるか、同じコマンドを音声ウィンドウに入力します。OneDesk にサインインしている場合、音声とコマンドは OneDesk に送信され、そこで認識・実行されます。サインインしていない場合は、**Settings › General › Voice control models** で自分のモデルを設定してください。各コマンドをどう実行するかはモデルが判断するため、同じ文でも毎回同じ手順になるとは限りません — 意図と違う操作になったら「undo that」と言ってください。他のアプリケーションの操作には、システムのアクセシビリティと画面収録の権限が必要で、macOS と Windows で利用できます。
+
 ## <a id="demo"></a>デモ
 
-6 つのアプリ、1 つの AI パネル、TypeSafe Jev が並べ替えるファイル検索、スター付きファイルから出典付きで答える Ask AI、そしてコーディングエージェント向けのコマンドライン。すべてのスクリーンショットは macOS 上の実際のアプリで撮影したもので、AI はパネル内に表示されているプロンプトそのもので動かしています。
+7 つのアプリ、1 つの AI パネル、TypeSafe Jev が並べ替えるファイル検索、スター付きファイルから出典付きで答える Ask AI、そしてコーディングエージェント向けのコマンドライン。すべてのスクリーンショットは macOS 上の実際のアプリで撮影したもので、AI はパネル内に表示されているプロンプトそのもので動かしています。
 
 ### 1 · Docs — `.docx` を開いて、レビューできる AI で編集
 
@@ -219,6 +246,23 @@ Word ドキュメントを組み立てる様子を見守ることもできます
 Word 97–2003 の `.doc`、Excel の `.xls`、PowerPoint の `.ppt` は、お使いのマシン上で変換された `.docx`、`.xlsx`、`.pptx` のコピーとして開きます。元のファイルは変更されません。画像、表、数式、表示形式、塗りつぶし、レイアウトが引き継がれます。各形式で何が保持され、何が失われるかは[旧形式と ODF のファイルは変換されたコピーとして開く](#legacy-and-odf-files-open-as-converted-copies)にまとめています。
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="OneDesk が架空の 2004 年度年次報告書の 3 つのファイルを開くタイムラプス：6 枚構成の .ppt を Slides でめくり、表紙画像と網掛けの表がある .doc を Docs でスクロールし、合計付きの売上表の .xls を Sheets で表示する。最後に 1 枚のスライドを、PowerPoint で開いた元の .ppt と OneDesk で変換したデッキとで並べて表示" width="100%">
+
+### 12 · ホワイトボード — ひとことで図を描き、AI がそのまま編集を続けます
+
+システム、プロセス、チームを説明すると、AI が移動もスタイル変更もできるオブジェクトとしてボードに描きます。フローチャート、スイムレーン、組織図、マインドマップ、階層アーキテクチャ図、シーケンス図に対応します。もう一度頼めば、すでにあるオブジェクトの色を変え、動かし、つなぎ、注記を付けます。Visio の `.vsdx` 図面は編集できるオブジェクトとして開き、Mermaid、draw.io、Excalidraw のファイルを取り込めます。ボードは PNG、SVG、PDF、Visio に書き出せるほか、Docs のページや Slides のスライドに直接挿入できます。
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="OneDesk ホワイトボードのタイムラプス：AI パネルのひとことが 4 層のオンラインストアのアーキテクチャ図になり、2 つ目の依頼で決済の経路がオレンジになって付箋が追加され、書き出しパネルからボードが新しい Slides のプレゼンテーションに挿入される" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="OneDesk ホワイトボード：決済の経路がオレンジになり付箋が付いたアーキテクチャ図と、適用済みの変更を示す AI パネル"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides：1 枚目のスライドにホワイトボードの図の画像が入った新しいプレゼンテーション"></td>
+</tr>
+<tr>
+<td><b>頼んで編集</b> — 「決済の経路にあるものをすべてオレンジにして、図の横に付箋を追加して」。返答には変更内容（<i>Edit 4 · Add 1</i>）が先に示され、適用するまで何も動きません。</td>
+<td><b>ボードからプレゼンテーションへ</b> — Export board → Insert into Slides でボードの画像がスライドに入ります。同じパネルから PNG、SVG、PDF、Visio <code>.vsdx</code> に書き出せます。</td>
+</tr>
+</table>
 
 ## OneDesk を選ぶ理由
 

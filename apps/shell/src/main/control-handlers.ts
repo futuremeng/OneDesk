@@ -53,7 +53,7 @@ export function controlHandler(host: ControlHost): (req: ControlRequest) => Prom
           supported: expected ? [flagFor(expected)] : [],
         })
       }
-      return ask(tab.webContents, { cmd: 'goto', target: req.target }, host.readyTimeoutMs)
+      return askTab(tab.webContents, { cmd: 'goto', target: req.target }, host.readyTimeoutMs)
     }
     const tab = host.findTab(req.path)
     if (!tab) {
@@ -61,7 +61,7 @@ export function controlHandler(host: ControlHost): (req: ControlRequest) => Prom
         suggestion: `onedesk open ${req.path}`,
       })
     }
-    return ask(tab.webContents, { cmd: 'selection' }, host.readyTimeoutMs)
+    return askTab(tab.webContents, { cmd: 'selection' }, host.readyTimeoutMs)
   }
 }
 
@@ -88,13 +88,37 @@ function fail(
   return { ok: false, error: { reason, message, ...(detail ? { detail } : {}) } }
 }
 
-async function ask(
+/** Validate an optional `{ page?: number }` payload coming across renderer IPC. */
+export function parseOpenPage(opts: unknown): number | undefined {
+  if (!opts || typeof opts !== 'object') return undefined
+  const raw = (opts as { page?: unknown }).page
+  if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 1) return undefined
+  return raw
+}
+
+/**
+ * Ask an open editor view to jump to a control target (e.g. a 1-based PDF page),
+ * reusing the same `window.__onedeskControl` hook as `onedesk open --page`.
+ */
+export async function gotoTabTarget(
+  wc: WebContents,
+  target: ControlTarget,
+  readyTimeoutMs?: number,
+): Promise<ControlReply> {
+  return askTab(wc, { cmd: 'goto', target }, readyTimeoutMs)
+}
+
+/** One request to an open tab's `window.__onedeskControl`, asked again while its document is still loading. */
+export async function askTab(
   wc: WebContents,
   request: RendererControlRequest,
   readyTimeoutMs = 20_000,
 ): Promise<ControlReply> {
   const deadline = Date.now() + readyTimeoutMs
   for (;;) {
+    if (wc.isDestroyed()) {
+      return fail('app_unavailable', 'the editor tab was closed before it finished loading')
+    }
     const reply = await evaluateControl(wc, request)
     if (reply.status === 'ok') return { ok: true, result: reply.result }
     if (reply.status === 'error') return { ok: false, error: reply.error }

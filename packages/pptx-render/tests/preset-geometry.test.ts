@@ -192,12 +192,46 @@ describe('presetPath', () => {
     expect(r.path).toMatch(/Z$/)
   })
 
+  it('pieWedge is the quarter disc centred on the bottom right corner', () => {
+    const r = presetPath('pieWedge', 100, 80)!
+    expect(r.path).toMatch(/^M 0 80 C /)
+    expect(r.path).toMatch(/ 100 0 L 100 80 Z$/)
+  })
+
   it('arc yields stroke-only arc + fill-only pie', () => {
     const r = presetPath('arc', 100, 100)!
     expect(r.strokePath).toMatch(/^M /)
     expect(r.strokePath).not.toMatch(/Z/)
     expect(r.fillPath).toMatch(/^M 50 50/)
     expect(r.fillPath).toMatch(/Z$/)
+  })
+
+  it('arc ends sit on the rays its adjust angles name, on a box that is not square', () => {
+    const ends = (d: string) => {
+      const n = d.split(' ').map(Number).filter(Number.isFinite)
+      return { start: [n[0], n[1]], end: [n[n.length - 2], n[n.length - 1]] }
+    }
+    // Word, 200 x 80 px box, 45 -> 180 degrees: starts 37.1 px right of and below the centre
+    const wide = ends(presetPath('arc', 200, 80, { adj1: 2700000, adj2: 10800000 })!.strokePath!)
+    expect(wide.start[0]).toBeCloseTo(137.14, 1)
+    expect(wide.start[1]).toBeCloseTo(77.14, 1)
+    expect(wide.end[0]).toBeCloseTo(0, 1)
+    expect(wide.end[1]).toBeCloseTo(40, 1)
+    // Word, 70 x 50 px box: start 21.28 right / 19.85 above the centre, end 34.97 right / 0.89 below
+    const small = ends(presetPath('arc', 70, 50, { adj1: 19019818, adj2: 87460 })!.strokePath!)
+    expect(small.start[0] - 35).toBeCloseTo(21.28, 1)
+    expect(small.start[1] - 25).toBeCloseTo(-19.85, 1)
+    expect(small.end[0] - 35).toBeCloseTo(34.97, 1)
+    expect(small.end[1] - 25).toBeCloseTo(0.89, 1)
+    // the default quarter is unchanged
+    expect(presetPath('arc', 200, 80)!.strokePath).toMatch(/^M 100 0 C .* 200 40$/)
+  })
+
+  it('arc with equal adjust angles runs all the way round', () => {
+    const d = presetPath('arc', 200, 80, { adj1: 5400000, adj2: 5400000 })!.strokePath!
+    expect(d.match(/C /g)).toHaveLength(4)
+    expect(d).toMatch(/^M 100 80 C /)
+    expect(d).toMatch(/ 100 80$/)
   })
 
   it('mathEqual is two horizontal bars centered on the box', () => {

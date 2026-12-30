@@ -18,7 +18,15 @@ export function endpointUrl(baseUrl: string, path: string, search?: string): str
   const suffix = path.replace(/^\/+/, '')
   url.pathname = suffix ? `${base}/${suffix}` : base
   url.hash = ''
-  if (search !== undefined) url.search = search
+  if (search !== undefined) {
+    const extra = new URLSearchParams(search)
+    for (const key of new Set(extra.keys())) {
+      url.searchParams.delete(key)
+    }
+    for (const [key, value] of extra) {
+      url.searchParams.append(key, value)
+    }
+  }
   return url.toString()
 }
 
@@ -116,8 +124,10 @@ export async function* sseLines(
       const { done, value } = await reader.read()
       if (done) break
       onBytes?.()
+      let hasNewline = false
       for (const byte of value) {
         if (byte === 0x0a) {
+          hasNewline = true
           lineBytes = 0
           continue
         }
@@ -129,6 +139,8 @@ export async function* sseLines(
         }
       }
       buffer += decoder.decode(value, { stream: true })
+      // The retained prefix has no LF. Avoid rescanning it on every partial chunk.
+      if (!hasNewline) continue
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const line of lines) yield line
@@ -285,7 +297,8 @@ export interface StreamCallbacks {
   onStopReason?: (reason: string) => void
   /** tokens the provider billed for this turn; fires once at stream end when the provider reports usage at all */
   onUsage?: (usage: AiTokenUsage) => void
-  /** bytes arrived on the wire (fires per network chunk, including SSE pings; used for keepalive) */
+  /** the request is alive: bytes arrived on the wire (per network chunk, including SSE pings), or
+   * the watchdog is still inside a configured budget longer than the default; used for keepalive */
   onActivity?: () => void
   /** Stable renderer transport id for providers with native sessions. */
   sessionId?: string
@@ -494,6 +507,9 @@ export function parseToolInput(json: string): { input: Record<string, unknown>; 
   }
   return { input: parsed }
 }
+
+/** Prefix tagging OpenAI Responses encrypted reasoning stored in `AgentToolCall.signature`. */
+export const OPENAI_REASONING_SIGNATURE_PREFIX = 'oai-rs:'
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

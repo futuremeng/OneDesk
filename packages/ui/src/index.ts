@@ -10,14 +10,29 @@ export {
   IconNewChat,
 } from './OneDeskPanel'
 export { shortFileError } from './file-error'
-export { AiPanelSideButton } from './AiPanelSideButton'
 export { AiComposer } from './AiComposer'
+export {
+  AiAskBox,
+  aiAskPosition,
+  aiAskStartsRtl,
+  type AiAskAction,
+  type AiAskAnchor,
+  type AiAskBoxProps,
+} from './AiAskBox'
+export { AiAskIcon, type AiAskIconName } from './ai-ask-icons'
 export { AiQueueStrip } from './AiQueueStrip'
 export { useChatRunQueue, type ChatRunQueue, type QueuedChatMessage } from './chat-run-queue'
+export { useAiStreamScroll } from './ai-stream-scroll'
 export { AI_QUEUE_LABELS, type AiQueueStripLabels } from './strings-ai-queue'
 export { AI_SKILLS_LABELS, type AiSkillsLabels } from './strings-ai-skills'
 export { AiSkillsMenu, AiSkillChips, type AiSkillsMenuEntry } from './AiSkillsMenu'
-export { AiUsageChip, addTokenUsage, formatTokenCount, type AiTokenUsageView } from './AiUsageChip'
+export {
+  AiUsageChip,
+  addTokenUsage,
+  formatTokenCount,
+  usageTipLines,
+  type AiTokenUsageView,
+} from './AiUsageChip'
 export { AI_USAGE_LABELS, type AiUsageLabels } from './strings-ai-usage'
 export { AiScopeQuote, type AiScopeQuoteData } from './AiScopeQuote'
 export {
@@ -25,23 +40,32 @@ export {
   AI_CUSTOM_FONT_MIN_PX,
   AI_FONT_BASE_PX,
   AI_FONT_SIZES,
+  AI_REPLY_STYLES,
   DEFAULT_AI_PANEL_PREFS,
   aiPanelFontPx,
   clampAiCustomFontSize,
   isAiFontSize,
+  isAiReplyStyle,
   normalizeAiPanelPrefs,
+  toneDirective,
   type AiFontSize,
   type AiPanelPrefs,
   type AiPanelSide,
+  type AiReplyStyle,
 } from './ai-panel-prefs'
 export {
   applyAiPanelPrefs,
   aiPanelInitiallyOpen,
+  aiReplyStyleSuffix,
+  registerAiPanelPrefsWriter,
   rememberAiPanelOpen,
+  setAiPanelReplyStyle,
   useAiPanelPrefs,
   useAiSidebarEnabled,
   aiPanelWidthAtPointer,
 } from './ai-panel-prefs-store'
+export { ReplyStylePicker } from './reply-style'
+export { AI_REPLY_STYLE_LABELS, type AiReplyStyleLabels } from './ai-reply-style'
 export {
   ColorPicker,
   ColorPickerThemeContext,
@@ -55,6 +79,7 @@ export {
   type ThemePaletteCell,
 } from './color-picker'
 export { installScreenTips } from './screentip'
+export { installDialogDrag } from './dialog-drag'
 export {
   SentAttachments,
   truncateCardName,
@@ -84,6 +109,11 @@ export {
   type PopoverDismissOptions,
 } from './popover-dismiss'
 export { Dropdown, type DropdownOption } from './dropdown'
+export { ColorDropdown } from './color-dropdown'
+export { SpinField, stepOnGrid, type StepDirection } from './spin-field'
+export { NumberSpin } from './number-spin'
+export { dialogTitle, fieldLabel } from './dialog-labels'
+export { rangeAt } from './range-at'
 export {
   FindPanel,
   type FindFocusRequest,
@@ -93,6 +123,7 @@ export {
 export { findInText, foldCase, isWordChar, type FindOptions } from './find-text'
 export {
   useRibbonCollapse,
+  RibbonAiButton,
   RibbonCollapseButton,
   RibbonExpandButton,
   isRibbonCompactShortcut,
@@ -105,10 +136,43 @@ export {
   type RibbonCollapseLabels,
   type RibbonDensity,
 } from './ribbon-collapse'
+export { RibbonEdgeScroll, ribbonEdges, type RibbonEdges } from './ribbon-edge-scroll'
+export { ribbonMotionRunning, withRibbonMotion, type RibbonMotionSpec } from './ribbon-fit-motion'
 export { AiTypingIndicator } from './AiTypingIndicator'
-export { IconSend, IconStop, type IconProps } from './icons'
+export { AiRollbackButton, AiRolledBackNote } from './AiRollbackButton'
+export {
+  boundRollbackPoints,
+  markRolledBack,
+  settleRolledBack,
+  unmarkRolledBack,
+  type RollbackEntry,
+} from './ai-rollback-points'
+export {
+  AiWorkSession,
+  formatWorkDuration,
+  planWorkSessions,
+  type AiWorkSessionPlan,
+  type AiWorkStep,
+} from './AiWorkSession'
+export {
+  IconAiSpark,
+  IconComposerEnter,
+  IconComposerStop,
+  IconSend,
+  IconStop,
+  type IconProps,
+} from './icons'
+export { InkPenBarrel, InkPenMenuIcon, type InkPenGlyphKind } from './ink-pen-barrel'
+export { InkPenProperties, InkPenRule } from './ink-pen-props'
+export { PENCIL_GRAIN_ALPHA, pencilGrain } from './ink-grain'
 export { Markdown, type MarkdownNav } from './Markdown'
-export { FILE_NAV_SCHEME, createFileNav, fileNavHref, parseFileNavHref } from './file-nav'
+export {
+  FILE_NAV_SCHEME,
+  createFileNav,
+  fileNavHref,
+  parseFileNavHref,
+  type FileNavTarget,
+} from './file-nav'
 export { isSymbolFontFamily } from './symbol-fonts'
 export { suggestFileName, type SuggestFileNameOptions } from './ai-naming-client'
 export {
@@ -146,6 +210,7 @@ export {
   type CropEdge,
   type CropFractions,
   type ImageDialogLabels,
+  type PictureSize,
 } from './image-dialogs'
 export { CROP_EDGE_LABELS } from './strings-crop-edges'
 export { ImageViewer, type ImageViewerLabels } from './image-viewer'
@@ -157,6 +222,16 @@ export {
   type PixelImage,
   type RGB,
 } from './cutout'
+export {
+  SUBJECT_TOLERANCE,
+  cutoutGuard,
+  cutoutGuardOf,
+  shownPixels,
+  type CutoutCounts,
+  type CutoutGuard,
+  type CutoutJudge,
+  type CutoutPicture,
+} from './cutout-guard'
 export {
   encodeAutoSaveOverride,
   isAutoSaveDefault,
@@ -183,8 +258,8 @@ export {
   type AiModelPickerSelection,
 } from './ai-model-picker-options'
 export { ProviderLogo } from './provider-logos'
-export { useRedactLabelField } from './use-redact-label'
-export type { RedactLabelField } from './use-redact-label'
+export { RedactDialog, type RedactDialogProps } from './RedactDialog'
+export { REDACT_LABELS } from './strings-redact'
 export { useScrollWindow } from './scroll-window'
 export { createImeEnterGuard, useImeEnterGuard, type ImeEnterGuard } from './ime-enter'
 export { IS_MAC_PLATFORM, isCommandKey } from './command-key'

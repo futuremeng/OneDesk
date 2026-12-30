@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   canvasWrapWidth,
   cloneChildGeom,
+  cloneTableOf,
   cloneWindowCount,
   prunedCloneHtml,
+  regionsSpillInk,
+  regionWindowOwn,
+  windowInkSpill,
+  windowTakesInk,
+  prunedTableHtml,
   shouldPruneClones,
   type CloneChild,
 } from '../src/renderer/components/PaginationPreview'
@@ -210,5 +216,216 @@ describe('cloneChildGeom', () => {
     expect(
       cloneChildGeom({ top: 100, height: 160, domHeight: 60, footnoteExtraPx: 100 }, raw),
     ).toEqual({ vTop: 100, h: 60 })
+  })
+})
+
+describe('row pruning of a long table', () => {
+  const ROW_H = 100
+  /** rows of 100px; `spans` maps a row to the rowspan of its first cell */
+  const tableOf = (n: number, spans: Record<number, number> = {}) => {
+    const table = document.createElement('table')
+    table.className = 'doc-table'
+    const rows = Array.from({ length: n }, (_, i) => {
+      const first = spans[i] ? `<td rowspan="${spans[i]}">m${i}</td>` : `<td>a${i}</td>`
+      return `<tr id="r${i}">${first}<td>b${i}</td></tr>`
+    })
+    table.innerHTML = `<colgroup><col><col></colgroup><tbody>${rows.join('')}</tbody>`
+    const tops = Array.from({ length: n }, (_, i) => i * ROW_H)
+    return cloneTableOf(table, tops, n * ROW_H, 1)!
+  }
+  const keptRows = (html: string) => [...html.matchAll(/<tr id="r(\d+)"/g)].map((m) => Number(m[1]))
+  const fillerHeights = (html: string) =>
+    [...html.matchAll(/pv-prune-row"><td colspan="(\d+)" style="height:([\d.]+)px/g)].map((m) => [
+      Number(m[1]),
+      Number(m[2]),
+    ])
+
+  it('keeps the rows of the window and both end rows; each run left out is one row of its height', () => {
+    const html = prunedTableHtml(tableOf(100), 4000, 4300)
+    expect(keptRows(html)).toEqual([0, 40, 41, 42, 99])
+    // 39 rows left out: one filler; 56: two, so the rows after keep their nth-child parity
+    expect(fillerHeights(html)).toEqual([
+      [2, 39 * ROW_H],
+      [2, 28 * ROW_H],
+      [2, 28 * ROW_H],
+    ])
+    expect(html.startsWith('<table class="doc-table"><colgroup>')).toBe(true)
+    expect(html.endsWith('</tbody></table>')).toBe(true)
+  })
+
+  it('keeps every row of a vertical merge that reaches the window', () => {
+    const html = prunedTableHtml(tableOf(100, { 37: 5 }), 4000, 4300)
+    expect(keptRows(html)).toEqual([0, 37, 38, 39, 40, 41, 42, 99])
+    expect(fillerHeights(html).slice(0, 2)).toEqual([
+      [2, 18 * ROW_H],
+      [2, 18 * ROW_H],
+    ])
+  })
+
+  it('keeps a row whose content paints into the window from outside it', () => {
+    const t = tableOf(100)
+    t.rows[20].inkBottom = 4050
+    expect(keptRows(prunedTableHtml(t, 4000, 4300))).toEqual([0, 20, 40, 41, 42, 99])
+  })
+
+  it('the window clone of a block list prunes inside the table', () => {
+    const table = tableOf(100)
+    const kids = [kid({ html: '<table>whole</table>', vTop: 0, vBottom: 10000, table })]
+    const out = prunedCloneHtml(kids, 5000, 5100)
+    expect(out).not.toContain('whole')
+    // the block window pad applies to the rows: [4000, 6100]
+    expect(keptRows(out)).toEqual([0, ...Array.from({ length: 21 }, (_, i) => 40 + i), 99])
+  })
+
+  it('every kept row keeps the parity of its position in the table', () => {
+    for (const [lo, hi] of [
+      [4000, 4300],
+      [4100, 4300],
+      [300, 500],
+      [9500, 9700],
+    ]) {
+      const html = prunedTableHtml(tableOf(100, { 37: 5 }), lo, hi)
+      const order = [...html.matchAll(/<tr (?:id="r(\d+)"|class="pv-prune-row")/g)]
+      order.forEach((m, at) => {
+        if (m[1] !== undefined) expect(at % 2).toBe(Number(m[1]) % 2)
+      })
+    }
+  })
+
+  it('leaves a table alone when its rows are not one plain body', () => {
+    const table = document.createElement('table')
+    table.innerHTML =
+      '<tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody><tbody><tr><td>c</td></tr></tbody>'
+    expect(cloneTableOf(table, [0, 100, 200], 300, 1)).toBeUndefined()
+  })
+
+  it('drops canvas page-gap rows and restores the spans they stretched', () => {
+    const table = document.createElement('table')
+    table.innerHTML =
+      '<tbody><tr><td rowspan="3" data-base-rowspan="2">m</td><td>a</td></tr>' +
+      '<tr class="page-gap"><td>gap</td></tr><tr><td>b</td></tr><tr><td>c</td><td>d</td></tr></tbody>'
+    const t = cloneTableOf(table, [0, 100, 200], 300, 1)!
+    expect(t.rows.map((r) => r.group)).toEqual([0, 0, 1])
+    expect(t.rows[0].html).toContain('rowspan="2"')
+    expect(t.rows.some((r) => r.html.includes('gap'))).toBe(false)
+  })
+})
+
+// onedesk#3319: a fraction whose denominator is a lowered run on the last
+// line of a column. Its ink hangs below the paragraph, into what the flow
+// holds next: the first paragraph of the following column.
+describe('region windows of one page', () => {
+  const kids = [
+    kid({ html: '<p id="a"></p>', vTop: 100, vBottom: 120 }),
+    kid({ html: '<p id="b"></p>', vTop: 120, vBottom: 135, inkBottom: 145 }),
+    kid({ html: '<p id="c"></p>', vTop: 135, vBottom: 160, inkTop: 128 }),
+    kid({ html: '<p id="d"></p>', vTop: 160, vBottom: 180 }),
+  ]
+
+  it('own the sides where the flow goes on in the same page', () => {
+    expect(regionWindowOwn(0, 2, 0, 2)).toEqual({ before: false, after: true })
+    expect(regionWindowOwn(0, 2, 1, 2)).toEqual({ before: true, after: true })
+    expect(regionWindowOwn(1, 2, 0, 1)).toEqual({ before: true, after: false })
+    expect(regionWindowOwn(0, 1, 0, 1)).toEqual({ before: false, after: false })
+  })
+
+  it('leave the blocks of a neighbouring window out', () => {
+    const first = prunedCloneHtml(kids, 100, 135, { after: true })
+    expect(first).toContain('id="b"')
+    expect(first).not.toContain('id="c"')
+    const second = prunedCloneHtml(kids, 135, 160, { before: true, after: true })
+    expect(second).toContain('id="c"')
+    expect(second).not.toContain('id="b"')
+    expect(second).not.toContain('id="d"')
+    // the paragraph keeps its place in the flow
+    expect(spacerHeights(second)).toEqual([135])
+  })
+
+  it('keep them on a side the page does not continue on', () => {
+    const out = prunedCloneHtml(kids, 135, 160, {})
+    expect(out).toContain('id="b"')
+    expect(out).toContain('id="d"')
+  })
+
+  it('open as far as the ink of their own blocks runs', () => {
+    expect(windowInkSpill(kids, 100, 135, { after: true })).toEqual({ above: 0, below: 10 })
+    expect(windowInkSpill(kids, 135, 160, { before: true, after: true })).toEqual({
+      above: 7,
+      below: 0,
+    })
+    expect(windowInkSpill(kids, 135, 160, {})).toEqual({ above: 0, below: 0 })
+    // a block that crosses the window edge is cut there, as before
+    expect(windowInkSpill(kids, 100, 130, { after: true })).toEqual({ above: 0, below: 0 })
+    // one that ends in the window after starting in the one before still hangs below it
+    expect(windowInkSpill(kids, 125, 135, { before: true, after: true })).toEqual({
+      above: 0,
+      below: 10,
+    })
+  })
+
+  // a cover whose background is anchored in a later paragraph of the page
+  describe('with a drawing far larger than its paragraph', () => {
+    const cover = [
+      kid({ html: '<p id="a"></p>', vTop: 0, vBottom: 800, inkBottom: 803 }),
+      kid({ html: '<p id="bg"></p>', vTop: 800, vBottom: 820, inkTop: 0, inkBottom: 1000 }),
+      kid({ html: '<p id="c"></p>', vTop: 820, vBottom: 840 }),
+    ]
+
+    it('do not open for it', () => {
+      expect(windowInkSpill(cover, 800, 820, { before: true, after: true })).toEqual({
+        above: 0,
+        below: 0,
+      })
+    })
+
+    it('keep the paragraph it is anchored in, and stay shut beside it', () => {
+      expect(windowInkSpill(cover, 0, 800, { after: true })).toEqual({ above: 0, below: 0 })
+      expect(prunedCloneHtml(cover, 0, 800, { after: true })).toContain('id="bg"')
+      expect(prunedCloneHtml(cover, 820, 840, { before: true })).toContain('id="bg"')
+      expect(windowTakesInk(cover, 0, 800, { after: true })).toBe(false)
+    })
+  })
+
+  it('leave a neighbour out once its ink runs into them', () => {
+    expect(windowTakesInk(kids, 135, 160, { before: true })).toBe(true)
+    expect(windowTakesInk(kids, 100, 135, { after: true })).toBe(true)
+    expect(windowTakesInk(kids, 160, 180, { before: true })).toBe(false)
+    expect(windowTakesInk(kids, 135, 160, {})).toBe(false)
+  })
+
+  it('lay a neighbour float out for the paragraph that wraps around it, unpainted', () => {
+    const wrapped = [
+      kid({
+        html: '<table id="f" style="float:left"></table>',
+        vTop: 80,
+        vBottom: 100,
+        float: true,
+        reach: 150,
+        inkBottom: 150,
+      }),
+      kid({ html: '<p id="p"></p>', vTop: 80, vBottom: 140 }),
+      kid({ html: '<p id="q"></p>', vTop: 140, vBottom: 160 }),
+    ]
+    const next = prunedCloneHtml(wrapped, 100, 160, { before: true })
+    expect(next).toContain('id="p"')
+    expect(next).toMatch(/<table id="f" style="float: ?left; ?visibility: ?hidden;?">/)
+    // in the window it belongs to, it paints
+    expect(prunedCloneHtml(wrapped, 0, 100, { after: true })).toContain(
+      '<table id="f" style="float:left">',
+    )
+  })
+
+  it('are cloned block by block once ink crosses between them', () => {
+    const columns = [
+      { start: 100, end: 135 },
+      { start: 135, end: 180 },
+    ]
+    expect(regionsSpillInk([{ regions: [{ columns }] }], kids)).toBe(true)
+    expect(regionsSpillInk([{ regions: [{ columns }] }], [kids[0], kids[3]])).toBe(false)
+    expect(regionsSpillInk([{}], kids)).toBe(false)
+    // one window: nothing of the page lies past its sides
+    expect(regionsSpillInk([{ regions: [{ columns: [{ start: 100, end: 135 }] }] }], kids)).toBe(
+      false,
+    )
   })
 })

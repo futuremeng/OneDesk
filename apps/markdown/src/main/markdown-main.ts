@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -10,8 +10,10 @@ import {
   ipcMain,
   net,
   protocol,
+  safeStorage,
   shell,
 } from 'electron'
+import { webContents as allWebContents } from 'electron'
 import type { WebContents } from 'electron'
 import {
   MAX_REMOTE_IMAGE_BYTES,
@@ -56,7 +58,13 @@ import {
   writeImageIntoOwnedAssets,
 } from './asset-lifecycle'
 import { createMarkdownConversionSession, writeMarkdownConversion } from './conversion-lifecycle'
-import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
+import {
+  isUserMarkdownTheme,
+  normalizeMarkdownTheme,
+  type MarkdownTheme,
+} from '../shared/markdown-theme'
+import { normalizeSourceWrap } from '../shared/source-wrap'
+import { USER_THEMES_DIR_NAME, listUserThemes, readUserTheme, userThemeExists } from './user-themes'
 import {
   normalizeMarkdownPageSize,
   sheetFromRequest,
@@ -65,7 +73,8 @@ import {
 import { MARKDOWN_CHANNELS, MAX_PASTED_IMAGE_BYTES } from '../shared/ipc'
 import { fromRemoteImageUrl } from '../shared/remote-image-url'
 import type {
-  ImageHostConfig,
+  ImageHostSaveResult,
+  ImageHostState,
   WikiBacklink,
   WikiCreateNoteRequest,
   WikiCreateNoteResult,
@@ -82,7 +91,10 @@ import { createWikiNote } from './wiki-create'
 import { wikiHeads } from './wiki-heads'
 import { nodeVaultFs, warmWikiIndex, wikiBacklinks, wikiGraph, wikiTags } from './wiki-index'
 import { rememberWikiFragment, takeWikiFragment } from './wiki-fragment'
-import { isImageHostUsable, normalizeImageHostConfig, uploadImageToHost } from './image-host'
+import { uploadImageToHost } from './image-host'
+import { createImageHostStore, DEV_IMAGE_HOST_FILE, type ImageHostStore } from './image-host-store'
+import { createSafeStorageCipher, unavailableWhile } from './secret-cipher'
+import { createSettingsFile } from './settings-file'
 import {
   EXPORT_IMAGE_EXTS,
   EXPORT_IMAGE_MIME_BY_EXT,
@@ -489,6 +501,11 @@ function markdownConversionSession(): Promise<string> {
 /** Shell menu export entry: ask the renderer to serialize and run the export flow */
 export function sendMarkdownExportRequest(contents: WebContents, format: ExportFormat): void {
   if (!contents.isDestroyed()) contents.send(MARKDOWN_CHANNELS.exportRequest, format)
+}
+
+/** Shell menu Name with AI: the renderer asks for a name, then opens Save As with it */
+export function sendMarkdownNameWithAiRequest(contents: WebContents): void {
+  if (!contents.isDestroyed()) contents.send(MARKDOWN_CHANNELS.nameWithAiRequest)
 }
 
 /** Shell menu Print: ask the renderer to build the print HTML and open the system dialog */
@@ -1102,61 +1119,125 @@ function registerMarkdownIpc(): void {
   // ---- image host (onedesk#388): bring-your-own storage for pasted images,
   // with the local assets/ copy kept as the renderer's fallback ----
   const imageHostConfigPath = (): string => join(app.getPath('userData'), 'markdown-settings.json')
-
-  const readImageHostConfig = async (): Promise<ImageHostConfig | null> => {
+  const userThemesDir = (): string => join(app.getPath('userData'), USER_THEMES_DIR_NAME)
+  // A saved theme file shows at once: every Markdown view re-reads the list and
+  // the picked theme's CSS. One watcher for the app; armed once the folder exists.
+  let userThemesWatcher: FSWatcher | null = null
+  let userThemesTimer: ReturnType<typeof setTimeout> | null = null
+  const watchUserThemes = (): void => {
+    if (userThemesWatcher || !existsSync(userThemesDir())) return
     try {
-      const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      return normalizeImageHostConfig(raw?.imageHost ?? null)
+      userThemesWatcher = watch(userThemesDir(), () => {
+        // editors save in bursts (temp file, rename): announce once it settles
+        if (userThemesTimer) clearTimeout(userThemesTimer)
+        userThemesTimer = setTimeout(() => {
+          userThemesTimer = null
+          for (const wc of allWebContents.getAllWebContents()) {
+            // only Markdown views read themes
+            if (!wc.isDestroyed() && wc.getURL().includes('://markdown/')) {
+              wc.send(MARKDOWN_CHANNELS.userThemesChanged)
+            }
+          }
+        }, 150)
+      })
+      userThemesWatcher.on('error', () => {
+        userThemesWatcher?.close()
+        userThemesWatcher = null
+      })
+      app.once('before-quit', () => userThemesWatcher?.close())
     } catch {
-      return null
+      userThemesWatcher = null
     }
   }
 
-  ipcMain.handle(MARKDOWN_CHANNELS.getImageHost, async (): Promise<ImageHostConfig | null> => {
-    return readImageHostConfig()
+  // The settings file is shared with the paper theme and the page size below:
+  // whatever changes it goes through this one object, so the writers take turns.
+  const settingsFile = createSettingsFile(imageHostConfigPath)
+  // The host's key is only ever on disk encrypted. `safeStorage` is reached
+  // through a getter, when a key is there to encrypt or decrypt: its first use
+  // opens the system keychain, which a user without an image host never needs.
+  const keyCipher = unavailableWhile(
+    createSafeStorageCipher(() => safeStorage),
+    // Unpackaged runs only (development, tests, screenshots): behave like a
+    // computer whose system cannot encrypt, to see what the dialog says there.
+    () => !app.isPackaged && process.env.ONEDESK_NO_SAFE_STORAGE === '1',
+  )
+  // The installed app keeps the host in the settings file. An unpackaged run
+  // keeps its own in a file beside it and leaves that entry alone, so that its
+  // keychain, which is another one, never gets to move or replace the installed
+  // app's key (see DEV_IMAGE_HOST_FILE).
+  const installedImageHost = createImageHostStore({ settings: settingsFile, cipher: keyCipher })
+  const unpackagedImageHost = createImageHostStore({
+    settings: createSettingsFile(() => join(app.getPath('userData'), DEV_IMAGE_HOST_FILE)),
+    cipher: keyCipher,
   })
+  const imageHostStore = (): ImageHostStore =>
+    app.isPackaged ? installedImageHost : unpackagedImageHost
+
+  ipcMain.handle(MARKDOWN_CHANNELS.getImageHost, (): Promise<ImageHostState> =>
+    imageHostStore().load(),
+  )
 
   ipcMain.handle(
     MARKDOWN_CHANNELS.setImageHost,
-    async (_e, config: unknown): Promise<ImageHostConfig | null> => {
-      // null clears the host: pastes return to the local-assets behaviour
-      const normalized = normalizeImageHostConfig(config)
-      // an incomplete form is rejected without touching the stored host
-      if (normalized === null && config !== null) return null
-      let file: Record<string, unknown>
-      try {
-        file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      } catch {
-        file = {}
-      }
-      file.imageHost = normalized
-      await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
-      return normalized
-    },
+    (_e, config: unknown): Promise<ImageHostSaveResult> => imageHostStore().save(config),
   )
+
+  // ---- source view: fold long lines instead of scrolling sideways (#3098) ----
+  ipcMain.handle(MARKDOWN_CHANNELS.getSourceWrap, async (): Promise<boolean> => {
+    try {
+      const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
+      return normalizeSourceWrap(raw?.sourceWrap)
+    } catch {
+      return false
+    }
+  })
+
+  ipcMain.handle(MARKDOWN_CHANNELS.setSourceWrap, async (_e, wrap: unknown): Promise<boolean> => {
+    const normalized = normalizeSourceWrap(wrap)
+    let file: Record<string, unknown>
+    try {
+      file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
+    } catch {
+      file = {}
+    }
+    file.sourceWrap = normalized
+    await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
+    return normalized
+  })
 
   // ---- document paper theme (rendered via data-markdown-theme) ----
   ipcMain.handle(MARKDOWN_CHANNELS.getMarkdownTheme, async (): Promise<MarkdownTheme> => {
     try {
       const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      return normalizeMarkdownTheme(raw?.markdownTheme)
+      const theme = normalizeMarkdownTheme(raw?.markdownTheme)
+      // a picked user theme whose file was removed falls back to the default paper
+      if (isUserMarkdownTheme(theme) && !(await userThemeExists(userThemesDir(), theme)))
+        return 'default'
+      return theme
     } catch {
       return 'default'
     }
   })
 
+  // ---- user themes: CSS files in <userData>/markdown-themes (onedesk#3170) ----
+  ipcMain.handle(MARKDOWN_CHANNELS.listUserThemes, () => listUserThemes(userThemesDir()))
+  ipcMain.handle(MARKDOWN_CHANNELS.readUserTheme, (_e, id: unknown) =>
+    readUserTheme(userThemesDir(), id),
+  )
+  ipcMain.handle(MARKDOWN_CHANNELS.openUserThemesFolder, async () => {
+    const dir = userThemesDir()
+    await mkdir(dir, { recursive: true })
+    watchUserThemes()
+    return (await shell.openPath(dir)) === ''
+  })
+  watchUserThemes()
+
   ipcMain.handle(
     MARKDOWN_CHANNELS.setMarkdownTheme,
     async (_e, theme: unknown): Promise<MarkdownTheme> => {
       const normalized = normalizeMarkdownTheme(theme)
-      let file: Record<string, unknown>
-      try {
-        file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      } catch {
-        file = {}
-      }
-      file.markdownTheme = normalized
-      await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
+      await settingsFile.set('markdownTheme', normalized)
       return normalized
     },
   )
@@ -1175,14 +1256,7 @@ function registerMarkdownIpc(): void {
     MARKDOWN_CHANNELS.setMarkdownPageSize,
     async (_e, size: unknown): Promise<MarkdownPageSize> => {
       const normalized = normalizeMarkdownPageSize(size)
-      let file: Record<string, unknown>
-      try {
-        file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      } catch {
-        file = {}
-      }
-      file.markdownPageSize = normalized
-      await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
+      await settingsFile.set('markdownPageSize', normalized)
       return normalized
     },
   )
@@ -1199,8 +1273,9 @@ function registerMarkdownIpc(): void {
         return { ok: false, error: 'missing image data' }
       if (data.base64.length > Math.ceil(MAX_PASTED_IMAGE_BYTES / 3) * 4)
         return { ok: false, error: 'image too large' }
-      const config = await readImageHostConfig()
-      if (!isImageHostUsable(config)) return { ok: false, error: 'no usable image host configured' }
+      // a host whose key cannot be read counts as not configured
+      const { config, usable } = await imageHostStore().load()
+      if (!usable) return { ok: false, error: 'no usable image host configured' }
       return uploadImageToHost(config, {
         bytes: Buffer.from(data.base64, 'base64'),
         ext,
@@ -1526,6 +1601,11 @@ export function createMarkdownView(openPath?: string | null): WebContentsView {
 
 /** Standalone window mode: `npm run dev -w @onedesk/markdown`, md path passed via argv */
 export function startMarkdownStandalone(): void {
+  // A development entry: like the shell's unpackaged runs it keeps to Chromium's
+  // mock keychain on macOS, so that the image host key (safeStorage) never
+  // creates or reads an item in the developer's real keychain.
+  if (process.platform === 'darwin' && !app.isPackaged)
+    app.commandLine.appendSwitch('use-mock-keychain')
   registerRendererScheme()
   installNavigationGuard(app)
   installContextMenu(app, () => contextMenuLabels(getUiLang()))

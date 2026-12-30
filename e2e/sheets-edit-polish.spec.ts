@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.ONEDESK_DEBUG_HOOKS = '1'
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -39,15 +43,7 @@ test.describe('sheets: manual visual inserts are undoable', () => {
       await expect(sheets.locator('.xlsx-image')).toBeVisible({ timeout: 15_000 })
 
       // Put focus back on the grid so ⌘Z reaches Univer's shortcut handler.
-      const grid = await sheets.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 11 + 230)
+      await pressCell(sheets, 10, 0)
       await sheets.keyboard.press('ControlOrMeta+z')
       await expect(sheets.locator('.xlsx-image')).not.toBeVisible({ timeout: 10_000 })
       await sheets.screenshot({ path: screenshotPath('undo-after') })
@@ -80,15 +76,7 @@ test.describe('sheets: freeze journal follows undo', () => {
       await sheets.getByRole('option', { name: 'Freeze Top Row' }).click()
       await sheets.waitForTimeout(500)
       // Focus the grid so ⌘Z reaches Univer, then undo the freeze.
-      const grid = await sheets.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 11 + 46)
+      await pressCell(sheets, 2, 0)
       await sheets.keyboard.press('ControlOrMeta+z')
       await sheets.waitForTimeout(500)
       // A cell edit keeps the workbook dirty so the save rewrites the sheet.
@@ -132,7 +120,7 @@ test.describe('sheets: Data → From Text/CSV', () => {
       await sheets.getByRole('button', { name: 'From Text/CSV' }).click()
       await (await chooser).setFiles(csvPath)
 
-      await expect(sheets.locator('.workbook-status')).toContainText('A1', { timeout: 15_000 })
+      await expect(sheets.locator('.status-msg')).toContainText('A1', { timeout: 15_000 })
       await launched.app.evaluate(({ webContents }) => {
         const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('://sheets/'))
         wc?.send('menu:action', 'save')
@@ -165,11 +153,11 @@ test.describe('sheets: comment navigation', () => {
 
       await sheets.getByRole('button', { name: 'Review', exact: true }).click()
       await sheets.getByRole('button', { name: 'Previous' }).click()
-      await expect(sheets.locator('.workbook-status')).toContainText('No comments', {
+      await expect(sheets.locator('.status-msg')).toContainText('No comments', {
         timeout: 10_000,
       })
       await sheets.getByRole('button', { name: 'Next' }).click()
-      await expect(sheets.locator('.workbook-status')).toContainText('No comments', {
+      await expect(sheets.locator('.status-msg')).toContainText('No comments', {
         timeout: 10_000,
       })
     } finally {

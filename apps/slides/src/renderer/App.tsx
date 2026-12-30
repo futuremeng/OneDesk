@@ -9,6 +9,7 @@ import type {
   TableRenderNode,
 } from '@onedesk/pptx-render'
 import { handleSlidesControl, type ControlRequest } from './control'
+import { showRemote } from './show-remote'
 import type {
   AiSettings,
   AnimEffectKind,
@@ -93,6 +94,7 @@ import {
   firstFontFamily,
   insertAtEditSelection,
   editSelectionText,
+  extractParagraphs,
   lookupWordAtSelection,
   liveAlign,
   markSelectionColorScheme,
@@ -108,6 +110,7 @@ import { syncPrivateFonts } from './doc-fonts'
 import { toPickerHex } from './color-input'
 import { InkOverlay } from './InkOverlay'
 import { ActionSettingsDialog } from './components/ActionSettingsDialog'
+import { KeepTimingsDialog } from './components/KeepTimingsDialog'
 import { InsertObjectDialog } from './components/InsertObjectDialog'
 import { RecordAudioDialog } from './components/RecordAudioDialog'
 import { ScreenshotDialog } from './components/ScreenshotDialog'
@@ -116,6 +119,7 @@ import type { EraserKind } from './ink-erase'
 import { loadInkPresets, saveInkPresets, type InkPreset } from './ink-presets'
 import type { SlideThemePreset } from './themes'
 import { Ribbon, TRANSLATE_TARGETS, type FormatCmd, type SlidesViewMode } from './components/Ribbon'
+import { liveTextFmt, sameTextFmt, type TextFmtState } from './text-fmt-state'
 import {
   contextElementTypeForNode,
   isDiagramNode,
@@ -128,11 +132,15 @@ import {
 import { MorphStage, morphOption } from './components/MorphStage'
 import { SlideShowView } from './components/SlideShowView'
 import type { NarrationTake } from './narration/use-recording'
-import { IconNotes, IconPlayBoxed } from './components/icons'
+import { WordGlyph } from '@onedesk/ui/word-glyph'
+import { GALLERY_SMALL_GLYPHS } from './components/slides-gallery-glyphs'
+import { Fl, Sg } from './components/ribbon-glyphs'
 import { PresenterView } from './components/PresenterView'
 import { CustomShowDialog } from './components/CustomShowDialog'
 import { PrintDialog } from './components/PrintDialog'
 import { ExportVideoDialog } from './components/ExportVideoDialog'
+import { isModalOpen, openFindPanel } from './modal-open'
+import { createIdRenewal } from './renewed-ids'
 import { FindReplaceDialog } from './components/FindReplaceDialog'
 import { formatClock, fromStoredShows, type CustomShow, type ShowSeqState } from './slideshow-utils'
 import { ContextMenu } from './components/ContextMenu'
@@ -166,6 +174,7 @@ import {
 } from './components/InsertDialogs'
 import { confirmAiRewrite } from './ai-rewrite-ack'
 import {
+  canEditDeck,
   canPaintAnimation,
   checkedMenuCommands,
   disabledMenuCommands,
@@ -239,7 +248,6 @@ import {
   type ThemePaletteCell,
 } from '@onedesk/ui'
 import type { ChartPresetDef, IconDef, SmartArtDef } from './insert-presets'
-import { OneDeskMark, IconAiBeautify, IconAiFactCheck, IconAiImage } from './components/icons'
 import { ToastHost } from './components/toast'
 import { showToast } from './components/toast-bus'
 import { t, useI18n } from './i18n/locale'
@@ -259,6 +267,7 @@ import type {
   CutoutTargetState,
   EditingCellState,
   EditCaret,
+  EditSelection,
   EditingState,
   HfDialogState,
   ActionDialogState,
@@ -276,7 +285,15 @@ import { FIT_WIDTH } from './app-constants'
 import { StageRuler } from './components/StageRuler'
 import { formatRulerValue, type RulerUnit } from './ruler-ticks'
 import { useMeasurementUnit } from './measurement-unit'
-import { afterActiveEdit, editCommitted, flushActiveEdit, trackInlineCommit } from './active-edit'
+import {
+  afterActiveEdit,
+  editCommitted,
+  flushActiveEdit,
+  forgetWayBack,
+  historyInEdit,
+  holdHistoryStep,
+  trackInlineCommit,
+} from './active-edit'
 import * as fileActions from './file-actions'
 import * as clipboardActions from './clipboard-actions'
 import * as insertActions from './insert-actions'
@@ -352,14 +369,34 @@ function loadThumbsW(): number {
 
 /** Collect fonts/sizes (pt) of all text runs in a node (including group children, table cells) for ribbon display.
  * fontSizePx includes viewport scale and autofit fontScale; divide them out to get pt. */
+/** a run's on/off character formats, for the ribbon's pressed B / I / U / ab / x² / x₂ */
+type RunFmt = {
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  strike: boolean
+  baseline: number
+}
+
 function collectFontRuns(
   node: RenderNode,
   scale: number,
-  out: Array<{ family: string; sizePt: number }>,
+  out: Array<{ family: string; sizePt: number; fmt?: RunFmt }>,
 ) {
   const pushLayout = (text?: {
     lines: Array<{
-      runs: Array<{ fontFamily: string; srcFontFamily?: string; fontSizePx: number }>
+      runs: Array<{
+        fontFamily: string
+        srcFontFamily?: string
+        fontSizePx: number
+        bold?: boolean
+        italic?: boolean
+        underline?: boolean
+        strike?: boolean
+        baselinePct?: number
+        text?: string
+        isBullet?: boolean
+      }>
     }>
     fontScale?: number
   }) => {
@@ -371,6 +408,19 @@ function collectFontRuns(
           // (DengXian on mac shows Arial otherwise, even though the file says DengXian)
           family: run.srcFontFamily ?? run.fontFamily,
           sizePt: Math.round((((run.fontSizePx / norm) * 72) / 96) * 2) / 2,
+          // a bullet glyph is laid out upright and unmarked whatever its text
+          // carries: it has no say in whether I / U / ab show pressed
+          ...(run.isBullet
+            ? {}
+            : {
+                fmt: {
+                  bold: !!run.bold,
+                  italic: !!run.italic,
+                  underline: !!run.underline,
+                  strike: !!run.strike,
+                  baseline: run.baselinePct ?? 0,
+                },
+              }),
         })
   }
   if (node.type === 'shape' || node.type === 'text') pushLayout(node.text)
@@ -615,7 +665,8 @@ export function App() {
   // Copilot-pane model): an explicit Ask-AI action still opens the panel for
   // this deck, and closing it returns to hidden. The dock stays mounted; the
   // hook closes it when the switch itself goes off.
-  const aiSidebarEnabled = useAiSidebarEnabled(setShowAi)
+  // the setting still closes the panel when turned off; collapsed, it leaves no rail either way
+  useAiSidebarEnabled(setShowAi)
   const [showFormat, setShowFormat] = useState(false)
   const [showBgFormat, setShowBgFormat] = useState(false)
   const [aiSettings, setAiSettings] = useState<AiSettings | null>(null)
@@ -971,7 +1022,7 @@ export function App() {
         window.innerWidth - (showThumbs ? thumbsW : 0) - (showAi ? 360 : 34)
       const viewportH = box?.h || stageViewportSize.h || window.innerHeight - 150
       const availW = viewportW - 56
-      // -72: vertical padding is 48 (AI-bar headroom) + 32, minus the same 8px slack as width
+      // -72: vertical padding is 48 (rotate-handle headroom) + 32, minus the same 8px slack as width
       const availH = viewportH - 72
       return Math.min(availW / s.widthPx, availH / s.heightPx)
     },
@@ -1153,6 +1204,7 @@ export function App() {
       // Queue anchors belong to the deck that was open; another file invalidates them all
       setEditQueue([])
       setAskState(null)
+      askDraftRef.current = ''
       // nothing of the previous deck's show setup survives; a show started before this arrives waits for it
       setShowSetup(null)
       setHandoutPerPage(null)
@@ -1381,26 +1433,49 @@ export function App() {
     [],
   )
 
-  const undo = useCallback(async () => {
-    // Preserve native undo while typing. The cleared AI composer explicitly yields to deck undo.
-    const target = document.activeElement as HTMLElement | null
-    if (editing || (isTextUndoTarget(target) && !shouldRouteHistoryToDeck(target))) {
-      document.execCommand('undo')
-      return
-    }
-    const { current, slide } = ctxRef.current
-    applyHistoryResult(await window.slidesApi.undo(), current, slide?.partPath)
-  }, [editing, applyHistoryResult])
-
-  const redo = useCallback(async () => {
-    const target = document.activeElement as HTMLElement | null
-    if (editing || (isTextUndoTarget(target) && !shouldRouteHistoryToDeck(target))) {
-      document.execCommand('redo')
-      return
-    }
-    const { current, slide } = ctxRef.current
-    applyHistoryResult(await window.slidesApi.redo(), current, slide?.partPath)
-  }, [editing, applyHistoryResult])
+  const stepHistory = useCallback(
+    async (kind: 'undo' | 'redo') => {
+      if (holdHistoryStep(() => ctxRef.current[kind]())) return
+      const deckStep = async () => {
+        const { current, slide } = ctxRef.current
+        const r = await window.slidesApi[kind]()
+        applyHistoryResult(r, current, slide?.partPath)
+        return r && r[currentAfterHistory(r, current, slide?.partPath)]
+      }
+      // Preserve native undo while typing. The cleared AI composer explicitly yields to deck undo.
+      const target = document.activeElement as HTMLElement | null
+      if (editing) {
+        const { sourceId, groupId } = editing
+        historyInEdit(
+          () => ctxRef.current,
+          kind,
+          async (undone) => {
+            // typed after the last step and taken back: kept as redo steps of the deck
+            const slideIndex = ctxRef.current.current
+            const kept = { slideIndex, sourceId, ...(groupId ? { groupId } : {}) }
+            if (undone.length) {
+              await window.slidesApi.keepUndoneText({ ...kept, states: undone }).catch(() => false)
+            }
+            const shown = await deckStep()
+            // no step left: the text and its object are as they were
+            if (shown === null) return true
+            const stays = !!shown && !!findOnSlide(shown.nodes, sourceId)
+            if (stays) setSelectedIds([sourceId])
+            return stays
+          },
+          (root) => extractParagraphs(root, parseFloat(root.dataset.norm ?? '') || 1),
+        )
+      } else if (isTextUndoTarget(target) && !shouldRouteHistoryToDeck(target)) {
+        document.execCommand(kind)
+      } else {
+        forgetWayBack()
+        await deckStep()
+      }
+    },
+    [editing, applyHistoryResult],
+  )
+  const undo = useCallback(() => stepHistory('undo'), [stepHistory])
+  const redo = useCallback(() => stepHistory('redo'), [stepHistory])
 
   // Global shortcuts (keyboard-actions.ts): the handler reads the latest state via ctxRef, so attach once
   useEffect(() => {
@@ -1638,15 +1713,33 @@ export function App() {
     [],
   )
 
+  // experimental voice control hands a request to the panel from the main process
+  useEffect(() => {
+    const ask = (event: Event): void => {
+      const detail = (event as CustomEvent<unknown>).detail
+      const request =
+        typeof detail === 'string'
+          ? { text: detail }
+          : (detail as { text?: string; attachments?: AttachmentMeta[] } | null)
+      if (request?.text?.trim()) {
+        pushAiPreset(request.text, true, undefined, request.attachments)
+      }
+    }
+    window.addEventListener('onedesk:ask-assistant', ask)
+    return () => window.removeEventListener('onedesk:ask-assistant', ask)
+  }, [pushAiPreset])
+
   // ── AI element edit queue ──────────────────────────────────────────────
   // Session-only: annotations are a scratchpad for the next AI submission, not
   // document content, so nothing here is persisted with the file.
 
   /** Open annotation popover; ids are the canvas selection it was opened on */
-  const [askState, setAskState] = useState<{ ids: string[]; itemKey?: string } | null>(null)
+  const [askState, setAskState] = useState<{ ids: string[] } | null>(null)
   askOpenRef.current = askState !== null
   /** When the popover last dismissed itself — see the guard in openAskPopover */
   const askClosedAtRef = useRef(0)
+  /** A request left unsent in the popover, back in the field the next time; this deck only */
+  const askDraftRef = useRef('')
 
   // A deliberate page change (thumbnail, outline, queue row) leaves the popover
   // anchored to elements that are no longer rendered, which would unmount it
@@ -1748,9 +1841,6 @@ export function App() {
       setAskState(null)
       if (!state) return
       setEditQueue((prev) => {
-        if (state.itemKey) {
-          return prev.map((it) => (it.key === state.itemKey ? { ...it, instruction } : it))
-        }
         if (prev.length >= EDIT_QUEUE_MAX || askTargets.length === 0) return prev
         const item: EditQueueItem = {
           key: globalThis.crypto.randomUUID(),
@@ -1884,8 +1974,8 @@ export function App() {
     [],
   )
   const onStroke = useCallback(
-    (sourceId: string, stroke: EditStrokeOp['stroke']) =>
-      styleActions.onStroke(ctxRef.current, sourceId, stroke),
+    (sourceId: string, stroke: EditStrokeOp['stroke'], sameStep?: boolean) =>
+      styleActions.onStroke(ctxRef.current, sourceId, stroke, sameStep),
     [],
   )
 
@@ -2703,11 +2793,12 @@ export function App() {
     await arrangeActions.setObjectsLocked(ctxRef.current, sourceIds, locked)
   }
   // a group member's lock list is in its group's bytes: the pane keeps its tick for the session
+  const [idRenewal] = useState(createIdRenewal)
   const setAspectLocked = async (sourceId: string, locked: boolean): Promise<void> => {
     if (!slide?.nodes.some((n) => n.sourceId === sourceId)) return
     await flushActiveEdit(ctxRef.current)
     await editCommitted(ctxRef.current)
-    await arrangeActions.setObjectsLocked(ctxRef.current, [sourceId], locked, true)
+    await idRenewal.track(arrangeActions.setObjectsLocked(ctxRef.current, [sourceId], locked, true))
   }
   const editGroupMember = async (
     groupId: string,
@@ -2940,6 +3031,7 @@ export function App() {
   useEffect(() => {
     if (viewMode !== 'reading') return
     const onKey = (e: KeyboardEvent) => {
+      if (isModalOpen()) return
       if (e.key === 'Escape') {
         e.preventDefault()
         setViewMode('normal')
@@ -3203,10 +3295,10 @@ export function App() {
   }, [editing, slide])
 
   const startEdit = useCallback(
-    (sourceId: string, caret?: EditCaret) => {
+    (sourceId: string, caret?: EditCaret, selection?: EditSelection) => {
       if (brushMode || animPainter) return // the click already applied the brush or the painter
       const groupId = groupIdOf(sourceId)
-      setEditing({ sourceId, caret, ...(groupId ? { groupId } : {}) })
+      setEditing({ sourceId, caret, selection, ...(groupId ? { groupId } : {}) })
     },
     [groupIdOf, brushMode, animPainter],
   )
@@ -3434,10 +3526,12 @@ export function App() {
         groupId?: string
         box: { x: number; y: number; w: number; h: number; rotationDeg: number }
       }>,
+      preview?: boolean,
     ) => {
       const updated = await window.slidesApi.editTransformMulti({
         slideIndex: current,
         fitWidthPx: FIT_WIDTH,
+        ...(preview ? { preview: true } : {}),
         items: items.map((it) => ({
           sourceId: it.sourceId,
           ...(it.groupId ? { groupId: it.groupId } : {}),
@@ -3584,12 +3678,15 @@ export function App() {
   const [selAlign, setSelAlign] = useState<ParaAlign | null>(null)
   // Effective base direction at the editing caret/selection; null outside editing / mixed
   const [selRtl, setSelRtl] = useState<boolean | null>(null)
+  // Character formats at the editing caret/selection (the ribbon's pressed B / I / U...)
+  const [selFmt, setSelFmt] = useState<TextFmtState | null>(null)
   const inTextEdit = !!editing || !!editingCell
   useEffect(() => {
     if (!inTextEdit) {
       setSelFont(null)
       setSelAlign(null)
       setSelRtl(null)
+      setSelFmt(null)
       return
     }
     const update = () => {
@@ -3598,6 +3695,8 @@ export function App() {
       if (!el?.isContentEditable) return
       setSelAlign(liveAlign() ?? null)
       setSelRtl(liveRtl() ?? null)
+      const fmt = liveTextFmt()
+      setSelFmt((v) => (v && sameTextFmt(v, fmt) ? v : fmt))
       const cs = window.getComputedStyle(el)
       // Prefer the model font name baked into the run container (data-font) when the display font
       // is unchanged; the computed style may be a fallback/substitution product (e.g. Arial for DengXian)
@@ -3623,6 +3722,31 @@ export function App() {
     document.execCommand('styleWithCSS', false, 'true')
     document.execCommand('foreColor', false, hex)
     if (theme) markSelectionColorScheme(hex, theme)
+  }, [])
+
+  // the pressed B / I / U / ab / x² / x₂: at the caret while editing, else on when every
+  // run of the selected objects has it (PowerPoint shows a mixed selection unpressed)
+  const curTextFmt = useMemo((): TextFmtState | null => {
+    if (inTextEdit) return selFmt
+    if (!selectedIds.length) return null
+    const runs: Array<{ family: string; sizePt: number; fmt?: RunFmt }> = []
+    for (const n of slide?.nodes ?? [])
+      if (selectedIds.includes(n.sourceId)) collectFontRuns(n, slide?.scale ?? 1, runs)
+    const fmts = runs.map((r) => r.fmt).filter((f): f is RunFmt => !!f)
+    if (!fmts.length) return null
+    const all = (on: (f: RunFmt) => boolean) => fmts.every(on)
+    return {
+      bold: all((f) => f.bold),
+      italic: all((f) => f.italic),
+      underline: all((f) => f.underline),
+      strike: all((f) => f.strike),
+      superscript: all((f) => f.baseline > 0),
+      subscript: all((f) => f.baseline < 0),
+    }
+  }, [inTextEdit, selFmt, selectedIds, slide])
+  // re-read after a toggle: execCommand changes only the overlay DOM
+  const refreshSelFmt = useCallback(() => {
+    if (ctxRef.current.editing || ctxRef.current.editingCell) setSelFmt(liveTextFmt())
   }, [])
 
   const onAlign = useCallback((align: ParaAlign) => {
@@ -3658,8 +3782,8 @@ export function App() {
     if (ctxRef.current.editing || ctxRef.current.editingCell) setSelRtl(liveRtl() ?? null)
   }, [])
   const onFill = useCallback(
-    (sourceId: string, fill: string | GradientFillSpec | SchemeFillSpec) =>
-      styleActions.onFill(ctxRef.current, sourceId, fill),
+    (sourceId: string, fill: string | GradientFillSpec | SchemeFillSpec, sameStep?: boolean) =>
+      styleActions.onFill(ctxRef.current, sourceId, fill, sameStep),
     [],
   )
 
@@ -4530,6 +4654,23 @@ export function App() {
     [],
   )
 
+  useEffect(
+    () =>
+      window.slidesApi.onExternalPicture?.((request) => {
+        void (async () => {
+          // a tab opened for this picture is still loading its blank deck
+          for (let tries = 0; !ctxRef.current.slide && tries < 100; tries++) {
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+          const ctx = ctxRef.current
+          return canEditDeck(ctx) && (await insertActions.insertFittedPicture(ctx, request))
+        })()
+          .catch(() => false)
+          .then((ok) => window.slidesApi.reportExternalPicture(request.requestId, ok))
+      }),
+    [],
+  )
+
   const checkedCommands = checkedMenuCommands(ctxRef.current).join(' ')
   const disabledCommands = disabledMenuCommands(ctxRef.current).join(' ')
   useEffect(() => {
@@ -4621,17 +4762,41 @@ export function App() {
 
   const _fileName = slide ? path?.split('/').pop() || t('appUntitledPresentation') : undefined
 
+  const controlSlideRef = useRef(current)
+  controlSlideRef.current = current
   // onedesk CLI (`open --slide/--el`, `selection`): the shell evaluates this hook
   useEffect(() => {
     ;(window as unknown as Record<string, unknown>).__onedeskControl = (req: ControlRequest) =>
       handleSlidesControl(req, {
         slides,
         path,
-        current,
+        // a second request can arrive before the render the first one asked for
+        get current() {
+          return controlSlideRef.current
+        },
         selectedIds,
-        setCurrent,
+        setCurrent: (index) => {
+          controlSlideRef.current = index
+          setCurrent(index)
+        },
         setSelectedIds,
         clearEditing: () => setEditing(null),
+        showRunning: Boolean(slideShow || presenter),
+        masterOpen,
+        get show() {
+          return showRemote()
+        },
+        showSettled: () => new Promise((resolve) => setTimeout(resolve, 150)),
+        zoom: (to) => {
+          const now = zoomGestureRef.current.pending ?? zoomLiveRef.current
+          const next =
+            to === 'fit'
+              ? fitZoom(slide)
+              : clampZoom(to === 'in' ? nextPreset(now) : to === 'out' ? prevPreset(now) : to / 100)
+          if (to === 'fit') zoomToFit()
+          else previewZoom(next)
+          return { percent: Math.round(next * 100), changed: Math.abs(next - now) > 0.001 }
+        },
       })
   })
 
@@ -4715,7 +4880,7 @@ export function App() {
         onStrike={onStrike}
         onTextToggle={onTextToggle}
         onElementTextColor={onElementTextColor}
-        onFindReplace={() => setFindOpen(true)}
+        onFindReplace={() => openFindPanel(setFindOpen)}
         animSequence={animationActions.shownAnimSequence({ animations, timingIdx, animSequence })}
         onAnimSequence={(mode) => animationActions.setAnimSequence(ctxRef.current, mode)}
         animHasText={
@@ -4746,6 +4911,8 @@ export function App() {
         curBulletChar={curBulletChar}
         curAlign={curAlign}
         curRtl={curRtl}
+        curTextFmt={curTextFmt}
+        onTextFmtChanged={refreshSelFmt}
         curFontFamily={fontStatus?.family ?? null}
         curFontSizePt={fontStatus?.sizePt ?? null}
         curFontSizeMixed={fontStatus?.sizeMixed ?? false}
@@ -4920,6 +5087,8 @@ export function App() {
           // edits rewrite the same slide XML in the main process); a selected group passes
           // it on to its shape members, through the groups inside it (PowerPoint semantics)
           return (async () => {
+            // the whole pick is one step to undo
+            let begun = false
             const applyTo = async (shape: ShapeRenderNode, groupId?: string) => {
               const st = shape.stroke
               const stroke = { color: s.stroke, widthPt: st?.widthPt ?? 1, dash: s.dash ?? 'solid' }
@@ -4929,18 +5098,22 @@ export function App() {
                   sourceId: shape.sourceId,
                   fill: s.fill,
                   groupId,
+                  sameStep: begun,
                 })
                 if (r1) applySlide(current, r1)
+                begun ||= !!r1
                 const r2 = await window.slidesApi.editStroke({
                   slideIndex: current,
                   sourceId: shape.sourceId,
                   stroke,
                   groupId,
+                  sameStep: begun,
                 })
                 if (r2) applySlide(current, r2)
+                begun ||= !!r2
               } else {
-                await onFill(shape.sourceId, s.fill)
-                await onStroke(shape.sourceId, stroke)
+                begun = (await onFill(shape.sourceId, s.fill, begun)) || begun
+                begun = (await onStroke(shape.sourceId, stroke, begun)) || begun
               }
             }
             for (const id of selectedIds) {
@@ -4948,8 +5121,9 @@ export function App() {
               if (isShapeNode(n)) {
                 await applyTo(n as ShapeRenderNode)
               } else if (isDiagramNode(n)) {
-                await onFill(id, s.fill)
-                await onStroke(id, { color: s.stroke, widthPt: 1, dash: s.dash ?? 'solid' })
+                const stroke = { color: s.stroke, widthPt: 1, dash: s.dash ?? 'solid' }
+                begun = (await onFill(id, s.fill, begun)) || begun
+                begun = (await onStroke(id, stroke, begun)) || begun
               } else if (n?.type === 'group') {
                 for (const c of leafMembers(n)) {
                   if (isShapeNode(c)) await applyTo(c as ShapeRenderNode, groupIdOf(id) ?? id)
@@ -5133,11 +5307,8 @@ export function App() {
 
       <div className="app-main">
         {slide && viewMode !== 'reading' && viewMode !== 'sorter' && (
-          <div
-            className={`ai-dock${showAi && aiSettings ? '' : ' collapsed'}${
-              !aiSidebarEnabled && !showAi ? ' ai-dock-off' : ''
-            }`}
-          >
+          // collapsed, the panel leaves no rail behind: the ribbon's OneDesk AI button reopens it
+          <div className={`ai-dock${showAi && aiSettings ? '' : ' collapsed ai-dock-off'}`}>
             {/* always mounted once settings load: collapse must not drop state or in-flight runs */}
             {aiSettings ? (
               <AiPanel
@@ -5153,7 +5324,7 @@ export function App() {
                 settings={aiSettings}
                 preset={aiPreset}
                 open={showAi}
-                hideRail={!aiSidebarEnabled}
+                hideRail
                 onExpand={toggleAi}
                 onCollapse={toggleAi}
                 onUndo={() => void undo()}
@@ -5177,15 +5348,6 @@ export function App() {
                   setEditQueue((prev) => prev.filter((it) => !keys.includes(it.key)))
                 }
               />
-            ) : aiSidebarEnabled ? (
-              <button
-                className="ai-rail"
-                onClick={toggleAi}
-                data-tip={t('appAiRailExpand')}
-                aria-label={t('appAiRailExpand')}
-              >
-                <OneDeskMark size={22} />
-              </button>
             ) : null}
           </div>
         )}
@@ -5546,57 +5708,6 @@ export function App() {
                             : undefined
                         }
                       >
-                        <div className="stage-ai-bar">
-                          <div className="stage-ai-group">
-                            <button
-                              className={`stage-ai-btn${showAi ? ' active' : ''}`}
-                              data-tip={t('aiOpenAssistant')}
-                              onClick={toggleAi}
-                            >
-                              <OneDeskMark size={14} />
-                              <span>OneDesk AI</span>
-                            </button>
-                            {/* Same one-click presets as the Home tab; hidden instead of
-                        disabled while the deck has no real content */}
-                            {!deckEmpty && (
-                              <>
-                                <span className="stage-ai-divider" aria-hidden="true" />
-                                <button
-                                  className="stage-ai-btn"
-                                  data-tip={t('aiBeautifyBtn')}
-                                  onClick={() =>
-                                    pushAiPreset(
-                                      t('aiBeautifyPrompt'),
-                                      true,
-                                      undefined,
-                                      undefined,
-                                      true,
-                                    )
-                                  }
-                                >
-                                  <IconAiBeautify size={14} />
-                                  <span>{t('aiBeautifyBtn')}</span>
-                                </button>
-                                <button
-                                  className="stage-ai-btn"
-                                  data-tip={t('aiFactCheckBtn')}
-                                  onClick={() => pushAiPreset(t('aiFactCheckPrompt'))}
-                                >
-                                  <IconAiFactCheck size={14} />
-                                  <span>{t('aiFactCheckBtn')}</span>
-                                </button>
-                                <button
-                                  className="stage-ai-btn"
-                                  data-tip={t('aiImageBtn')}
-                                  onClick={() => pushAiPreset(t('aiImagePrompt'))}
-                                >
-                                  <IconAiImage size={14} />
-                                  <span>{t('aiImageBtn')}</span>
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
                         <div
                           ref={stageScaleRef}
                           className="stage-scale"
@@ -5805,6 +5916,7 @@ export function App() {
                                 node={editNode}
                                 scale={slide.scale}
                                 caretPoint={editing.caret}
+                                selection={editing.selection}
                                 replaceWith={editing.replaceWith}
                                 selectAll={editing.selectAll}
                                 onCommit={commitEdit}
@@ -6110,7 +6222,9 @@ export function App() {
                     effectsNode={effectsStandIn}
                     viewScale={slide?.scale}
                     slideSizePx={slide ? { w: slide.widthPx, h: slide.heightPx } : undefined}
-                    onTransform={onTransform}
+                    onTransform={(id, box) =>
+                      void idRenewal.resolve(id).then((now) => onTransform(now, box))
+                    }
                     onAspectLock={(id, locked) => void setAspectLocked(id, locked)}
                     sectionRequest={formatSection}
                     onSectionRequestDone={() => setFormatSection(null)}
@@ -6268,7 +6382,7 @@ export function App() {
                   data-tip={showNotes ? t('appNotesHide') : t('appNotesShow')}
                   onClick={() => setShowNotes((v) => !v)}
                 >
-                  <IconNotes size={18} />
+                  <WordGlyph glyph={GALLERY_SMALL_GLYPHS.notes} />
                   <span>{t('appNotesLabel')}</span>
                 </button>
               )}
@@ -6279,7 +6393,7 @@ export function App() {
                   aria-label={t('ribbonFromCurrentTip')}
                   onClick={() => startSlideShow(false)}
                 >
-                  <IconPlayBoxed size={18} />
+                  <Sg name="playFromCurrent16" size={16} />
                 </button>
               )}
               <ZoomControls zoom={zoom} onPreview={previewZoom} />
@@ -6355,6 +6469,7 @@ export function App() {
         <LinkDialog
           initial={linkDialog.initial}
           slideCount={slides.length}
+          slideTitles={slides.map(zoomActions.slideTitleText)}
           currentSlide={current}
           onApply={(target) => void applyLink(target)}
           onClose={() => setLinkDialog(null)}
@@ -6362,7 +6477,8 @@ export function App() {
       )}
       {redactDialog && (
         <RedactDialog
-          seed={redactDialog.seed}
+          selection={redactDialog.selection}
+          usedLabels={redactDialog.usedLabels}
           onSubmit={(label) => void applyRedaction(label)}
           onCancel={() => setRedactDialog(null)}
         />
@@ -6393,6 +6509,7 @@ export function App() {
         <ActionSettingsDialog
           initial={actionDialog.initial}
           slideCount={slides.length}
+          slideTitles={slides.map(zoomActions.slideTitleText)}
           customShows={customShows}
           currentSlide={current}
           onApply={(op) =>
@@ -6556,6 +6673,7 @@ export function App() {
           props={propsDialog}
           fileName={path ? baseName(path) : t('appStatusNewBlank')}
           slideCount={slides.length}
+          hiddenCount={slides.filter((s) => s.hidden).length}
           onClose={() => setPropsDialog(null)}
           onApply={(changes) => {
             setPropsDialog(null)
@@ -6739,7 +6857,7 @@ export function App() {
           defaultUnit={rulerUnit}
           onApply={(cx, cy) => {
             setSlideSizeDialog(null)
-            applySlideSize(cx, cy)
+            if (cx !== slideSizeDialog.cx || cy !== slideSizeDialog.cy) applySlideSize(cx, cy)
           }}
           onClose={() => setSlideSizeDialog(null)}
         />
@@ -6748,6 +6866,7 @@ export function App() {
       {cutoutTarget && (
         <CutoutDialog
           dataUrl={cutoutTarget.dataUrl}
+          size={cutoutTarget.size}
           onApply={(png) => void applyCutout(png)}
           onCancel={() => setCutoutTarget(null)}
         />
@@ -6773,6 +6892,7 @@ export function App() {
         <CustomShowDialog
           shows={customShows}
           slideCount={slides.length}
+          slideTitles={slides.map(zoomActions.slideTitleText)}
           onChange={setCustomShows}
           onPlay={playCustomShow}
           onClose={() => {
@@ -6824,39 +6944,29 @@ export function App() {
       )}
 
       {pendingRehearse && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h2>{t('appRehearseTitle')}</h2>
-            <p className="rehearse-summary">
-              {t('appRehearseSummary', {
-                duration: formatClock(pendingRehearse.reduce((a, b) => a + b, 0) * 1000),
-              })}
-            </p>
-            <div className="modal-actions">
-              <button onClick={() => setPendingRehearse(null)}>{t('appRehearseDiscard')}</button>
-              <button className="primary" onClick={() => void saveRehearseTimings()}>
-                {t('appRehearseSave')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <KeepTimingsDialog
+          title={t('appRehearseTitle')}
+          summary={t('appRehearseSummary', {
+            duration: formatClock(pendingRehearse.reduce((a, b) => a + b, 0) * 1000),
+          })}
+          discardLabel={t('appPropsNo')}
+          saveLabel={t('appPropsYes')}
+          onDiscard={() => setPendingRehearse(null)}
+          onSave={() => void saveRehearseTimings()}
+        />
       )}
 
       {pendingRecording && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h2>{t('appRecordTitle')}</h2>
-            <p className="rehearse-summary">
-              {t('appRecordSummary', { duration: formatClock(pendingRecording.endMs) })}
-            </p>
-            <div className="modal-actions">
-              <button onClick={() => setPendingRecording(null)}>{t('appRecordDiscard')}</button>
-              <button className="primary" onClick={() => void saveRecording()}>
-                {t('appRecordSave')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <KeepTimingsDialog
+          title={t('appRecordTitle')}
+          summary={t('appRecordSummary', { duration: formatClock(pendingRecording.endMs) })}
+          discardLabel={t('appRecordDiscard')}
+          saveLabel={t('appRecordSave')}
+          onDiscard={() => setPendingRecording(null)}
+          // the only copy of the narration: a stray Escape must not throw it away
+          onEscape={() => {}}
+          onSave={() => void saveRecording()}
+        />
       )}
 
       {!askState &&
@@ -6873,34 +6983,34 @@ export function App() {
         <AiAskPopover
           targets={askTargets}
           getAnchorRect={getAskAnchorRect}
+          draft={askDraftRef.current}
+          onDraft={(text) => {
+            askDraftRef.current = text
+          }}
           queueFull={editQueue.length >= EDIT_QUEUE_MAX}
-          onSubmit={(instruction) => {
+          onQueueAdd={(instruction) => {
             askClosedAtRef.current = Date.now()
             commitAsk(instruction)
           }}
-          onCancel={() => {
+          onClose={() => {
             askClosedAtRef.current = Date.now()
             setAskState(null)
           }}
-          onSendNow={
-            askState.itemKey
-              ? undefined
-              : (instruction) => {
-                  askClosedAtRef.current = Date.now()
-                  setAskState(null)
-                  // Carry the popover's frozen durable targets into the run.
-                  // The canvas keeps parse-time source ids for rendering, while
-                  // the AI inventory and edit tools speak durable ids.
-                  pushAiPreset(
-                    buildSelectionInstruction(current, askTargets, instruction),
-                    true,
-                    instruction,
-                    undefined,
-                    undefined,
-                    askScopeQuote(),
-                  )
-                }
-          }
+          onSendNow={(instruction) => {
+            askClosedAtRef.current = Date.now()
+            setAskState(null)
+            // Carry the popover's frozen durable targets into the run.
+            // The canvas keeps parse-time source ids for rendering, while
+            // the AI inventory and edit tools speak durable ids.
+            pushAiPreset(
+              buildSelectionInstruction(current, askTargets, instruction),
+              true,
+              instruction,
+              undefined,
+              undefined,
+              askScopeQuote(),
+            )
+          }}
         />
       )}
 
@@ -6955,6 +7065,7 @@ function ZoomControls({
   readonly zoom: number
   readonly onPreview: (z: number | ((current: number) => number)) => void
 }) {
+  const { t } = useI18n()
   const [live, setLive] = useState(() => Math.round(zoom * 100))
   // adopt outside commits (fit, pinch, menu) once they land
   useEffect(() => setLive(Math.round(zoom * 100)), [zoom])
@@ -6966,8 +7077,14 @@ function ZoomControls({
   }
   return (
     <>
-      <button className="zoom-btn" onClick={() => step(-1)}>
-        −
+      {/* the Docs status bar's − / +: the same Fluent glyphs, named for the tip and reader */}
+      <button
+        className="zoom-btn"
+        data-tip={t('ribbonZoomOut')}
+        aria-label={t('ribbonZoomOut')}
+        onClick={() => step(-1)}
+      >
+        <Fl name="zoomOut" size={12} />
       </button>
       <input
         className="zoom-slider"
@@ -6987,8 +7104,13 @@ function ZoomControls({
           onPreview(v / 100)
         }}
       />
-      <button className="zoom-btn" onClick={() => step(1)}>
-        +
+      <button
+        className="zoom-btn"
+        data-tip={t('ribbonZoomIn')}
+        aria-label={t('ribbonZoomIn')}
+        onClick={() => step(1)}
+      >
+        <Fl name="zoomIn" size={12} />
       </button>
       <span className="zoom-value">{live}%</span>
     </>

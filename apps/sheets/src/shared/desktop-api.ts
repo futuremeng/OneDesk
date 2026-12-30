@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { EncryptedOpenProblem } from './encrypted-open'
 import { normalizeCustomProfile } from '@onedesk/ai-provider/browser'
 
 import {
@@ -6,9 +7,12 @@ import {
   MAX_CREATE_DOCUMENT_CONTENT_CHARS,
   MAX_CREATE_DOCUMENT_TITLE_CHARS,
   MAX_CSV_EXPORT_CHARS,
+  MAX_PDF_EXPORT_PARTS,
+  MAX_PRINT_HTML_CHARS,
   MAX_PDF_TEMPLATE_CHARS,
   MAX_SAVE_EDITS,
   MAX_SAVE_EDITS_TOTAL,
+  MAX_SAVE_STRUCTURAL_OPS,
   SAVE_EDITS_CHUNK_JSON_MAX,
   SAVE_EDITS_CHUNK_MAX,
 } from './ipc-channels'
@@ -23,6 +27,7 @@ import {
   drawingAnchorSchema,
   hexColorSchema,
   shapePaintSchema,
+  pageMarginsSettingSchema,
   richRunSchema,
   workbookChartEditSchema,
   workbookStyleEditSchema,
@@ -895,6 +900,11 @@ export const workbookFileSchema = z
     /// workbookView/@activeTab — sheet index Excel had active on save.
     /// Defaulted so a stale sidecar binary keeps opening on the first sheet.
     activeTab: z.number().int().nonnegative().default(0),
+    /// `<calcPr fullCalcOnLoad="1"/>`: the file marks its own cached formula
+    /// results stale and asks every reader to recompute before showing them.
+    /// The main process reads it out of the package; absent means "caches are
+    /// the file's own results", which is what an older build reports.
+    fullCalcOnLoad: z.boolean().optional(),
     styles: z.array(cellStyleSchema),
     dxfStyles: z.array(cellStyleSchema),
     visuals: z.array(visualObjectSchema),
@@ -1482,14 +1492,15 @@ export const workbookBulkConstantFillSchema = z
   })
 
 /// One structural operation, in the coordinate space produced by all
-/// preceding operations (they replay in order at save time).
+/// preceding operations (they replay in order at save time). One operation can
+/// insert, delete or move every row of a sheet.
 export const workbookStructuralOpSchema = z.union([
   z
     .object({
       sheetId: z.string().min(1),
       kind: z.enum(['insert-rows', 'remove-rows', 'insert-cols', 'remove-cols']),
       index: z.number().int().nonnegative().max(1_048_575),
-      count: z.number().int().positive().max(10_000),
+      count: z.number().int().positive().max(1_048_576),
     })
     .strict(),
   z
@@ -1497,7 +1508,7 @@ export const workbookStructuralOpSchema = z.union([
       sheetId: z.string().min(1),
       kind: z.literal('move-rows'),
       index: z.number().int().nonnegative().max(1_048_575),
-      count: z.number().int().positive().max(10_000),
+      count: z.number().int().positive().max(1_048_576),
       /// Pre-move insertion row; must lie outside the moved block.
       before: z.number().int().nonnegative().max(1_048_576),
     })
@@ -1521,6 +1532,8 @@ export const workbookStructuralOpSchema = z.union([
       /// File units: points for rows (Excel max 409.5), character width for
       /// columns (max 255). null resets to the sheet default.
       size: z.union([z.number().positive().max(500), z.null()]),
+      /// Rows only: an auto-fit result, written as ht without customHeight.
+      fitted: z.boolean().optional(),
     })
     .strict()
     .refine((op) => op.end >= op.start && op.end - op.start < 100_000, {
@@ -1629,8 +1642,8 @@ const headerFooterPartsSchema = z
   .strict()
 
 /// Page Layout settings the user changed this session for one sheet; absent
-/// fields stay verbatim in the file. Margin presets use the standard
-/// normal/wide/narrow values.
+/// fields stay verbatim in the file. Margins are a standard normal/wide/narrow
+/// preset or six explicit distances in inches.
 export const workbookPageSetupStateSchema = z
   .object({
     sheetId: z.string().min(1),
@@ -1641,7 +1654,7 @@ export const workbookPageSetupStateSchema = z
     fitToWidth: z.number().int().min(0).max(1_000).optional(),
     fitToHeight: z.number().int().min(0).max(1_000).optional(),
     fitToPage: z.boolean().optional(),
-    margins: z.enum(['normal', 'wide', 'narrow']).optional(),
+    margins: pageMarginsSettingSchema.optional(),
     printGridlines: z.boolean().optional(),
     printHeadings: z.boolean().optional(),
     showGridlines: z.boolean().optional(),
@@ -1695,7 +1708,7 @@ export const workbookFilterStateSchema = z
       })
       .strict()
       .nullable(),
-    hiddenRows: z.array(z.number().int().nonnegative().max(1_048_575)).max(100_000),
+    hiddenRows: z.array(z.number().int().nonnegative().max(1_048_575)).max(1_048_576),
     visibilityRange: cellAreaSchema,
   })
   .strict()
@@ -1894,6 +1907,16 @@ export const workbookCellImageAddSchema = z
     mediaType: z.enum(['image/png', 'image/jpeg', 'image/gif']),
     /// ~20MB decoded
     base64: z.string().min(1).max(28_000_000),
+  })
+  .strict()
+
+/// A cell whose file picture was cleared: the save drops the cell's `vm=`
+/// link. Post-operation coordinates, like the additions.
+export const workbookCellImageRemovalSchema = z
+  .object({
+    sheetId: z.string().min(1),
+    row: z.number().int().nonnegative().max(1_048_575),
+    column: z.number().int().nonnegative().max(16_383),
   })
   .strict()
 
@@ -2316,6 +2339,9 @@ export const workbookSaveRequestSchema = z
     /// Background save (AutoSave, AI-run autosave): an unsaved new workbook
     /// then writes its backing file in place instead of asking where to save.
     quiet: z.boolean().optional(),
+    /// The periodic AutoSave asks to write the file and leave the session
+    /// open; the main process honors it for a plain in-place save only.
+    keepSession: z.boolean().optional(),
     /// Name offered by the Save As dialog in place of the file's own. A stem
     /// the model proposed for a document the reader named by hand: it prefills
     /// the dialog rather than replacing it, so the reader still chooses where
@@ -2331,11 +2357,15 @@ export const workbookSaveRequestSchema = z
     /// splices the accumulated chunks back in before applying.
     editsTransferId: z.string().uuid().optional(),
     bulkConstantFills: z.array(workbookBulkConstantFillSchema).max(1_000).optional(),
-    structuralOps: z.array(workbookStructuralOpSchema).max(1_000),
+    structuralOps: z.array(workbookStructuralOpSchema).max(MAX_SAVE_STRUCTURAL_OPS),
     chartEdits: z.array(workbookChartEditSchema).max(100),
     visualEdits: z.array(workbookVisualEditSchema).max(100),
     visualAdditions: z.array(workbookVisualAddSchema).max(50),
     cellImageAdditions: z.array(workbookCellImageAddSchema).max(50).optional(),
+    /// One per cleared file picture. The reader reports up to 500 pictures a
+    /// sheet, so the count grows with the sheets; the bound is the one for
+    /// other per-cell records and must never be what fails a save.
+    cellImageRemovals: z.array(workbookCellImageRemovalSchema).max(MAX_SAVE_EDITS).optional(),
     tableAdditions: z.array(workbookTableAddSchema).max(50),
     tableEdits: z.array(workbookTableEditSchema).max(100).optional(),
     pivotAdditions: z.array(workbookPivotAddSchema).max(20),
@@ -2504,8 +2534,17 @@ export const workbookSaveRequestSchema = z
               })
               .strict(),
           )
-          .max(2_000),
-        preserveNames: z.array(z.string().min(1).max(255)).max(2_000),
+          .max(100_000),
+        preserveNames: z
+          .array(
+            z
+              .object({
+                name: z.string().min(1).max(255),
+                sheetIndex: z.number().int().nonnegative().optional(),
+              })
+              .strict(),
+          )
+          .max(100_000),
       })
       .strict()
       .nullable(),
@@ -2601,6 +2640,7 @@ export const workbookSaveRequestSchema = z
       request.protectedRangeStates.length > 0 ||
       request.visualAdditions.length > 0 ||
       (request.cellImageAdditions?.length ?? 0) > 0 ||
+      (request.cellImageRemovals?.length ?? 0) > 0 ||
       request.tableAdditions.length > 0 ||
       (request.tableEdits?.length ?? 0) > 0 ||
       request.pivotAdditions.length > 0 ||
@@ -2631,6 +2671,14 @@ export const workbookSaveResultSchema = z.union([
       touchedEntries: z.array(z.string()).max(MAX_SAVE_EDITS),
     })
     .strict(),
+  /// Written with the session left open: the renderer keeps its workbook.
+  z
+    .object({
+      canceled: z.literal(false),
+      sessionKept: z.literal(true),
+      touchedEntries: z.array(z.string()).max(MAX_SAVE_EDITS),
+    })
+    .strict(),
 ])
 
 export const workbookMediaRequestSchema = z
@@ -2639,6 +2687,36 @@ export const workbookMediaRequestSchema = z
     visualId: z.string().min(1),
   })
   .strict()
+
+/// Opens the file an embedded object holds. `labels` are the words of the
+/// questions the main process asks before a file leaves the workbook.
+export const workbookOpenObjectRequestSchema = z
+  .object({
+    sessionId: z.string().uuid(),
+    visualId: z.string().min(1),
+    labels: z
+      .object({
+        /// `{name}` is the file's name
+        ask: z.string().max(500),
+        warn: z.string().max(500),
+        open: z.string().max(100),
+        cancel: z.string().max(100),
+        blocked: z.string().max(500),
+      })
+      .strict(),
+  })
+  .strict()
+
+/// `asked`: the user was told or asked in a dialog, nothing is left to say.
+/// `linked`: the file is outside the workbook. `unreadable`: the object holds
+/// no file this app can take out.
+export const workbookOpenObjectResultSchema = z.enum([
+  'opened',
+  'asked',
+  'linked',
+  'unreadable',
+  'failed',
+])
 
 /// Reads a user-named local image for AI-proposed insertion; the main
 /// process verifies extension, magic bytes, and size before returning.
@@ -3107,6 +3185,8 @@ export type WorkbookPickSelection = z.infer<typeof workbookPickSelectionSchema>
 export type WorkbookRecalcResult = z.infer<typeof workbookRecalcResultSchema>
 export type WorkbookMediaRequest = z.infer<typeof workbookMediaRequestSchema>
 export type WorkbookMediaResult = z.infer<typeof workbookMediaResultSchema>
+export type WorkbookOpenObjectRequest = z.infer<typeof workbookOpenObjectRequestSchema>
+export type WorkbookOpenObjectResult = z.infer<typeof workbookOpenObjectResultSchema>
 export type WorkbookPivotRequest = z.infer<typeof workbookPivotRequestSchema>
 export type WorkbookPivotDefinition = z.infer<typeof workbookPivotDefinitionSchema>
 export type WorkbookSlicerStateRequest = z.infer<typeof workbookSlicerStateRequestSchema>
@@ -3124,6 +3204,7 @@ export type ScreenCaptureResult = z.infer<typeof screenCaptureResultSchema>
 export type WorkbookVisualObject = z.infer<typeof visualObjectSchema>
 export type WorkbookVisualAdd = z.infer<typeof workbookVisualAddSchema>
 export type WorkbookCellImageAdd = z.infer<typeof workbookCellImageAddSchema>
+export type WorkbookCellImageRemoval = z.infer<typeof workbookCellImageRemovalSchema>
 export type WorkbookTableAdd = z.infer<typeof workbookTableAddSchema>
 export type WorkbookTableEdit = z.infer<typeof workbookTableEditSchema>
 export type WorkbookPivotAdd = z.infer<typeof workbookPivotAddSchema>
@@ -3160,7 +3241,7 @@ const aiCustomModelProfileSchema = z
 // legality and profile size bounds, just like the other apps' settings gate.
 const aiCustomProfileSchema = z
   .object({
-    api: z.enum(['openai-compatible', 'anthropic', 'gemini']).optional(),
+    api: z.enum(['openai-compatible', 'openai-responses', 'anthropic', 'gemini']).optional(),
     apiKeyEnv: z.string().optional(),
     headers: z.record(z.string(), z.string()).optional(),
     idleTimeoutMs: z.number().int().positive().optional(),
@@ -3346,7 +3427,7 @@ const pdfPageVariantSchema = z
 export const workbookExportPdfRequestSchema = z
   .object({
     fileName: z.string().min(1).max(255),
-    html: z.string().min(1).max(20_000_000),
+    html: z.string().min(1).max(MAX_PRINT_HTML_CHARS),
     landscape: z.boolean(),
     pageSize: z.union([
       z.enum(['A3', 'A4', 'A5', 'Legal', 'Letter', 'Tabloid']),
@@ -3382,6 +3463,19 @@ export const workbookExportPdfRequestSchema = z
     /// Headless export mode only (--headless-export): write here instead of
     /// opening the save dialog. Ignored by a normal GUI session.
     outPath: z.string().min(1).max(4096).optional(),
+    /// Export only: one of the consecutive parts a job too large for one
+    /// request is sent in, each under the html cap. The main process keeps
+    /// the parts in order and writes the joined PDF when the last arrives;
+    /// the save dialog (or `outPath`) belongs to part 0.
+    part: z
+      .object({
+        id: z.string().min(1).max(64),
+        index: z.number().int().min(0),
+        count: z.number().int().min(1).max(MAX_PDF_EXPORT_PARTS),
+      })
+      .strict()
+      .refine((part) => part.index < part.count)
+      .optional(),
     /// Print only: silent print on this printer ('' = the system default);
     /// absent opens the system print dialog.
     deviceName: z.string().max(255).optional(),
@@ -3578,11 +3672,13 @@ export interface McpCommandResult {
 
 export interface DesktopApi {
   /** open any shell-routed document path (an AI answer's filenav citation) */
-  openSourcePath(path: string): Promise<void>
+  openSourcePath(path: string, opts?: { page?: number }): Promise<void>
   /** current UI language (persisted by the shell in app-settings.json) */
   getLanguage(): Promise<'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'>
   /** BCP 47 tag of the OS region, whose decimal and group separators the grid follows */
   getNumberLocale?(): Promise<string>
+  /** a headless export keeps canonical dates and currency whatever the UI language */
+  isHeadlessExport?(): Promise<boolean>
   /** language switched from the shell home page */
   onLanguageChanged(
     handler: (
@@ -3626,11 +3722,16 @@ export interface DesktopApi {
   ) => (() => void) | undefined
   /** Stop the delimited import that is running for this tab */
   cancelImport?: () => Promise<void>
-  openEncryptedWorkbook(path: string, password: string): Promise<WorkbookFile | null>
+  openEncryptedWorkbook(
+    path: string,
+    password: string,
+  ): Promise<WorkbookFile | EncryptedOpenProblem | null>
   updateWorkbookPassword(
     sessionId: string,
     newPassword: string,
-  ): Promise<{ sha256: string; fileBytes: number; passwordProtected: true }>
+  ): Promise<
+    { sha256: string; fileBytes: number; passwordProtected: true } | { failure: 'changed-on-disk' }
+  >
   /** multi-select xlsx picker; each file opens a secondary sidecar session for merge reads */
   selectWorkbooksForMerge(): Promise<WorkbookFile[] | null>
   /** open explicit spreadsheet paths (chat attachments) as merge-source sessions */
@@ -3673,6 +3774,7 @@ export interface DesktopApi {
   onWorkbookPickCancelled(listener: (payload: { pickId: string }) => void): () => void
   revealLinkSource(request: ExternalLinkRevealRequest): void
   readWorkbookMedia(request: WorkbookMediaRequest): Promise<WorkbookMediaResult>
+  openEmbeddedObject(request: WorkbookOpenObjectRequest): Promise<WorkbookOpenObjectResult>
   readPivotDefinition(request: WorkbookPivotRequest): Promise<WorkbookPivotDefinition>
   /// Slicer controls the file carries; read once per open so the session can
   /// restore the panels (and re-save them update-in-place). Timelines are not
@@ -3811,7 +3913,16 @@ export interface DesktopApi {
 }
 
 export type MenuAction =
-  'open' | 'save' | 'save-as' | 'print' | 'export-pdf' | 'export-csv' | 'undo' | 'redo'
+  | 'open'
+  | 'save'
+  | 'save-as'
+  | 'name-with-ai'
+  | 'print'
+  | 'export-pdf'
+  | 'export-csv'
+  | 'undo'
+  | 'redo'
+  | 'select-all'
 
 export interface WebSearchResult {
   results: Array<{ title: string; url: string; snippet: string }>

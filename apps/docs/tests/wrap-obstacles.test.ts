@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
+  anchoredInside,
   bandGapRows,
   bandSpans,
+  blockBefore,
   blockedRows,
+  columnSpanRect,
+  contentSig,
   firstWord,
   floatStacks,
+  measureAtFullWidth,
   pageBoxObstacles,
   pageBoxObstaclesSig,
+  pictureFromTop,
   placeLine,
+  reachLines,
+  reachSpan,
+  strayFullHeight,
+  strayPlacement,
+  strayWrite,
   type FloatBox,
   type ObstacleRect,
 } from '../src/renderer/editor/wrap-obstacles'
@@ -363,5 +374,378 @@ describe('blockedRows (frames that leave a line no place beside them)', () => {
       { left: 0, right: COL, top: 100, bottom: 250 },
       { left: 0, right: COL, top: 300, bottom: 400 },
     ])
+  })
+})
+
+describe('columnSpanRect (onedesk#3320, two tables side by side in one wrapped group)', () => {
+  // the left table is 1 px taller than the right one
+  const own: ObstacleRect[] = [
+    { left: -14, right: 300, top: 150, bottom: 291.6 },
+    { left: 306, right: 620, top: 150, bottom: 290.6 },
+  ]
+
+  it('covers the column down to the tallest shape', () => {
+    expect(columnSpanRect(own, 0, COL)).toEqual([
+      { left: -14, right: COL, top: 150, bottom: 291.6 },
+    ])
+  })
+
+  it('leaves the next line no gap beside the shorter shape', () => {
+    const separate = placeLine(own, 291, LINE, 0, COL, 120)
+    expect(separate.left).toBeCloseTo(300)
+    const joined = placeLine(columnSpanRect(own, 0, COL), 291, LINE, 0, COL, 120)
+    expect(joined).toEqual({ top: 291.6, left: 0, right: COL })
+  })
+
+  it('keeps a narrow drawing of the same anchor that sits in rows of its own', () => {
+    const narrow: ObstacleRect = { left: 400, right: 520, top: 320, bottom: 400 }
+    expect(columnSpanRect([...own, narrow], 0, COL)).toEqual([
+      { left: -14, right: COL, top: 150, bottom: 291.6 },
+      narrow,
+    ])
+  })
+
+  it('keeps shapes side by side that leave a usable gap', () => {
+    const pair: ObstacleRect[] = [
+      { left: 0, right: 200, top: 0, bottom: 80 },
+      { left: 260, right: COL, top: 0, bottom: 60 },
+    ]
+    expect(columnSpanRect(pair, 0, COL)).toEqual(pair)
+  })
+
+  it('adds nothing for a wrapper with no placed shape', () => {
+    expect(columnSpanRect([], 0, COL)).toEqual([])
+  })
+})
+
+describe('strayPlacement (onedesk#3320, the anchor paragraph wraps around its own drawing)', () => {
+  // a picture at the column right, starting one line below the paragraph top
+  const pic = box(424, 200, LINE, 80)
+
+  it('narrows the whole paragraph when a later line would run under the drawing', () => {
+    expect(strayPlacement([pic], 0, LINE, 3 * LINE, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: 412,
+    })
+  })
+
+  it('keeps a paragraph that ends above the drawing at full width', () => {
+    expect(strayPlacement([pic], 0, LINE, LINE, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: COL,
+    })
+  })
+
+  it('lets the first line decide when no gap holds the whole paragraph', () => {
+    const band: ObstacleRect = { left: 0, right: COL, top: 2 * LINE, bottom: 200 }
+    expect(strayPlacement([band], 0, LINE, 5 * LINE, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: COL,
+    })
+  })
+
+  it('starts below a drawing that leaves the first word no room', () => {
+    const wide: ObstacleRect = { left: 0, right: COL - 20, top: 0, bottom: 90 }
+    expect(strayPlacement([wide], 0, LINE, 2 * LINE, 0, COL, 60).top).toBe(90)
+  })
+})
+
+describe('strayWrite (the anchor text shares its top pad with the band layout)', () => {
+  it('leaves a top pad it did not write alone when it only narrows the text', () => {
+    const w = strayWrite(0, [0, 212], [0, 0], false, false)!
+    expect(w.style).toEqual({ 'padding-left': '0.0px', 'padding-right': '212.0px' })
+    expect(w.data).toEqual({ obsDrop: undefined, obsSide: '0 0 0 0' })
+  })
+
+  it('writes its own drop and takes it back', () => {
+    expect(strayWrite(90, [0, 0], [0, 0], false, false)!.style).toEqual({ 'padding-top': '90.0px' })
+    expect(strayWrite(0, [0, 0], [0, 0], true, false)!.style).toEqual({ 'padding-top': '' })
+  })
+
+  it('puts the side pads back to what the text had', () => {
+    expect(strayWrite(0, [0, 0], [28, 0], false, true)!.style).toEqual({
+      'padding-left': '28.0px',
+      'padding-right': '',
+    })
+  })
+
+  it('remembers the height the text had at full width, so the narrowed text decides the same', () => {
+    const pic = box(424, 200, LINE, 80)
+    const low: ObstacleRect = { left: 0, right: 400, top: 4 * LINE, bottom: 200 }
+    // three lines at full width; narrowed, the text runs to six and meets the lower drawing
+    const first = strayPlacement([pic, low], 0, LINE, 3 * LINE, 0, COL, 60)
+    expect(first.right).toBe(412)
+    const stored = strayWrite(0, [0, COL - first.right], [0, 0], false, false, [3 * LINE, COL])!
+    const [, , fullH, width] = stored.data.obsSide!.split(' ').map(Number)
+    expect(width).toBe(COL)
+    expect(strayPlacement([pic, low], 0, LINE, fullH, 0, COL, 60)).toEqual(first)
+    expect(strayPlacement([pic, low], 0, LINE, 6 * LINE, 0, COL, 60).right).toBe(COL)
+  })
+
+  it('only puts the side pads back when asked to reset, never the top pad', () => {
+    expect(strayWrite(0, [0, 0], [0, 0], false, true)!.style).toEqual({
+      'padding-left': '',
+      'padding-right': '',
+    })
+  })
+
+  it('writes nothing for text nothing touches', () => {
+    expect(strayWrite(0, [0, 0], [28, 0], false, false)).toBeNull()
+  })
+})
+
+describe('strayFullHeight (the wrap is decided in the pass that finds the width changed)', () => {
+  const pic = box(424, 200, LINE, 80)
+  const never = () => {
+    throw new Error('measured')
+  }
+
+  it('takes the measured height of text that is not narrowed', () => {
+    expect(strayFullHeight(false, [], COL, 2 * LINE, never)).toBe(2 * LINE)
+  })
+
+  it('keeps the stored full-width height while the width it was measured at holds', () => {
+    expect(strayFullHeight(true, [0, 0, 3 * LINE, COL], COL + 0.4, 6 * LINE, never)).toBe(3 * LINE)
+  })
+
+  it('measures at full width again when the width changed, and the same pass wraps the text', () => {
+    // narrowed in a wider column; the column is now COL and the text is six narrowed lines
+    const stored = [0, 0, 2 * LINE, 800]
+    const fullH = strayFullHeight(true, stored, COL, 6 * LINE, () => 3 * LINE)
+    expect(fullH).toBe(3 * LINE)
+    expect(strayPlacement([pic], 0, LINE, fullH, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: 412,
+    })
+  })
+})
+
+describe('measureAtFullWidth', () => {
+  it('measures with the base side pads and puts the inline pads back', () => {
+    const el = document.createElement('div')
+    el.style.paddingLeft = '0px'
+    el.style.paddingRight = '212px'
+    el.style.paddingTop = '10px'
+    const seen: string[] = []
+    el.getBoundingClientRect = () => {
+      seen.push(`${el.style.paddingLeft} ${el.style.paddingRight}`)
+      return { height: 70 } as DOMRect
+    }
+    expect(measureAtFullWidth(el, [28, 0], 2)).toBe(25)
+    expect(seen).toEqual(['28px 0px'])
+    expect(el.style.paddingLeft).toBe('0px')
+    expect(el.style.paddingRight).toBe('212px')
+  })
+})
+
+describe('reachSpan (a picture drawn above its own paragraph: the lines before it give way)', () => {
+  // 11pt single lines; a 150 x 90 px picture stood on end reaches 30 px above its paragraph
+  const full = COL / (COL - 325.7)
+
+  it('leaves a paragraph alone that the picture does not come up into', () => {
+    expect(reachSpan(0, LINE, 3, full)).toBeNull()
+    // a pixel of two measured edges is not a line under the picture
+    expect(reachSpan(1, LINE, 3, full)).toBeNull()
+    expect(reachSpan(-12, LINE, 3, full)).toBeNull()
+  })
+
+  it('counts the lines the picture meets from the last line up', () => {
+    expect(reachSpan(30, LINE, 3, full)).toMatchObject({ first: 1, covered: 2 })
+    // half a line in counts as that line
+    expect(reachSpan(9, LINE, 3, full)).toMatchObject({ first: 2, covered: 1 })
+    expect(reachSpan(LINE + 1, LINE, 3, full)).toMatchObject({ first: 2, covered: 1 })
+    expect(reachSpan(LINE + 2, LINE, 3, full)).toMatchObject({ first: 1, covered: 2 })
+  })
+
+  it('never takes more lines than the paragraph has', () => {
+    expect(reachSpan(200, LINE, 3, full)).toMatchObject({ first: 0, covered: 3 })
+  })
+
+  it('caps the float at what the covered lines can come to at the width left', () => {
+    // two lines at a little under half the width: five lines at most
+    expect(reachSpan(30, LINE, 3, full)?.most).toBe(Math.ceil(2 * full) + 1)
+    // a stretch under one (no narrowing) still leaves a line of slack
+    expect(reachSpan(30, LINE, 3, 0.5)?.most).toBe(3)
+  })
+
+  it('skips paragraphs without a line height or lines', () => {
+    expect(reachSpan(30, 0, 3, full)).toBeNull()
+    expect(reachSpan(30, LINE, 0, full)).toBeNull()
+  })
+})
+
+describe('reachLines (the float runs to the end of the paragraph it narrows)', () => {
+  const span = { first: 1, covered: 2, most: 6 }
+
+  it('keeps the covered lines when the narrowed text still ends beside the float', () => {
+    // three lines before, three lines with the float over the last two
+    expect(reachLines(span, () => 3)).toBe(2)
+  })
+
+  it('grows over the lines the narrowing adds until none runs under the picture', () => {
+    // over 2 lines: the text spills to a 4th line; over 3: to a 5th; over 4: it ends there
+    const total = (lines: number) => (lines === 2 ? 4 : 5)
+    const asked: number[] = []
+    expect(
+      reachLines(span, (lines) => {
+        asked.push(lines)
+        return total(lines)
+      }),
+    ).toBe(4)
+    expect(asked).toEqual([2, 3, 4])
+  })
+
+  it('stops at the cap when a word too long for the gap keeps dropping below the float', () => {
+    // every line more of float pushes the word one line further down
+    expect(reachLines(span, (lines) => 1 + lines + 1)).toBe(6)
+  })
+
+  it('a float over every line of the paragraph starts at its first line', () => {
+    expect(reachLines({ first: 0, covered: 3, most: 7 }, (lines) => Math.max(5, lines))).toBe(5)
+  })
+})
+
+describe('anchoredInside (a picture whose anchor sits inside the text of its paragraph)', () => {
+  const paragraph = (html: string) => {
+    const p = document.createElement('p')
+    p.innerHTML = html
+    return { p, img: p.querySelector<HTMLElement>('img.pic')! }
+  }
+  const PIC = '<img class="pic doc-inline-img doc-inline-img--wrap-square-right">'
+
+  it('is false for a picture that opens its paragraph', () => {
+    const { p, img } = paragraph(`${PIC}<span>Text after the picture</span>`)
+    expect(anchoredInside(p, img)).toBe(false)
+  })
+
+  it('is true once text stands before it, also inside a run', () => {
+    const plain = paragraph(`Two lines of text ${PIC} and more`)
+    expect(anchoredInside(plain.p, plain.img)).toBe(true)
+    const run = paragraph(`<span><b>Two lines</b> of text </span>${PIC}<span>and more</span>`)
+    expect(anchoredInside(run.p, run.img)).toBe(true)
+  })
+
+  it('does not count blanks, the caret separator or another wrapped picture', () => {
+    const blank = paragraph(`<span>  </span><img class="ProseMirror-separator">${PIC}text`)
+    expect(anchoredInside(blank.p, blank.img)).toBe(false)
+    const two = paragraph(
+      `<img class="doc-inline-img doc-inline-img--wrap-square-left">${PIC}<span>text</span>`,
+    )
+    expect(anchoredInside(two.p, two.img)).toBe(false)
+  })
+
+  it('counts a picture in the line of text before it', () => {
+    const { p, img } = paragraph(`<img class="doc-inline-img">${PIC}<span>text</span>`)
+    expect(anchoredInside(p, img)).toBe(true)
+  })
+
+  it('does not count what a pass put in front: a page turn with its header text, a float', () => {
+    const { p, img } = paragraph(
+      '<span class="doc-hf-wrap-float ProseMirror-widget"></span>' +
+        '<div class="page-gap page-gap-inline ProseMirror-widget"><span>Header text</span></div>' +
+        `${PIC}<span>text</span>`,
+    )
+    expect(anchoredInside(p, img)).toBe(false)
+  })
+
+  it('counts a line break before it, but not a break that turns the page or the column', () => {
+    const line = paragraph(`<br>${PIC}<span>text</span>`)
+    expect(anchoredInside(line.p, line.img)).toBe(true)
+    const wrap = paragraph(`<br class="doc-wrap-br">${PIC}<span>text</span>`)
+    expect(anchoredInside(wrap.p, wrap.img)).toBe(true)
+    // past such a break the paragraph goes on in another page or column
+    const page = paragraph(`<br class="doc-page-br">${PIC}<span>text</span>`)
+    expect(anchoredInside(page.p, page.img)).toBe(false)
+    const column = paragraph(`<br class="doc-col-br">${PIC}<span>text</span>`)
+    expect(anchoredInside(column.p, column.img)).toBe(false)
+  })
+})
+
+describe('pictureFromTop (the one wrapped picture of a paragraph, anchored inside its text)', () => {
+  const PIC =
+    '<img class="pic doc-inline-img doc-inline-img--wrap-square-right" data-para-y="1" data-obs-y="0.0">'
+  const block = (tag: string, html: string) => {
+    const el = document.createElement(tag)
+    el.innerHTML = html
+    return { el, imgs: Array.from(el.querySelectorAll<HTMLElement>('img.doc-inline-img')) }
+  }
+
+  it('is the picture when text stands before it', () => {
+    const { el, imgs } = block('p', `Two lines of text ${PIC} and more`)
+    expect(pictureFromTop(el, imgs)).toBe(imgs[0])
+    const heading = block('h2', `A heading ${PIC}`)
+    expect(pictureFromTop(heading.el, heading.imgs)).toBe(heading.imgs[0])
+  })
+
+  it('is none for a picture that opens its paragraph or is placed on the page', () => {
+    const opens = block('p', `${PIC}Text after the picture`)
+    expect(pictureFromTop(opens.el, opens.imgs)).toBeNull()
+    const onPage = block('p', `Text ${PIC.replace(' data-para-y="1"', '')} and more`)
+    expect(pictureFromTop(onPage.el, onPage.imgs)).toBeNull()
+  })
+
+  it('is none in a list item', () => {
+    const { el, imgs } = block('div', `Two lines of text ${PIC} and more`)
+    el.className = 'doc-li'
+    expect(pictureFromTop(el, imgs)).toBeNull()
+  })
+
+  it('is none when the paragraph holds a second wrapped picture: their rooms would stack', () => {
+    // two floats at the top of one paragraph meet: the second leaves the place of its picture
+    const sameSide = block('p', `Text ${PIC} more text ${PIC} and more`)
+    expect(sameSide.imgs).toHaveLength(2)
+    expect(pictureFromTop(sameSide.el, sameSide.imgs)).toBeNull()
+    const other = '<img class="doc-inline-img doc-inline-img--wrap-square-left" data-para-y="1">'
+    const bothSides = block('p', `${other}Text ${PIC} and more`)
+    expect(pictureFromTop(bothSides.el, bothSides.imgs)).toBeNull()
+  })
+})
+
+describe('blockBefore (the block a picture reaches up into)', () => {
+  it('tells a page turn between the two from a float-carry spacer', () => {
+    const host = document.createElement('div')
+    host.innerHTML =
+      '<p id="a"></p><div class="page-gap page-gap-carry"></div><p id="b"></p>' +
+      '<div class="page-gap"></div><p id="c"></p>' +
+      '<div class="page-gap page-gap-carry"></div><div class="page-gap"></div><p id="d"></p>'
+    const at = (id: string) => host.querySelector(`#${id}`)!
+    expect(blockBefore(at('a'))).toEqual({ above: null, turn: false })
+    // the spacer is flow space on the page: the paragraph above it still gives way
+    expect(blockBefore(at('b'))).toEqual({ above: at('a'), turn: false })
+    expect(blockBefore(at('c'))).toEqual({ above: at('b'), turn: true })
+    expect(blockBefore(at('d'))).toEqual({ above: at('c'), turn: true })
+  })
+})
+
+describe('contentSig (what the float of a paragraph was fitted to)', () => {
+  const paragraph = (html: string) => {
+    const p = document.createElement('p')
+    p.innerHTML = html
+    return p
+  }
+
+  it('changes with a word of the same length and with the formatting of a run', () => {
+    const base = contentSig(paragraph('<span>Every group agreed the plan</span>'))
+    expect(contentSig(paragraph('<span>Every group agreed the plan</span>'))).toBe(base)
+    expect(contentSig(paragraph('<span>Every group agreed the wide</span>'))).not.toBe(base)
+    expect(contentSig(paragraph('<span>Every group <b>agreed</b> the plan</span>'))).not.toBe(base)
+    const styled = paragraph('<span>Every group agreed the plan</span>')
+    styled.setAttribute('data-style', 'Quote')
+    expect(contentSig(styled)).not.toBe(base)
+  })
+
+  it('does not change with what a pass puts into the paragraph', () => {
+    const base = contentSig(paragraph('<span>Every group agreed the plan</span>'))
+    const withFloat = paragraph(
+      '<span class="doc-hf-wrap-float doc-reach-float ProseMirror-widget" style="float:right;width:120.0px;height:53.0px"></span>' +
+        '<span>Every group agreed the plan</span>',
+    )
+    expect(contentSig(withFloat)).toBe(base)
+    withFloat.querySelector<HTMLElement>('.doc-reach-float')!.style.height = '35px'
+    expect(contentSig(withFloat)).toBe(base)
   })
 })

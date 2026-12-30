@@ -22,6 +22,13 @@ describe('styles.css keeps class changes on the editor root cheap', () => {
     expect(selectors.filter((s) => s.includes(':not(.measuring-natural '))).toEqual([])
   })
 
+  it('does not restyle every table cell when entering and leaving measurement', () => {
+    // Even behind a column-only ancestor, a bare td makes Blink revisit ordinary cells.
+    expect(selectors.filter((s) => /\.measuring-(natural|columns)\b.* (td|th)$/.test(s))).toEqual(
+      [],
+    )
+  })
+
   it('never opens a compound with a child-counting pseudo-class', () => {
     // tried on every element, it marks every parent as counting its children: a block
     // inserted anywhere then restyles all its siblings (two MathML rules did this)
@@ -31,6 +38,12 @@ describe('styles.css keeps class changes on the editor root cheap', () => {
       ),
     )
     expect(bare).toEqual([])
+  })
+
+  it('never counts the children of the page', () => {
+    // on a top-level block the pseudo-class is tried however the rule ends, and from then on
+    // every block inserted restyles all the blocks after it with everything they hold
+    expect(selectors.filter((s) => /\.doc-page > [^ ]*:nth-(last-)?child\(/.test(s))).toEqual([])
   })
 
   it('has no bare tag after + or ~ behind a compound with no class, id or attribute', () => {

@@ -7,9 +7,17 @@ import type {
   ShapeRenderNode,
 } from '@onedesk/pptx-render'
 import type { AgentToolCall, AgentToolDef } from '../../shared/ipc'
+import {
+  CREATE_DOCUMENT_TYPES,
+  isCreateDocumentType,
+  type CreateDocumentRequest,
+  type CreateDocumentResult,
+} from '../../shared/create-document'
+import { pictureAlternates, type PictureAlternates } from '../../shared/picture-alternates'
 import { OP_GROUPS, opGuide, opGuideCatalog, opSignatureIndex } from '@onedesk/pptx-ops/op-docs'
 import { auditSlideLayout, formatAudit } from '@onedesk/pipelines/slides/layout-audit'
 import { generatedPicturePrompts } from '@onedesk/pipelines/slides/outline'
+import { pictureLook } from '@onedesk/pipelines/slides/deck-style'
 import type { NeighborPage, PageImage } from '@onedesk/pipelines/slides/prompts'
 import { runLayoutScript, type LayoutScriptElement } from './layout-script'
 import {
@@ -214,6 +222,7 @@ export interface DeckAccess {
     images: string[]
     imageDetails?: PageImage[]
     missingImages?: string[]
+    imageAlternates?: PictureAlternates
     prev?: NeighborPage
     next?: NeighborPage
     context?: string
@@ -290,6 +299,8 @@ export interface DeckAccess {
     name: string,
     data: { topic: string; styleSkill: string; createdAt: string; layout?: LayoutSkeleton },
   ): Promise<{ ok: boolean; error?: string }>
+  /** Write a new standalone file into the default save folder and open it in a new tab. */
+  createDocument?(request: CreateDocumentRequest): Promise<CreateDocumentResult>
   /**
    * List saved Style templates (name + topic + createdAt).
    */
@@ -706,6 +717,29 @@ const TOOLS: AgentToolDef[] = [
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
+    name: 'create_document',
+    description:
+      'Create a NEW standalone file in the default save folder and open it in a new tab; the presentation is not modified. Use when the user asks to put content (speaker script, a summary, a handout, a report) into a new/separate document. ' +
+      "type 'docx' (default) and 'pdf' take simple HTML in content (<h1>-<h6>, <p>, <ul>/<ol>/<li>, <table>, <pre>, <blockquote>; inline <strong>/<em>/<u>/<s>); type 'md' takes Markdown source; type 'html' takes a complete standalone HTML page (opens in the HTML editor). Images are not supported in the new file's content. It cannot create a presentation — slides are made with generate_deck.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        type: {
+          type: 'string',
+          enum: [...CREATE_DOCUMENT_TYPES],
+          description: 'File type of the new document (default docx)',
+        },
+        title: { type: 'string', description: 'File name of the new document, without extension' },
+        content: {
+          type: 'string',
+          description:
+            'Full content: simple HTML for docx/pdf, Markdown for md, a complete page for html',
+        },
+      },
+      required: ['title', 'content'],
+    },
+  },
+  {
     name: 'edit_chart',
     description:
       'Modify a chart (including charts from imported files; first edit converts it to editable automatically): change type/data/colors/chart elements. kind options: bar/barStacked/line/area/pie/doughnut. colorScheme: default/colorful/colorful2/mono-accent1..6 (theme-derived); legacy keys blue/warm/cool/mono still work.',
@@ -1036,29 +1070,6 @@ function slideAsNeighbor(slide: RenderSlide | undefined): NeighborPage | undefin
 }
 
 /** What a generated picture is told of the deck it is for: its palette and the look in words. */
-function pictureLook(styleSkill: string | undefined): string {
-  let style: { colors?: Record<string, unknown>; language?: unknown }
-  try {
-    style = JSON.parse(styleSkill ?? '')
-  } catch {
-    return ''
-  }
-  const hex = (name: string) => {
-    const v = style.colors?.[name]
-    return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? `${name} ${v}` : []
-  }
-  const palette = ['background', 'text', 'accent1', 'accent2'].flatMap(hex).join(', ')
-  // the paragraph ends with the page frame in numbers, which a picture has no use for
-  const words = typeof style.language === 'string' ? style.language.trim().slice(0, 400) : ''
-  return [
-    'The picture is for a presentation slide.',
-    palette ? `The deck's palette: ${palette}.` : '',
-    words ? `The deck's look: ${words}` : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
-}
-
 /** Pages passed in instead of a topic, as the material their deck's style is designed from. */
 function pagesAsStyleContext(pages: Array<Record<string, unknown>>): string | undefined {
   const lines = pages.flatMap((p, i) => {
@@ -2151,6 +2162,7 @@ async function executeTool(
       // The same keyword is searched once per deck (fetching several candidates at once); allocation skips already-used URLs to avoid duplicate images across pages.
       const imageDetailsByPage = new Map<Record<string, unknown>, PageImage[]>()
       const missingImagesByPage = new Map<Record<string, unknown>, string[]>()
+      const imageAlternatesByPage = new Map<Record<string, unknown>, PictureAlternates>()
       // Generated pictures are made while the search runs; a page gets them after its searched ones
       const madeByPage = new Map<Record<string, unknown>, (string | null)[]>()
       const toMake = canGeneratePictures
@@ -2295,6 +2307,10 @@ async function executeTool(
         }
         // Allocate page by page in order: explicit URLs are kept as-is (and counted as used); keywords pick from candidates, preferring images the deck hasn't used yet
         const usedUrls = new Set<string>()
+        const picksByPage = new Map<
+          Record<string, unknown>,
+          { url: string; from: readonly string[] }[]
+        >()
         for (const p of pages) {
           if (!Array.isArray(p.image_queries)) continue
           for (const q of p.image_queries as unknown[]) {
@@ -2307,6 +2323,7 @@ async function executeTool(
           const resolvedUrls: string[] = []
           const details: PageImage[] = []
           const missing: string[] = []
+          const picks: { url: string; from: readonly string[] }[] = []
           for (const q of p.image_queries as unknown[]) {
             const s = String(q).trim()
             if (!s) continue
@@ -2322,12 +2339,24 @@ async function executeTool(
               usedUrls.add(pick)
               resolvedUrls.push(pick)
               details.push({ ...detailByUrl.get(pick), url: pick, query: s })
+              picks.push({ url: pick, from: candidates })
             } else missing.push(s)
           }
           p.image_queries = resolvedUrls
           if (details.length) imageDetailsByPage.set(p, details)
+          if (picks.length) picksByPage.set(p, picks)
           if (missing.length) missingImagesByPage.set(p, missing)
         }
+        // a result that does not download gives its place to the next one of the same search
+        const picked = [...picksByPage].flatMap(([p, picks]) => picks.map((pick) => ({ p, pick })))
+        pictureAlternates(
+          picked.map(({ pick }) => pick),
+          usedUrls,
+        ).forEach((alternates, i) => {
+          if (!alternates.length) return
+          const { p, pick } = picked[i]!
+          imageAlternatesByPage.set(p, { ...imageAlternatesByPage.get(p), [pick.url]: alternates })
+        })
       }
 
       await making
@@ -2480,6 +2509,9 @@ async function executeTool(
           images,
           ...(imageDetailsByPage.has(p) ? { imageDetails: imageDetailsByPage.get(p)! } : {}),
           ...(missingImagesByPage.has(p) ? { missingImages: missingImagesByPage.get(p)! } : {}),
+          ...(imageAlternatesByPage.has(p)
+            ? { imageAlternates: imageAlternatesByPage.get(p)! }
+            : {}),
           ...(prev ? { prev } : {}),
           ...(next ? { next } : {}),
           ...(pageContext ? { context: pageContext } : {}),
@@ -2899,9 +2931,47 @@ async function executeTool(
       }
     }
 
+    case 'create_document': {
+      const failKey = t('aiFailCreateDocument')
+      const type = call.input.type === undefined ? 'docx' : call.input.type
+      if (!isCreateDocumentType(type))
+        return fail(failKey, `type must be one of ${CREATE_DOCUMENT_TYPES.join('/')}`)
+      const title = String(call.input.title ?? '').trim()
+      if (!title) return fail(failKey, 'title must not be empty')
+      const content = String(call.input.content ?? '')
+      if (!content.trim()) return fail(failKey, 'content must not be empty')
+      if (type !== 'md') {
+        const echo = contentEchoError(content)
+        if (echo) return fail(failKey, echo)
+      }
+      if (!access.createDocument)
+        return fail(failKey, 'The current environment does not support creating documents')
+      const r = await access.createDocument({ type, title, content })
+      if (!r.ok) return fail(failKey, r.error ?? 'creating the document failed')
+      const name = `${title}.${type}`
+      return {
+        output: r.path
+          ? `Created the new document at ${r.path} and opened it in a new tab.`
+          : `Created the new document "${name}" in a new tab; it saves itself into the default folder.`,
+        mutated: false,
+        summary: t('aiSumCreatedDocument', { name }),
+      }
+    }
+
     default:
       return fail(call.name, `Unknown tool: ${call.name}`)
   }
+}
+
+/** Tool-protocol output pasted as document content is a model slip, not a document. */
+function contentEchoError(content: string): string | null {
+  if (/<\/?tool_response>/i.test(content)) {
+    return 'content contains a literal <tool_response> tag — that is tool-protocol output, not document content; retry with the actual document content'
+  }
+  if (/"index"\s*:\s*\d+\s*,\s*"type"\s*:\s*"/.test(content)) {
+    return 'content contains a raw JSON dump, not document content; retry with simple HTML (e.g. <p>…</p>)'
+  }
+  return null
 }
 
 /**

@@ -6,7 +6,10 @@
  */
 import { shiftIndentLevel, tabTypesCharacter } from './indent-level'
 import React, { useEffect, useRef } from 'react'
-import type { EditCaret } from './action-context'
+import type { EditCaret, EditSelection } from './action-context'
+import { afterComposition, forgetWayBack, placeSelection } from './active-edit'
+import { moveByLine } from './caret-line'
+import { isMac } from './platform-modifiers'
 import {
   formatAutoNum,
   DEFAULT_INSETS_EMU,
@@ -27,6 +30,7 @@ import {
   type FontSizeStep,
 } from '@onedesk/pptx-ops/font-size'
 import { bulletRunText } from './bullet-presets'
+import { CANVAS_COLORS } from './canvas-colors'
 import {
   autocorrectEdit,
   autocorrectExceptions,
@@ -48,6 +52,8 @@ interface Props {
   onNextPlaceholder?: (paragraphs: EditParagraph[] | null) => void
   /** Viewport coordinates of the double-click: select the word there when entering editing; defaults to caret at end */
   caretPoint?: EditCaret
+  /** What was selected, when an edit is gone back into: it is again from the first keystroke */
+  selection?: EditSelection
   /** Entered by typing directly on a selected shape: select all, then replace the whole content with that character */
   replaceWith?: string
   /** Open with the whole text selected (F2, WordArt placeholder) */
@@ -881,6 +887,10 @@ export function releaseFragmentsAtEdit(
   }
 }
 
+/** The dark edge of a white edit frame: half as wide as the frame, and just outside it */
+const frameEdge = (zoom: number) =>
+  `0 0 0 ${3 / (globalThis.devicePixelRatio || 1) / Math.max(zoom, 0.1)}px ${CANVAS_COLORS.selectionEdge.stroke}`
+
 export function TextEditOverlay({
   node,
   scale,
@@ -889,6 +899,7 @@ export function TextEditOverlay({
   onTabNav,
   onNextPlaceholder,
   caretPoint,
+  selection,
   replaceWith,
   selectAll,
   onFollowLink,
@@ -910,6 +921,7 @@ export function TextEditOverlay({
       const el = frameRef.current
       if (typeof z !== 'number' || !el) return
       el.style.outlineWidth = `${2 / (globalThis.devicePixelRatio || 1) / Math.max(z, 0.1)}px`
+      if (el.style.boxShadow) el.style.boxShadow = frameEdge(z)
     }
     window.addEventListener(ZOOM_PREVIEW_EVENT, onPreview)
     return () => window.removeEventListener(ZOOM_PREVIEW_EVENT, onPreview)
@@ -981,6 +993,13 @@ export function TextEditOverlay({
       vertText,
     )
     initialRef.current = JSON.stringify(extractParagraphs(div, norm))
+    if (selection) {
+      afterComposition(() => {
+        div.focus()
+        placeSelection(div, selection)
+      })
+      return
+    }
     div.focus()
     const sel = window.getSelection()
     if (sel && (replaceWith || selectAll)) {
@@ -1021,7 +1040,7 @@ export function TextEditOverlay({
         sel.addRange(range)
       }
     }
-  }, [node, norm, caretPoint, replaceWith, selectAll])
+  }, [node, norm, caretPoint, selection, replaceWith, selectAll])
 
   const commit = () => {
     savedSel = null
@@ -1068,6 +1087,7 @@ export function TextEditOverlay({
         ev.preventDefault()
     }
     const onInput = (ev: Event) => {
+      if (!(ev as InputEvent).inputType?.startsWith('history')) forgetWayBack()
       releaseFragmentsAtEdit(div)
       // an IME holds its text node until the composition ends
       if (!(ev as InputEvent).isComposing) adoptTextBesideFields(div)
@@ -1131,6 +1151,7 @@ export function TextEditOverlay({
         // 2 device px, zoom-compensated: the canvas is CSS-scaled, and 2 CSS px reads
         // twice as heavy on retina displays
         outline: `${2 / (globalThis.devicePixelRatio || 1) / Math.max(zoom, 0.1)}px solid ${frameColor}`,
+        boxShadow: frameColor === '#ffffff' ? frameEdge(zoom) : undefined,
       }}
       onMouseMove={(e) => {
         const frame = frameRef.current
@@ -1211,6 +1232,23 @@ export function TextEditOverlay({
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
             commit()
+          } else if (
+            (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+            !vertText &&
+            !e.nativeEvent.isComposing &&
+            // an input method picks from its list with these keys
+            e.keyCode !== 229 &&
+            !e.metaKey &&
+            !e.altKey &&
+            !(isMac && e.ctrlKey)
+          ) {
+            e.preventDefault()
+            moveByLine(
+              e.currentTarget,
+              e.key === 'ArrowUp' ? 'backward' : 'forward',
+              e.shiftKey,
+              e.ctrlKey ? 'paragraph' : 'line',
+            )
           } else if (e.key === 'Tab' && onTabNav) {
             // Table cells: Tab commits and jumps to the next cell / Shift+Tab previous;
             // block the default focus move (otherwise blur falsely triggers commit-and-exit)
@@ -1795,6 +1833,13 @@ export function selectionRedaction(): string | null {
   const sel = window.getSelection()
   const node = sel?.rangeCount ? sel.getRangeAt(0).startContainer : savedSel?.range.startContainer
   return redactAround(node ?? null)?.dataset.redact ?? null
+}
+
+/** The labels marked in the text edit in progress, committed or not. */
+export function editorRedactLabels(): string[] {
+  return [...document.querySelectorAll<HTMLElement>('.slide-text-editor [data-redact]')].map(
+    (el) => el.dataset.redact ?? '',
+  )
 }
 
 /** The editor root a range lives in, or null when it is not inside one. */

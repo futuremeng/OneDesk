@@ -12,6 +12,7 @@ import {
   eqLayoutFontOf,
   eqLayoutTargetOf,
   eqLayoutText,
+  pastedEqFieldXml,
 } from '../src/renderer/editor/eq-layout'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { leafTextForWordCount } from '../src/renderer/word-count'
@@ -182,6 +183,36 @@ describe('enclosed and combined characters', () => {
     expect(back?.attrs).toEqual(node.attrs)
   })
 
+  it('keeps the markup of a pasted field only when it is that field and nothing more', () => {
+    const run = (inner: string) => `<w:r>${inner}</w:r>`
+    const code = (text: string) => run(`<w:instrText xml:space="preserve">${text}</w:instrText>`)
+    const begin = run('<w:rPr><w:b/><w:sz w:val="24"/></w:rPr><w:fldChar w:fldCharType="begin"/>')
+    const end = run('<w:fldChar w:fldCharType="end"/>')
+    const field = begin + code(' eq \\o\\ac(\u25cb,A)') + end
+    expect(pastedEqFieldXml(field)).toBe(field)
+    for (const other of [
+      begin + code(' INCLUDEPICTURE "https://example.com/x.png" \\d') + end,
+      field + '<w:p><w:r><w:t>more</w:t></w:r></w:p>',
+      field + run('<w:drawing/>'),
+      begin + code(' eq \\o\\ac(\u25cb,A)') + run('<w:fldChar w:fldCharType="end" r:id="rId1"/>'),
+      begin.replace('<w:b/>', '<w:rPrChange w:id="1"><w:rPr/></w:rPrChange>') +
+        code(' eq \\o\\ac(\u25cb,A)') +
+        end,
+      begin + code(' eq \\o\\ac(\u25cb,A)') + '<zz:x/>' + end,
+      field + '</w:p><w:p>',
+      ...[
+        '<foo/>',
+        '<script/>',
+        '<w:p/>',
+        '<w:drawing/>',
+        '<w:rPrChange/>',
+        '<w:b><w:i/></w:b>',
+      ].map((child) => begin.replace('<w:b/>', child) + code(' eq \\o\\ac(\u25cb,A)') + end),
+      '',
+    ])
+      expect(pastedEqFieldXml(other), other).toBe('')
+  })
+
   it('saves as the run that writes the field, and reads a file back as the same node', async () => {
     editor.commands.setTextSelection({ from: 5, to: 6 })
     applyEqLayout(editor, eqLayoutTargetOf(editor.state, 'enclose')!, {
@@ -209,5 +240,32 @@ describe('enclosed and combined characters', () => {
     expect(node?.type).toBe('docEqLayout')
     expect(node?.attrs).toMatchObject({ kind: 'enclose', a: '○', b: 'B' })
     expect(String(node?.attrs?.xml)).toContain('w:instrText')
+  })
+
+  it('shows an answer blank written as an overstrike of one item as its text, and saves it back', async () => {
+    const field =
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText xml:space="preserve">EQ \\O(________,)</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: `<w:p><w:r><w:t>is </w:t></w:r>${field}</w:p>` }),
+    )
+    const doc = blocksToPmDoc(parsed.blocks) as PmNode
+    expect(doc.content?.[0]?.type).toBe('docParagraph')
+    const node = doc.content?.[0]?.content?.[1]
+    expect(node?.attrs).toMatchObject({ kind: 'single', b: '________' })
+    expect(eqLayoutText(node!.attrs!)).toBe('________')
+
+    editor.commands.setContent(doc)
+    const el = editor.view.dom.querySelector('.doc-eq-single')
+    expect(el?.textContent).toBe('________')
+    expect(eqLayoutTargetOf(editor.state, 'combine')?.existing ?? null).toBeNull()
+
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, [])
+    const first = plan.saveBlocks[0]
+    const runs = first.kind === 'generated' ? (first.block.runs ?? []) : []
+    const blank = runs.find((r) => r.eqLayout)
+    expect(blank).toMatchObject({ text: '________', eqLayout: { kind: 'single', b: '________' } })
+    expect(blank!.eqLayout!.xml).toContain('EQ \\O(________,)')
   })
 })

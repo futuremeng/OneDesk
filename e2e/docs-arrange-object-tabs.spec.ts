@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication } from 'playwright'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import { docxWith, para, pictureRun, saveFromMenu, shapeParagraph } from './docs-objects-fixture'
 
 const emu = (px: number) => px * 9525
@@ -91,7 +91,7 @@ const live = (page: Page): Promise<string[]> =>
 
 /** opens one of the group's menu buttons and returns its items: caption, and whether it can be picked */
 async function menuOf(page: Page, tip: string): Promise<Record<string, boolean>> {
-  await control(page, tip).click()
+  await (await reveal(control(page, tip))).click()
   const panel = page.locator('[data-ribbon-body] [data-rb-panel]')
   await expect(panel).toBeVisible()
   return panel.evaluate((el) =>
@@ -104,7 +104,7 @@ async function menuOf(page: Page, tip: string): Promise<Record<string, boolean>>
 }
 
 async function pick(page: Page, tip: string, item: string) {
-  await control(page, tip).click()
+  await (await reveal(control(page, tip))).click()
   await page.locator('[data-ribbon-body] [data-rb-panel] button', { hasText: item }).click()
   await expect(page.locator('[data-ribbon-body] [data-rb-panel]')).toHaveCount(0)
 }
@@ -253,6 +253,10 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
       'In Line with Text',
       'Square · picture left',
       'Square · picture right',
+      'Tight · picture left',
+      'Tight · picture right',
+      'Through · picture left',
+      'Through · picture right',
       'Top and Bottom',
       'Behind Text',
       'In Front of Text',
@@ -274,7 +278,7 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
       'Bring to Front': true,
     })
     await page.keyboard.press('Escape')
-    await control(page, 'Position').click()
+    await (await reveal(control(page, 'Position'))).click()
     await page.locator('[data-rb-panel] .pos-cell.ph-right.pv-bottom').click()
     await pick(page, 'Rotate', 'Rotate Right 90°')
     await pick(page, 'Rotate', 'Flip Vertical')
@@ -318,19 +322,17 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
 
     // a narrow window folds the group into one button, and the controls still run from it
     await resize(app, page, 620)
-    const folded = page.locator('[data-ribbon-body] .ribbon-group.rb-group-menu')
-    await expect(folded.locator('.rb-group-menu-name')).toHaveText('Arrange')
-    await folded.locator('button.rb-group-menu-button').click()
+    await reveal(control(page, 'Rotate'))
     await expect(control(page, 'Rotate')).toBeVisible()
-    await page.screenshot({ path: test.info().outputPath('shape-format-folded.png') })
+    await page.screenshot({ path: test.info().outputPath('shape-format-narrow.png') })
     await pick(page, 'Rotate', 'Rotate Left 90°')
     await expect.poll(async () => (await objects(page)).boxes[1].rotDeg).toBe(180)
     await resize(app, page, 1360)
-    await expect(folded).toHaveCount(0)
     await pictures.nth(1).click()
     await expect(tab).toHaveText('Picture Format')
     await resize(app, page, 620)
-    await expect(folded.locator('.rb-group-menu-name')).toHaveText('Arrange')
+    await reveal(control(page, 'Rotate'))
+    await expect(control(page, 'Rotate')).toBeVisible()
     await resize(app, page, 1360)
 
     await saveFromMenu(app)
@@ -347,7 +349,8 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
             // the picture that was in the line: floating, square, turned and mirrored
             /<wp:anchor\b/.test(one) && /<wp:wrapSquare\b/.test(one),
             /<pic:spPr>\s*<a:xfrm rot="5400000" flipH="1">/.test(one),
-            /<wp:extent cx="762000" cy="571500"\/><wp:effectExtent l="0" t="95250" r="0" b="95250"\/>/.test(
+            // a quarter turn swaps the sides by itself: no room is noted on top of it, or it counts twice
+            /<wp:extent cx="762000" cy="571500"\/><wp:effectExtent l="0" t="0" r="0" b="0"\/>/.test(
               one,
             ),
             // the floating picture: at the preset place, turned and mirrored
@@ -423,7 +426,7 @@ test('a picture frame gets the group with its own wrap, and Rotate when it is a 
       'Rotate',
       'Selection Pane',
     ])
-    await control(page, 'Wrap Text').click()
+    await (await reveal(control(page, 'Wrap Text'))).click()
     await expect(page.locator('[data-ribbon-body] [data-rb-panel] button.active')).toHaveText(
       'Behind Text',
     )
@@ -514,14 +517,14 @@ test('Position takes a picture out of its line of text to the preset place, on t
     await pictures.nth(0).click()
     await expect(tab).toHaveText('Picture Format')
     await expect(control(page, 'Position')).toBeEnabled()
-    await control(page, 'Position').click()
+    await (await reveal(control(page, 'Position'))).click()
     await page.screenshot({ path: test.info().outputPath('position-menu.png') })
     await page.locator('[data-rb-panel] .pos-cell.ph-right.pv-center').click()
     await expect.poll(shape).toEqual([1, 'square-right right center'])
     // it is a picture block now, still selected, and the gallery marks its place
     await expect(tab).toHaveText('Picture Format')
     await expect.poll(() => live(page)).toEqual(ALL_BUT_GROUP)
-    await control(page, 'Position').click()
+    await (await reveal(control(page, 'Position'))).click()
     await expect(page.locator('[data-rb-panel] .pos-cell.active')).toHaveClass(/ph-right pv-center/)
     await page.keyboard.press('Escape')
     await expect
@@ -538,7 +541,7 @@ test('Position takes a picture out of its line of text to the preset place, on t
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
     await expect(tab).toHaveText('Layout')
     await expect(control(page, 'Position')).toBeEnabled()
-    await control(page, 'Position').click()
+    await (await reveal(control(page, 'Position'))).click()
     await page.locator('[data-rb-panel] .pos-cell.ph-left.pv-bottom').click()
     await expect.poll(shape).toEqual([0, 'square-right right center', 'square-left left bottom'])
     await expect
@@ -626,7 +629,7 @@ test('Undo puts a picture that Position took out of its line back where it was, 
     }
     const inLine = await picture.boundingBox()
     await picture.click()
-    await control(page, 'Position').click()
+    await (await reveal(control(page, 'Position'))).click()
     await page.locator('[data-rb-panel] .pos-cell.ph-center.pv-center').click()
     await expect.poll(kinds).toEqual([0, 1])
     const centred = async () => {

@@ -36,7 +36,7 @@ beforeEach(() => {
   home.dir = dir
   process.env.ONEDESK_AUTH_DIR = dir
   process.env.ONEDESK_CLI_PATH = '/fake/onedesk.js'
-  delete process.env.GSK_API_KEY
+  delete process.env.ONEDESK_API_KEY
   delete process.env.AI_SEARCH_DISABLE_ONEDESK
   resetOneDeskAuthCache()
   resetOneDeskRejectedKeys()
@@ -114,8 +114,8 @@ describe('onedesk CLI 401 recovery', () => {
       script,
       [
         "import { appendFileSync } from 'node:fs'",
-        `appendFileSync(${JSON.stringify(log)}, process.env.GSK_API_KEY + '\\n')`,
-        "if (process.env.GSK_API_KEY === 'onedesk-expired') {",
+        `appendFileSync(${JSON.stringify(log)}, process.env.ONEDESK_API_KEY + '\\n')`,
+        "if (process.env.ONEDESK_API_KEY === 'onedesk-expired') {",
         "  console.log(JSON.stringify({ status: 'error', message: 'HTTP 401: Unauthorized', data: null }))",
         '  process.exit(1)',
         '}',
@@ -219,7 +219,7 @@ describe('noteOneDeskCallFailure (LLM proxy chat/stream)', () => {
   })
 
   it('stops offering a rejected env key without touching anyone else’s file', () => {
-    process.env.GSK_API_KEY = 'onedesk-env'
+    process.env.ONEDESK_API_KEY = 'onedesk-env'
     try {
       stubServer(() => response({ detail: FRESH_AUTH_REQUIRED }, 403))
       expect(onedeskCliApiKey()).toBe('onedesk-env')
@@ -227,7 +227,7 @@ describe('noteOneDeskCallFailure (LLM proxy chat/stream)', () => {
       // falls through to OneDesk's own (still valid) key
       expect(onedeskCliApiKey()).toBe('onedesk-expired')
     } finally {
-      delete process.env.GSK_API_KEY
+      delete process.env.ONEDESK_API_KEY
     }
   })
 })

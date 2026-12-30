@@ -119,6 +119,10 @@
           "tag": "button"
         },
         {
+          "name": "Underline",
+          "tag": "button"
+        },
+        {
           "name": "Strikethrough",
           "tag": "button"
         },
@@ -169,7 +173,8 @@
         },
         {
           "name": "Bullets",
-          "tag": "button"
+          "tag": "button",
+          "popup": true
         },
         {
           "name": "Numbering",
@@ -177,7 +182,8 @@
         },
         {
           "name": "Numbering",
-          "tag": "button"
+          "tag": "button",
+          "popup": true
         },
         {
           "name": "Multilevel list: choose or define a multilevel numbering format",
@@ -296,7 +302,8 @@
         },
         {
           "name": "Chart",
-          "tag": "button"
+          "tag": "button",
+          "popup": true
         }
       ]
     },
@@ -647,7 +654,7 @@
           "tag": "button"
         },
         {
-          "name": "Style",
+          "name": "Style APA",
           "tag": "button",
           "popup": true
         },
@@ -854,6 +861,10 @@
         },
         {
           "name": "AI Proofread",
+          "tag": "button"
+        },
+        {
+          "name": "Editor",
           "tag": "button"
         },
         {

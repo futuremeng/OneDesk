@@ -71,7 +71,7 @@ const trackChangesOn = async (page: Page) => {
 const resolveAll = async (page: Page, verb: 'Accept' | 'Reject') => {
   await ribbonTab(page, 'Review')
   await page
-    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
+    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
       hasText: new RegExp(`^${verb}$`),
     })
     .click()
@@ -381,7 +381,7 @@ test('Change Picture works on a picture in a line of text: it stays in the line 
     await expect(items.locator('.ctx-label')).toHaveText([
       'From a File…',
       'From Icons…',
-      'From Clipboard…',
+      'From Clipboard',
     ])
     await page.screenshot({ path: test.info().outputPath('inline-change-picture-menu.png') })
     await items.nth(2).click()

@@ -21,6 +21,12 @@ export const hi = {
   aiScopeSelectionTip:
     'फिर से लिखने के निर्देश डिफ़ॉल्ट रूप से केवल चयन पर लागू होते हैं; पूर्वावलोकन के लिए क्लिक करें',
   aiScopeClearTitle: 'चयन दायरा हटाएँ',
+  aiScopeOnly: 'केवल चयन',
+  aiScopeOnlyOnTitle:
+    'केवल चयन चालू है: केवल चयन भेजा जाता है, बाकी दस्तावेज़ और पिछले संदेशों के बिना, और केवल उसे ही बदला जा सकता है',
+  aiScopeOnlyOffTitle:
+    'केवल चयन भेजें: बाकी दस्तावेज़ और पिछले संदेशों के बिना, और बदलाव उसी के भीतर रहते हैं',
+  aiScopeOnlyQuote: 'केवल चयन: {words} शब्द',
   aiAskBtn: 'AI से पूछें',
   aiAskTitle: 'चयन में बदलाव का अनुरोध करें',
   aiAskEditTitle: 'कतार में इस निर्देश को संपादित करें',
@@ -28,6 +34,9 @@ export const hi = {
   aiAskSendNow: 'अभी भेजें',
   aiAskQueue: 'कतार में जोड़ें',
   aiAskUpdate: 'अपडेट करें',
+  aiAskPolish: 'निखारें',
+  aiAskShorten: 'छोटा करें',
+  aiAskExpand: 'विस्तार करें',
   aiChipPolish: 'इस अंश को परिष्कृत करें',
   aiChipShorten: 'इस अंश को संक्षिप्त करें',
   aiChipExpand: 'इस अंश का विस्तार करें',
@@ -67,7 +76,7 @@ export const hi = {
   aiSwitchModelTitle: 'AI मॉडल बदलें',
   aiNewChatTitle: 'नई बातचीत',
   aiCollapseTitle: 'पैनल संक्षिप्त करें',
-  aiHistorySep: '—— पिछली बातचीत ——',
+  aiHistorySep: 'पिछली बातचीत',
   aiEmptyTitle: 'AI को लिखने और संपादित करने में आपकी मदद करने दें',
   aiEmptyBody1: 'निर्देश दें या सीधे प्रश्न पूछें;',
   aiEmptyBody2: 'टेक्स्ट चुने होने पर, पुनर्लेखन निर्देश चयन पर लागू होते हैं।',
@@ -83,7 +92,9 @@ export const hi = {
   aiCopied: 'कॉपी हो गया',
   aiRegenerateTitle: 'फिर से जनरेट करें',
   aiSnapshotsTitle: 'संस्करण स्नैपशॉट',
-  aiRollback: 'रोलबैक',
+  aiRollback: 'वापस लाएँ',
+  aiRolledBack: 'बदलाव वापस लिए गए',
+  aiRollbackUndo: 'फिर से लागू करें',
   aiScopeSelected: '{count} अनुच्छेद चयनित',
   aiScopeEmptyDoc: 'खाली दस्तावेज़',
   aiScopeCursor: 'कर्सर पर',
@@ -100,11 +111,14 @@ export const hi = {
   aiTrackOnTitle:
     'परिवर्तन ट्रैकिंग चालू: AI के सामग्री बदलाव संशोधनों के रूप में चिह्नित होते हैं (सम्मिलन रेखांकित, विलोपन कटे हुए); समीक्षा में स्वीकारें या अस्वीकारें',
   aiTrackOffTitle:
-    'परिवर्तन ट्रैकिंग बंद: AI के बदलाव तुरंत लागू होते हैं (संस्करण स्नैपशॉट से अब भी रोलबैक किया जा सकता है)',
+    'परिवर्तन ट्रैकिंग बंद: AI के बदलाव तुरंत लागू होते हैं (उत्तर के नीचे से अब भी वापस लाए जा सकते हैं)',
   aiRevisionBarTitle: 'संशोधन',
   aiRevisionCount: '{count} लंबित परिवर्तन',
+  aiRevisionKindReplace: 'बदला गया',
+  aiRevisionKindInsert: 'सम्मिलित',
   aiRevisionRejectAll: 'सभी अस्वीकारें',
   aiRevisionAcceptAll: 'सभी स्वीकारें',
+
   aiProofreadProgress: 'शुद्धि चल रही है · अनुच्छेद {done} / {total}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -136,8 +150,7 @@ export const hi = {
   aiRevTypeNumeral: 'संख्याएँ',
   aiRevTypeQuantityUnit: 'इकाइयाँ',
   aiRevTypeSerialNo: 'क्रमांक',
-  aiRevTypeOther: 'अन्य',
-  aiTurnLimit:
+  aiRevTypeOther: 'अन्य',  aiTurnLimit:
     '(इस अनुरोध के लिए टूल कॉल की सीमा पूरी हो गई; ऊपर का उत्तर अब तक पूर्ण हुए चरणों पर आधारित है और अधूरा हो सकता है।)',
   aiStopped: '(रोका गया)',
   aiNoReply: 'AI ने कोई सामग्री नहीं लौटाई।',
@@ -186,6 +199,7 @@ export const hi = {
   aiPartialAdopt: 'रखें',
   aiPartialDiscard: 'छोड़ें',
   aiSumProtectedBlocked: 'लागू नहीं हुआ: संपादन योग्य क्षेत्रों के बाहर दस्तावेज़ सुरक्षित है',
+  aiSumScopeBlocked: 'लागू नहीं हुआ: चयन के बाहर',
   aiSumInsertedBlocks: '{count} ब्लॉक सम्मिलित किए गए',
   aiSumCreateDocument: 'नया दस्तावेज़ बनाएँ',
   aiSumCreatedDocument: '{name} बनाया गया',
@@ -224,7 +238,6 @@ export const hi = {
   aiCmdImages: '{count} चित्र अपडेट किए गए',
   aiCmdToc: 'विषय-सूची सम्मिलित की गई ({count} प्रविष्टियाँ)',
   aiCmdSkipped: ' ({count} सुरक्षित ब्लॉक छोड़े गए)',
-  aiStarterMindMap: 'इस दस्तावेज़ का माइंड मैप बनाएँ',
   aiMindMapBtn: 'AI माइंड मैप',
   aiMindMapPrompt:
     'इस दस्तावेज़ का माइंड मैप बनाएँ और मुख्य विषयों तथा प्रमुख अवधारणाओं को अनुभाग संरचना के अनुसार व्यवस्थित करें',

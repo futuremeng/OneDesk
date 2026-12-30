@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   MAX_PARA_ROUNDS,
   SettledParagraphCache,
+  domAtWithin,
   measureNatural,
   noteFloatTransaction,
+  structureGeneration,
 } from '../src/renderer/editor/settled-measure'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -70,6 +72,30 @@ describe('SettledParagraphCache', () => {
     expect(pass()).toEqual([2])
     expect(pass()).toEqual([2])
     expect(fn).toHaveBeenCalledTimes(3)
+  })
+
+  it('measures again the paragraphs of the blocks named, and keeps the rest', () => {
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const paras = [0, 1].map((i) => {
+      const el = document.createElement('p')
+      const para = { isTextblock: true } as unknown as ProseMirrorNode
+      Object.assign(el, { pmViewDesc: { node: para } })
+      return { el, para, pos: 1 + i * 10, fn: vi.fn(() => [i]) }
+    })
+    const pass = () => {
+      cache.beginPass(fakeView(paras[0].el))
+      for (const p of paras) cache.measure(fakeView(p.el), p.para, p.pos, p.fn)
+    }
+    pass()
+    pass()
+    pass()
+    expect(paras.map((p) => p.fn.mock.calls.length)).toEqual([2, 2])
+    expect(cache.forgetWithin([paras[1].el])).toEqual([paras[1].para])
+    pass()
+    expect(paras.map((p) => p.fn.mock.calls.length)).toEqual([2, 3])
+    cache.forget(paras[0].para)
+    pass()
+    expect(paras.map((p) => p.fn.mock.calls.length)).toEqual([3, 4])
   })
 
   it('keeps the last answer of a paragraph that never repeats itself', () => {
@@ -587,6 +613,72 @@ describe('SettledParagraphCache.textblockDom', () => {
   })
 })
 
+describe('domAtWithin', () => {
+  it('answers as view.domAtPos does for every position in a textblock, without asking the view', () => {
+    const cell = (text: string) => ({
+      type: 'docTableCell',
+      content: [{ type: 'docParagraph', content: [{ type: 'text', text }] }],
+    })
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'docParagraph', content: [{ type: 'text', text: 'one two' }] },
+          {
+            type: 'docParagraph',
+            content: [
+              { type: 'text', text: 'plain ' },
+              { type: 'text', text: 'bold', marks: [{ type: 'bold' }] },
+              { type: 'hardBreak' },
+              { type: 'text', text: ' tail words' },
+            ],
+          },
+          {
+            type: 'docTable',
+            content: [{ type: 'docTableRow', content: [cell('a b'), cell('cd')] }],
+          },
+          { type: 'docParagraph' },
+        ],
+      },
+    })
+    liveEditors.push(editor)
+    const { view } = editor
+    const byPos = SettledParagraphCache.textblockDom(view)
+    const expected: Array<{ node: Node; offset: number }> = []
+    const places: Array<{ node: ProseMirrorNode; pos: number; at: number }> = []
+    view.state.doc.descendants((n, pos) => {
+      if (!n.isTextblock) return true
+      for (let at = pos + 1; at < pos + n.nodeSize; at++) {
+        const { node, offset } = view.domAtPos(at)
+        expected.push({ node, offset })
+        places.push({ node: n, pos, at })
+      }
+      return false
+    })
+    expect(places.length).toBeGreaterThan(30)
+    const asked = vi.spyOn(view, 'domAtPos')
+    const got = places.map(({ node, pos, at }) => {
+      const found = domAtWithin(view, node, pos, byPos.get(pos)!)(at)
+      return { node: found.node, offset: found.offset }
+    })
+    expect(asked).not.toHaveBeenCalled()
+    got.forEach((g, i) => {
+      expect(g.node).toBe(expected[i].node)
+      expect(g.offset).toBe(expected[i].offset)
+    })
+  })
+
+  it('asks the view when the element is not the paragraph it was given', () => {
+    const editor = makeEditor()
+    const { view } = editor
+    const para = view.state.doc.firstChild!
+    const stray = document.createElement('p')
+    expect(domAtWithin(view, para, 0, stray)(2)).toEqual(view.domAtPos(2))
+  })
+})
+
 describe('DeferredMeasure', () => {
   afterEach(() => vi.useRealTimers())
 
@@ -625,5 +717,107 @@ describe('DeferredMeasure', () => {
     vi.advanceTimersByTime(EDIT_MEASURE_DELAY_MS * 2)
     expect(a).toHaveBeenCalledTimes(1)
     expect(b).not.toHaveBeenCalled()
+  })
+})
+
+describe('a measurement that reads the lines as they stand', () => {
+  it('leaves the inline page gaps shown', () => {
+    const el = document.createElement('p')
+    const gap = document.createElement('span')
+    gap.className = 'page-gap page-gap-inline'
+    gap.style.display = 'inline-block'
+    el.appendChild(gap)
+    sized(el, () => ({ width: 100, height: 10 }))
+    const cache = new SettledParagraphCache<number[]>(shiftAll, undefined, false)
+    const seen: string[] = []
+    const measure = () => {
+      seen.push(gap.style.display)
+      return [0]
+    }
+    cache.measureAll(fakeView(el), [{ node: {} as ProseMirrorNode, pos: 0 }], measure)
+    cache.measure(fakeView(el), {} as ProseMirrorNode, 0, measure)
+    expect(seen).toEqual(['inline-block', 'inline-block'])
+  })
+})
+
+describe('structureGeneration', () => {
+  it('stands still while one paragraph is typed in and moves with any other edit', () => {
+    const editor = makeEditor()
+    const typed = editor.state.tr.insertText('x', 2)
+    noteFloatTransaction(typed)
+    editor.view.dispatch(typed)
+    const before = structureGeneration()
+    const more = editor.state.tr.insertText('y', 2)
+    noteFloatTransaction(more)
+    editor.view.dispatch(more)
+    expect(structureGeneration()).toBe(before)
+    const split = editor.state.tr.split(2)
+    noteFloatTransaction(split)
+    editor.view.dispatch(split)
+    expect(structureGeneration()).toBe(before + 1)
+  })
+})
+
+describe('rounds counted while a tail streamed', () => {
+  it('do not cut short a paragraph whose box moved once the tail has settled', () => {
+    const el = document.createElement('p')
+    let height = 20
+    sized(el, () => ({ width: 400, height }))
+    const view = fakeView(el)
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const fn = vi.fn<() => number[]>()
+    const node = {} as ProseMirrorNode
+    const passOn = () => {
+      cache.beginPass(view)
+      return cache.measure(view, node, 1, fn)
+    }
+    for (let i = 1; i <= MAX_PARA_ROUNDS; i++) fn.mockReturnValueOnce([i])
+    for (let i = 1; i <= MAX_PARA_ROUNDS; i++) passOn()
+    height = 40
+    cache.restartRounds()
+    fn.mockReturnValueOnce([7]).mockReturnValueOnce([8]).mockReturnValueOnce([8])
+    expect(passOn()).toEqual([7])
+    expect(passOn()).toEqual([8])
+    expect(passOn()).toEqual([8])
+    expect(passOn()).toEqual([8])
+    expect(fn).toHaveBeenCalledTimes(MAX_PARA_ROUNDS + 3)
+  })
+})
+
+describe('paragraphs a late pass re-wraps in place', () => {
+  it('are measured again once the tail has settled; the others keep their results', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: ['plain words', 'tab\there'].map((text) => ({
+          type: 'docParagraph',
+          content: [{ type: 'text', text }],
+        })),
+      },
+    })
+    liveEditors.push(editor)
+    const { view } = editor
+    const cache = new SettledParagraphCache<number[]>(shiftAll, () => true)
+    const paras: Array<{ node: ProseMirrorNode; pos: number }> = []
+    view.state.doc.descendants((node, pos) => {
+      if (node.isTextblock) paras.push({ node, pos })
+      return !node.isTextblock
+    })
+    for (const el of Array.from(view.dom.children))
+      sized(el as HTMLElement, () => ({ width: 400, height: 20 }))
+    const measured: string[] = []
+    const pass = () =>
+      cache.measureAll(view, paras, (para) => {
+        measured.push(para.node.textContent)
+        return []
+      })
+    pass()
+    pass()
+    expect(measured).toEqual(['plain words', 'tab\there'])
+    expect(cache.forgetLateRewrapped(view.state.doc)).toEqual([paras[1].node])
+    pass()
+    expect(measured).toEqual(['plain words', 'tab\there', 'tab\there'])
   })
 })

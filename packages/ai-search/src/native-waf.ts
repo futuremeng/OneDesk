@@ -4,7 +4,7 @@ type Fetcher = (url: string, init: RequestInit) => Promise<Response>
 export function nativeWafHosts(env: NodeJS.ProcessEnv = process.env): Set<string> {
   const hosts = new Set<string>()
   try {
-    hosts.add(new URL(env.GSK_BASE_URL || 'https://onedesk.jiulu.ltd').hostname)
+    hosts.add(new URL(env.ONEDESK_BASE_URL || 'https://onedesk.jiulu.ltd').hostname)
   } catch {
     hosts.add('onedesk.jiulu.ltd')
   }

@@ -87,12 +87,12 @@ function electronCompatArgs(): string[] {
 
 /**
  * API key for OneDesk LLM proxy / tool_cli auth; '' when not logged in.
- * Priority: explicit GSK_API_KEY env → OneDesk's own login.
+ * Priority: explicit ONEDESK_API_KEY env → OneDesk's own login.
  * Never borrow the shared CLI login: it can belong to another app or account,
  * and must not silently undo OneDesk sign-out.
  */
 export function onedeskCliApiKey(): string {
-  const env = process.env.GSK_API_KEY
+  const env = process.env.ONEDESK_API_KEY
   if (env && !rejectedKeys.has(env)) return env
   const own = onedeskApiKey()
   return own && !rejectedKeys.has(own) ? own : ''
@@ -220,8 +220,14 @@ export { setOneDeskProxyUrl, onedeskProxyUrl } from './shared'
  * http(s):// proxies are forwarded; undici's env proxy cannot speak SOCKS.
  */
 export function onedeskChildEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...base, ELECTRON_RUN_AS_NODE: '1' }
-  const proxy = [
+  const env: NodeJS.ProcessEnv = {
+    ...base,
+    ELECTRON_RUN_AS_NODE: '1',
+    // the bundled CLI would otherwise run `npm install -g` on itself, in a console window on Windows
+    ONEDESK_NO_AUTO_UPDATE: '1',
+  }
+
+  const env: NodeJS.ProcessEnv = { ...base, ELECTRON_RUN_AS_NODE: '1' }  const proxy = [
     onedeskProxyUrl(),
     base.HTTPS_PROXY,
     base.https_proxy,
@@ -392,7 +398,7 @@ function runOneDeskOnce(
         maxBuffer: MAX_BUFFER,
         env: {
           ...onedeskChildEnv(),
-          GSK_API_KEY: key,
+          ONEDESK_API_KEY: key,
         },
         ...(signal ? { signal } : {}),
       },

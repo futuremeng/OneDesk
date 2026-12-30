@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -124,11 +124,8 @@ const pictureXml = async (page: Page, pptx: string): Promise<string> => {
  */
 async function openPictureControl(page: Page, group: string, label: string): Promise<void> {
   const control = page.locator(`.ribbon-body button[aria-label="${label}"]`).first()
-  const folded = page.locator(
-    `.ribbon-body [data-rbgroup="${group}"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big`,
-  )
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.first().click({ timeout: 15_000 })
+  const folded = page.locator(`.ribbon-body [data-ribbon-group="${group}"] > button.rb-group-fold`)
+  await revealInGroup(control.first(), folded.first())
   await control.click({ timeout: 15_000 })
 }
 
@@ -383,7 +380,10 @@ test('Picture Quality ▾ opens Compress Pictures; Picture Border is No Outline,
     await quality.first().click(pick)
     const dialog = page.getByRole('dialog', { name: 'Compress Pictures' })
     await expect(dialog).toBeVisible(pick)
-    await expect(dialog.locator('select option')).toHaveText([
+    const ppi = dialog.getByRole('button', { name: 'Picture Quality', exact: true })
+    await expect(ppi).toHaveAttribute('data-value', '0')
+    await ppi.click(pick)
+    await expect(dialog.getByRole('option')).toHaveText([
       'High Fidelity (Maximum ppi)',
       'HD (330 ppi)',
       'Print (220 ppi)',
@@ -391,11 +391,13 @@ test('Picture Quality ▾ opens Compress Pictures; Picture Border is No Outline,
       'Email (96 ppi)',
       'Use Original Quality',
     ])
-    await expect(dialog.locator('select')).toHaveValue('0')
+    await dialog.getByRole('option').first().click(pick)
+    await expect(ppi).toHaveAttribute('data-value', '0')
     await expect(
       dialog.getByText('Compress pictures to reduce the size of this file.'),
     ).toBeVisible()
-    await expect(dialog.locator('legend')).toHaveText(['Compression Options', 'Apply to:'])
+    await expect(dialog.locator('h3')).toHaveText(['Compression Options'])
+    await expect(dialog.getByRole('radiogroup', { name: 'Apply to' })).toBeVisible()
     await expect(dialog.getByLabel('Delete cropped areas of pictures')).toBeChecked()
     await expect(dialog.getByLabel('All pictures in this file')).toBeChecked()
     // a 4x3 pixel image has nothing to give up

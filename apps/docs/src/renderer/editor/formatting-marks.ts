@@ -5,14 +5,18 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { t } from '../i18n/locale'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
+import { HfMarkLayer } from './hf-marks'
+import { SpaceMarkLayer } from './space-marks'
 
 /**
  * Word's formatting marks for breaks (Home > ¶). The pilcrow itself is CSS;
  * these are DOM widgets: a chip at a w:br page/column break, an arrow at a
  * line / text-wrapping break, and a section-break chip on the last line of
  * every section-ending paragraph (labelled with how the NEXT section starts,
- * as Word does). Screen only: the html export lifts .show-marks and print
- * hides the widgets.
+ * as Word does). A non-breaking space gets Word's ° drawn over it, an ordinary
+ * space its dot (space-marks.ts); headers and footers get theirs drawn over
+ * them (hf-marks.ts). Screen only: the html export lifts
+ * .show-marks and print hides the widgets.
  */
 export interface FormattingMarksMeta {
   on: boolean
@@ -100,10 +104,24 @@ const glyph = (cls: string) => () => {
   return span
 }
 
+const NBSP = '\u00a0'
+
+/** a text node carrying a non-breaking space, which shows Word's ° with the marks on */
+const hasNbsp = (node: PmNode): boolean => node.isText && !!node.text?.includes(NBSP)
+
 function build(doc: PmNode, meta: FormattingMarksMeta): DecorationSet {
   if (!meta.on) return DecorationSet.empty
   const decos: Decoration[] = []
   doc.descendants((node, pos) => {
+    // non-breaking spaces (onedesk#2809): the character itself carries the
+    // mark, drawn over it (CSS), so the text keeps its advance
+    if (node.isText) {
+      const text = node.text ?? ''
+      for (let i = text.indexOf(NBSP); i !== -1; i = text.indexOf(NBSP, i + 1)) {
+        decos.push(Decoration.inline(pos + i, pos + i + 1, { class: 'doc-fmt-nbsp' }))
+      }
+      return false
+    }
     if (node.type.name === 'hardBreak') {
       if (node.attrs.mathBreak) return false
       const widget = node.attrs.pageBreak
@@ -158,6 +176,7 @@ export const FormattingMarksExtension = Extension.create({
             const mapped = old.decos.map(tr.mapping, tr.doc)
             const marked = (n: PmNode) =>
               n.type.name === 'hardBreak' ||
+              hasNbsp(n) ||
               (typeof n.attrs.docxIndex === 'number' && old.meta.breaks.has(n.attrs.docxIndex))
             return touchedNeedsRecompute(tr, touched, mapped, (node) => containsNode(node, marked))
               ? { meta: old.meta, decos: build(tr.doc, old.meta) }
@@ -181,16 +200,21 @@ export const FormattingMarksExtension = Extension.create({
           const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
           ro?.observe(view.dom)
           schedule()
+          const spaces = new SpaceMarkLayer(view)
+          const hf = new HfMarkLayer(view)
           return {
             update(v, prev) {
-              if (
-                v.state.doc !== prev.doc ||
-                formattingMarksPluginKey.getState(v.state) !==
-                  formattingMarksPluginKey.getState(prev)
-              )
+              const state = formattingMarksPluginKey.getState(v.state)
+              // Draft turns the plugin on for its break rules alone
+              const marks = !!state?.meta.on && !!v.dom.closest('.show-marks')
+              spaces.setActive(marks)
+              hf.setActive(marks)
+              if (v.state.doc !== prev.doc || state !== formattingMarksPluginKey.getState(prev))
                 schedule()
             },
             destroy() {
+              spaces.destroy()
+              hf.destroy()
               ro?.disconnect()
               if (frame) cancelAnimationFrame(frame)
             },

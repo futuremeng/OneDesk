@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { paintedBlockBottom } from '../editor/column-layout'
 import { PAGE_TURN_SEL } from '../editor/pagination-gaps'
 import { pagePaperEdges, pageReaderShadow, type PageCut } from '../pagination-cuts'
 import type { Editor } from '@tiptap/core'
@@ -41,6 +42,35 @@ export function snapshotPages(
   zoom: number,
   cuts?: readonly PageCut[],
 ): ThumbSnapshot | null {
+  const frames = pageFrames(pm, zoom, cuts)
+  if (!frames) return null
+  const { wrapRect, docZoom, pageW, pages } = frames
+  const blocks: ThumbBlock[] = []
+  for (const el of Array.from(pm.children) as HTMLElement[]) {
+    const r = el.getBoundingClientRect()
+    const height = paintedBlockBottom(el, r) - r.top
+    if (height === 0 || r.width === 0) continue
+    blocks.push({
+      el,
+      top: (r.top - wrapRect.top) / zoom,
+      left: (r.left - wrapRect.left) / zoom,
+      width: r.width / zoom,
+      height: height / zoom,
+    })
+  }
+  const vars = (docZoom.getAttribute('style') ?? '')
+    .split(';')
+    .filter((d) => d.trim().startsWith('--'))
+    .join(';')
+  return { pageW, pages, blocks, vars }
+}
+
+/** The papers alone, in canvas coordinates from the top of `.page-wrap`: no block is measured. */
+export function pageFrames(
+  pm: HTMLElement,
+  zoom: number,
+  cuts?: readonly PageCut[],
+): { wrapRect: DOMRect; docZoom: HTMLElement; pageW: number; pages: ThumbPage[] } | null {
   const wrap = pm.closest<HTMLElement>('.page-wrap')
   const docZoom = wrap?.closest<HTMLElement>('.doc-zoom')
   if (!wrap || !docZoom || zoom <= 0) return null
@@ -95,23 +125,7 @@ export function snapshotPages(
       if (off) pageReaderShadow.report('thumbPages', dom.length, pages.length, off)
     }
   } else pages = fromDom()
-  const blocks: ThumbBlock[] = []
-  for (const el of Array.from(pm.children) as HTMLElement[]) {
-    const r = el.getBoundingClientRect()
-    if (r.height === 0 || r.width === 0) continue
-    blocks.push({
-      el,
-      top: (r.top - wrapRect.top) / zoom,
-      left: (r.left - wrapRect.left) / zoom,
-      width: r.width / zoom,
-      height: r.height / zoom,
-    })
-  }
-  const vars = (docZoom.getAttribute('style') ?? '')
-    .split(';')
-    .filter((d) => d.trim().startsWith('--'))
-    .join(';')
-  return { pageW, pages, blocks, vars }
+  return { wrapRect, docZoom, pageW, pages }
 }
 
 /** index of the page whose paper contains canvas y */

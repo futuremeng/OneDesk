@@ -33,6 +33,7 @@ interface FakeWebContents {
   reload: ReturnType<typeof vi.fn>
   focus: ReturnType<typeof vi.fn>
   isDestroyed: ReturnType<typeof vi.fn>
+  isCrashed: ReturnType<typeof vi.fn>
   listeners: Map<string, () => void>
 }
 
@@ -58,6 +59,7 @@ function makeFakeView(): FakeView {
       reload: vi.fn(),
       focus: vi.fn(),
       isDestroyed: vi.fn(() => false),
+      isCrashed: vi.fn(() => false),
     },
     setVisible: vi.fn(),
     setBounds: vi.fn(),
@@ -82,6 +84,7 @@ vi.mock('electron', () => ({
       close: () => {},
       reload: () => {},
       isDestroyed: () => false,
+      isCrashed: () => false,
     }
     setBounds = () => {}
     setVisible = () => {}
@@ -282,6 +285,16 @@ describe('opening tabs', () => {
     expect(manager.list().filter((t) => t.kind === 'help')).toHaveLength(1)
   })
 
+  it('drops a tab whose renderer died while its close prompt was still waiting', () => {
+    docsQueryDirty.mockImplementation(() => new Promise(() => {}))
+    const id = manager.openDocsTab()
+    void manager.closeTab(id)
+    expect(manager.closeTabWithoutPrompt(id)).toBe(false)
+    expect(manager.closeDeadTab(id)).toBe(true)
+    expect(manager.list().some((t) => t.id === id)).toBe(false)
+    expect(manager.closeDeadTab(id)).toBe(false)
+  })
+
   it('opens a docs tab, activates it, and attaches its view to the window', () => {
     const id = manager.openDocsTab()
     const tabs = manager.list()
@@ -354,6 +367,63 @@ describe('opening tabs', () => {
     expect(markDocsNewBlank).toHaveBeenCalledTimes(1)
     manager.openSheetsTab(undefined, { newBlank: true })
     expect(setSheetsNewBlank).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('new documents that have no file yet', () => {
+  const titles = (): string[] =>
+    manager
+      .list()
+      .filter((tab) => tab.id !== 'home')
+      .map((tab) => tab.title)
+
+  it('numbers the later ones of a kind, so no two tabs read the same', () => {
+    manager.openDocsTab()
+    manager.openDocsTab()
+    manager.openDocsTab()
+    expect(titles()).toEqual(['OneDesk Docs', 'OneDesk Docs 2', 'OneDesk Docs 3'])
+  })
+
+  it('counts each kind on its own', () => {
+    manager.openDocsTab()
+    manager.openSlidesTab()
+    manager.openDocsTab()
+    manager.openSlidesTab()
+    expect(titles()).toEqual(['OneDesk Docs', 'AI Slides', 'OneDesk Docs 2', 'AI Slides 2'])
+  })
+
+  it('gives a closed tab’s number to the next new document, and never one in use', () => {
+    manager.openDocsTab()
+    const second = manager.openDocsTab()
+    manager.openDocsTab()
+    manager.closeTabWithoutPrompt(second)
+    manager.openDocsTab()
+    expect(titles()).toEqual(['OneDesk Docs', 'OneDesk Docs 3', 'OneDesk Docs 2'])
+    manager.openDocsTab()
+    expect(titles().at(-1)).toBe('OneDesk Docs 4')
+  })
+
+  it('leaves a document opened from a file with the file’s name', () => {
+    manager.openDocsTab()
+    manager.openDocsTab('/tmp/report.docx')
+    manager.openDocsTab()
+    expect(titles()).toEqual(['OneDesk Docs', 'report.docx', 'OneDesk Docs 2'])
+  })
+
+  it('uses the name in the interface language when the shell supplies one', () => {
+    const localized = new TabManager(
+      shellWindow as never,
+      () => onChanged(),
+      (kind) => applyMenuFor(kind),
+      (kind) => (kind === 'docs' ? 'Unbenanntes Dokument' : 'Unbenannt'),
+    )
+    localized.openDocsTab()
+    localized.openDocsTab()
+    expect(localized.list().map((tab) => tab.title)).toEqual([
+      'OneDesk',
+      'Unbenanntes Dokument',
+      'Unbenanntes Dokument 2',
+    ])
   })
 })
 
@@ -928,6 +998,15 @@ describe('file path bookkeeping', () => {
     expect(tab?.title).toBe('two' + c.file.slice(c.file.lastIndexOf('.')))
   })
 
+  it('titles an imported Visio drawing without its extension, through a rename too', () => {
+    manager.openWhiteboardTab('/tmp/flow.vsdx')
+    const tab = () => manager.list().find((t) => t.id === 't1')
+    expect(tab()).toMatchObject({ title: 'flow', filePath: '/tmp/flow.vsdx' })
+    expect(manager.findWhiteboardTabByPath('/tmp/flow.vsdx')).toBe('t1')
+    manager.renameTabFile('/tmp/flow.vsdx', '/tmp/process.vsdx')
+    expect(tab()).toMatchObject({ title: 'process', filePath: '/tmp/process.vsdx' })
+  })
+
   it('never claims the home tab, which has no file on disk', () => {
     const before = manager.list().map((t) => ({ id: t.id, title: t.title, filePath: t.filePath }))
     expect(before.some((t) => t.id === 'home')).toBe(true)
@@ -1201,6 +1280,34 @@ describe('tab sleep (background renderers released to free memory)', () => {
     expect(list.find((t) => t.id === c)?.active).toBe(true)
   })
 
+  it('leaves a crashed background tab for recovery without querying its renderer', async () => {
+    const crashed = openDocs('/crashed.docx')
+    const background = openDocs('/background.docx')
+    openDocs('/active.docx')
+    const view = createDocsView.mock.results[0]!.value as FakeView
+    view.webContents.isCrashed.mockReturnValue(true)
+
+    const slept = await manager.sleepIdleTabs({ maxLiveTabs: 1, idleMs: 0 })
+    expect(docsQueryDirty).not.toHaveBeenCalledWith(view.webContents)
+    expect(slept).toEqual([background])
+    expect(view.webContents.close).not.toHaveBeenCalled()
+    expect(manager.list().find((tab) => tab.id === crashed)?.dormant).toBeUndefined()
+  })
+
+  it('leaves a tab for recovery if its renderer crashes during the dirty query', async () => {
+    const background = openDocs('/background.docx')
+    openDocs('/active.docx')
+    const view = createDocsView.mock.results[0]!.value as FakeView
+    docsQueryDirty.mockImplementationOnce(async () => {
+      view.webContents.isCrashed.mockReturnValue(true)
+      return false
+    })
+
+    expect(await manager.sleepTab(background)).toBe(false)
+    expect(view.webContents.close).not.toHaveBeenCalled()
+    expect(manager.list().find((tab) => tab.id === background)?.dormant).toBeUndefined()
+  })
+
   it('leaves everything alone while the live count is within the cap', async () => {
     openDocs('/a.docx')
     openDocs('/b.docx')
@@ -1339,5 +1446,69 @@ describe('tab sleep (background renderers released to free memory)', () => {
     await manager.closeTab(a)
     expect(docsQueryDirty).not.toHaveBeenCalled()
     expect(manager.list().some((t) => t.id === a)).toBe(false)
+  })
+})
+
+describe('deferred reveal for dragged-in Docs files (#3457)', () => {
+  it('keeps the previous view visible until the renderer reports its first paint', () => {
+    const first = manager.openDocsTab('/first.docx')
+    const firstView = lastCreatedView(createDocsView)
+    firstView.setVisible.mockClear()
+
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    expect(manager.list().find((t) => t.id === second)).toMatchObject({
+      active: true,
+      loading: true,
+      filePath: '/second.docx',
+    })
+    // neither view was hidden/shown by activation yet: the previous one stays on screen
+    expect(firstView.setVisible).not.toHaveBeenCalledWith(false)
+    expect(secondView.setVisible).not.toHaveBeenCalledWith(true)
+
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(firstView.setVisible).toHaveBeenLastCalledWith(false)
+    expect(secondView.setVisible).toHaveBeenLastCalledWith(true)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    expect(manager.list().find((t) => t.id === first)?.active).toBe(false)
+  })
+
+  it('cancels a pending reveal when the user switches away', () => {
+    const first = manager.openDocsTab('/first.docx')
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    manager.activateTab(first)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(manager.list().find((t) => t.id === first)?.active).toBe(true)
+  })
+
+  it('cancels the earlier reveal when two Docs files are dropped together', () => {
+    vi.useFakeTimers()
+    try {
+      const first = manager.openDocsTab('/first.docx', { deferReveal: true })
+      const firstView = lastCreatedView(createDocsView)
+      const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+      const secondView = lastCreatedView(createDocsView)
+
+      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
+      expect(manager.list().find((t) => t.id === second)).toMatchObject({
+        active: true,
+        loading: true,
+      })
+      // only the newest drop's fallback timer stays armed
+      expect(vi.getTimerCount()).toBe(1)
+
+      manager.revealReadyTab(firstView.webContents.id)
+      expect(manager.list().find((t) => t.id === second)?.active).toBe(true)
+
+      manager.revealReadyTab(secondView.webContents.id)
+      expect(manager.list().find((t) => t.id === second)).toMatchObject({ active: true })
+      expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+      vi.advanceTimersByTime(9000)
+      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

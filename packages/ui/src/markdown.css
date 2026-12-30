@@ -12,7 +12,7 @@
 .ai-md-table td {
   border: 1px solid var(--border);
   padding: 4px 10px;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 .ai-md-table th {
@@ -36,4 +36,13 @@
   color: inherit;
   font-size: inherit;
   white-space: pre;
+}
+.ai-md-math-display {
+  display: block;
+  margin: 0 0 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.ai-md-math-display .katex-display {
+  margin: 0;
 }

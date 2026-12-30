@@ -18,11 +18,12 @@ test.describe('html editor', () => {
       await expect(editorTab).toHaveClass(/active/)
 
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       await expect(editorPage.locator('.preview-frame')).toBeVisible()
       // blank document: the AI panel offers the design / write intent cards and swaps its starters
       const copilot = editorPage.locator('.copilot')
-      if (!(await copilot.isVisible())) await editorPage.locator('.ai-rail').click()
+      // collapsed, the panel leaves no rail: the ribbon's OneDesk AI button opens it
+      if (!(await copilot.isVisible())) await editorPage.locator('.ribbon .ai-entry').click()
       const cards = copilot.getByRole('radio')
       await expect(cards).toHaveCount(2)
       await expect(cards.first()).toHaveAttribute('aria-checked', 'true')
@@ -59,7 +60,7 @@ test.describe('html editor', () => {
       await expect(editorTab).toContainText('page.html')
 
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       // preview is the default view; the source pane is shown on demand
       await expect(editorPage.locator('.pane-source')).toBeHidden()
       await editorPage.locator('.rb-view', { hasText: /Split/ }).click()
@@ -173,14 +174,104 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       await editorPage.locator('.rb-view', { hasText: /Source/ }).click()
       await editorPage.locator('.source-editor .cm-content').click()
+      // what the page saw of the save, for a failure: this case fails now and then on Linux
+      // runners only, with no save status at all
+      const pageErrors: string[] = []
+      editorPage.on('pageerror', (err) => pageErrors.push(err.message))
+      editorPage.on('console', (msg) => {
+        if (msg.type() === 'error') pageErrors.push(msg.text())
+      })
+      await editorPage.evaluate(() => {
+        const seen: string[] = []
+        ;(window as unknown as { __saveSeen: string[] }).__saveSeen = seen
+        const at = () => `${Math.round(performance.now())}ms`
+        window.addEventListener(
+          'keydown',
+          (e) =>
+            seen.push(`${at()} key ${e.ctrlKey ? 'Ctrl+' : ''}${e.metaKey ? 'Meta+' : ''}${e.key}`),
+          true,
+        )
+        const bar = document.querySelector('.status-right')
+        const read = () => seen.push(`${at()} status "${bar?.textContent ?? ''}"`)
+        if (bar)
+          new MutationObserver(read).observe(bar, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          })
+        read()
+      })
       await editorPage.keyboard.press('ControlOrMeta+s')
-      await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      const saved = expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      await saved.catch(async (err: Error) => {
+        const state = await editorPage.evaluate(() => ({
+          seen: (window as unknown as { __saveSeen: string[] }).__saveSeen,
+          focused: document.hasFocus(),
+          active: `${document.activeElement?.tagName}.${document.activeElement?.className}`,
+          bars: [...document.querySelectorAll('.status-bar, [class*="notice"]')].map(
+            (el) => `${el.className}: ${el.textContent}`,
+          ),
+        }))
+        const onDisk = (await readFile(htmlPath, 'utf8')) === source ? 'unchanged' : 'changed'
+        err.message += `\nfile ${onDisk}; page errors ${JSON.stringify(pageErrors)}; ${JSON.stringify(state)}`
+        throw err
+      })
       expect(await readFile(htmlPath, 'utf8')).toBe(source)
     } finally {
       await closeAndSaveVideo(launched, 'html-identity-save')
+    }
+  })
+
+  test('Source view takes the keyboard back from the preview it hides', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'onedesk-html-'))
+    const htmlPath = join(dir, 'focus.html')
+    await writeFile(htmlPath, '<html><body><p>Body.</p></body></html>\n')
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'html-source-focus',
+      openFile: htmlPath,
+    })
+    try {
+      const editorPage = await waitForPageWithUrl(launched.app, '://html/')
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
+      const view = (name: RegExp) => editorPage.locator('.rb-view', { hasText: name })
+      const content = editorPage.locator('.source-editor .cm-content')
+      const text = editorPage.frameLocator('.preview-frame').locator('p')
+
+      // the reader clicked into the page, then picked Source
+      await view(/Preview/).click()
+      await text.click()
+      await expect(editorPage.locator('.preview-frame')).toBeFocused()
+      await view(/Source/).click()
+      await expect(content).toBeFocused()
+      await editorPage.keyboard.type('first')
+      await editorPage.keyboard.press('ControlOrMeta+s')
+      await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      // typed in front of the element picked in the preview, not over it
+      expect(await readFile(htmlPath, 'utf8')).toContain('first<p>Body.</p>')
+
+      // a click right after the switch, where the preview was a moment ago
+      await view(/Preview/).click()
+      await expect(text).toBeVisible()
+      const box = (await editorPage.locator('.preview-frame').boundingBox())!
+      await view(/Source/).click({ noWaitAfter: true })
+      await editorPage.mouse.click(box.x + box.width / 2, box.y + 40)
+      await expect(content).toBeFocused()
+      await editorPage.keyboard.type('second')
+      await editorPage.keyboard.press('ControlOrMeta+s')
+      await expect.poll(() => readFile(htmlPath, 'utf8')).toContain('second')
+      expect(await readFile(htmlPath, 'utf8')).toContain('<p>Body.</p>')
+
+      // text the user selected in the source stays selected when the hidden page takes the focus
+      await editorPage.keyboard.press('ControlOrMeta+a')
+      await editorPage.locator('.preview-frame').evaluate((el) => (el as HTMLElement).focus())
+      await expect(content).toBeFocused()
+      expect(await editorPage.evaluate(() => getSelection()!.toString())).toContain('Body.')
+    } finally {
+      await closeAndSaveVideo(launched, 'html-source-focus')
     }
   })
 
@@ -197,12 +288,25 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       const toggle = editorPage.locator('.ribbon .ai-entry').first()
       // the panel state is remembered; normalize to closed first
       if (await editorPage.locator('.copilot').isVisible()) await toggle.click()
       await expect(editorPage.locator('.copilot')).toBeHidden()
-      await editorPage.locator('.ai-rail').click()
+      // collapsed, the panel leaves no rail behind (its dock takes no width);
+      // the ribbon entry brings it back
+      await expect
+        .poll(async () => (await editorPage.locator('.ai-dock').boundingBox())?.width ?? 0)
+        .toBe(0)
+      await toggle.click()
+      await expect(editorPage.locator('.copilot')).toBeVisible()
+      // with the ⌄ menu open, the glyph half still toggles the panel and takes the menu with it
+      await editorPage.locator('.rb-ai-split .rb-big-split-caret').click()
+      await expect(editorPage.locator('.rb-ai-menu')).toBeVisible()
+      await toggle.click()
+      await expect(editorPage.locator('.rb-ai-menu')).toHaveCount(0)
+      await expect(editorPage.locator('.copilot')).toBeHidden()
+      await toggle.click()
       await expect(editorPage.locator('.copilot')).toBeVisible()
       // the panel's right border is the divider to the canvas: it must not be clipped by the dock
       await expect
@@ -245,24 +349,23 @@ test.describe('html editor', () => {
       await toggle.click()
       await expect(editorPage.locator('.ai-msg-user')).toContainText('Rename the heading')
 
-      // page-wide AI entries: Theme opens a direction menu, a pick sends the instruction
-      // (or parks it in the composer while a run is still busy); Summarize sends right away
-      await editorPage
-        .locator('.ribbon')
-        .getByRole('button', { name: /^Theme$/ })
-        .click()
-      const themeMenu = editorPage.locator('.rb-menu')
+      // page-wide AI actions sit under the OneDesk AI split's ⌄ (as on the Docs ribbon):
+      // Theme flies out its directions, a pick sends the instruction (or parks it in the
+      // composer while a run is still busy); Summarize sends right away
+      const aiCaret = editorPage.locator('.rb-ai-split .rb-big-split-caret')
+      await aiCaret.click()
+      const aiMenu = editorPage.locator('.rb-ai-menu')
+      await aiMenu.getByRole('menuitem', { name: /^Theme$/ }).hover()
+      const themeMenu = editorPage.locator('.rb-submenu')
       await expect(themeMenu.getByRole('menuitem')).toHaveCount(5)
       await themeMenu.getByRole('menuitem', { name: /Minimal/ }).click()
-      await expect(themeMenu).toBeHidden()
+      await expect(aiMenu).toBeHidden()
       const instructionText = async () =>
         (await editorPage.locator('.ai-msg-user').last().textContent()) +
         (await editorPage.locator('.copilot textarea').inputValue())
       await expect.poll(instructionText).toMatch(/Minimal/)
-      await editorPage
-        .locator('.ribbon')
-        .getByRole('button', { name: /^AI Summarize$/ })
-        .click()
+      await aiCaret.click()
+      await aiMenu.getByRole('menuitem', { name: /^AI Summarize$/ }).click()
       await expect.poll(instructionText).toMatch(/Summarize/)
     } finally {
       await closeAndSaveVideo(launched, 'html-ai-panel')
@@ -284,7 +387,7 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       const frame = editorPage.frameLocator('.preview-frame')
       // the breadcrumb is a source-side affordance: it only renders in the split and source views
       await expect(editorPage.locator('.crumbs')).toHaveCount(0)
@@ -402,9 +505,9 @@ test.describe('html editor', () => {
       await float.getByRole('button', { name: /Ask AI/ }).click()
       const askPop = editorPage.locator('.ai-ask-pop')
       await expect(askPop).toBeVisible()
-      await expect(askPop.locator('.ai-ask-pop-sub')).toContainText('<h1>')
+      await expect(askPop).toHaveAttribute('aria-label', /<h1>/)
       await askPop.locator('.ai-ask-pop-input').fill('make it shorter')
-      await askPop.locator('.ai-ask-confirm').click()
+      await askPop.locator('.ai-ask-queue').click()
       await expect(askPop).toBeHidden()
       const queueRow = editorPage.locator('.copilot .ai-queue-row')
       await expect(queueRow).toHaveCount(1)
@@ -418,17 +521,17 @@ test.describe('html editor', () => {
 
       // Present → In this tab hides the editing chrome and links work; Exit returns to Edit
       await editorPage
-        .locator('.ribbon-body')
+        .locator('[data-ribbon-body]')
         .getByRole('button', { name: /Present/ })
         .click()
       await editorPage
         .locator('.rb-menu')
         .getByRole('menuitem', { name: /In this tab/ })
         .click()
-      await expect(editorPage.locator('.ribbon-body')).toBeHidden()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeHidden()
       await expect(editorPage.locator('.present-exit')).toBeVisible()
       await editorPage.locator('.present-exit').click()
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
 
       await editorPage.keyboard.press('ControlOrMeta+s')
       await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
@@ -456,14 +559,20 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       const frame = editorPage.frameLocator('.preview-frame')
       const undoBtn = editorPage.locator('.ribbon').getByRole('button', { name: /^Undo$/ })
       await expect(frame.locator('p.note')).toHaveText('Beta')
       await expect(undoBtn).toBeDisabled()
 
-      // Delete inside the frame removes the element; the frame reloads without it
-      await frame.locator('p.note').click()
+      // Delete inside the frame removes the element; the frame reloads without it.
+      // The host drops a key from the frame until it holds the selection. Right after
+      // the frame has loaded, a click on it can still go to the page around it, so
+      // click until the element is selected.
+      await expect(async () => {
+        await frame.locator('p.note').click()
+        await expect(editorPage.locator('.hx-float')).toBeVisible({ timeout: 2_000 })
+      }).toPass({ timeout: 15_000 })
       await frame.locator('body').press('Delete')
       await expect(frame.locator('p.note')).toHaveCount(0)
       await expect(undoBtn).toBeEnabled()
@@ -549,6 +658,140 @@ test.describe('html editor', () => {
       expect(await readFile(htmlPath, 'utf8')).toBe(source.replaceAll(/alpha/gi, 'omega'))
     } finally {
       await closeAndSaveVideo(launched, 'html-find-replace')
+    }
+  })
+
+  test('Ctrl+F inside the preview opens Find and hands its field the keyboard', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'onedesk-html-'))
+    const htmlPath = join(dir, 'find-preview.html')
+    await writeFile(
+      htmlPath,
+      '<!doctype html>\n<html>\n<body>\n<h1>Alpha</h1>\n<p class="note">alpha and alpha</p>\n</body>\n</html>\n',
+    )
+
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'html-find-from-preview',
+      openFile: htmlPath,
+    })
+    const { app } = launched
+    try {
+      const editorPage = await waitForPageWithUrl(app, '://html/')
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
+      const previewFrame = editorPage.locator('.preview-frame')
+      const frame = editorPage.frameLocator('.preview-frame')
+      const panel = editorPage.locator('.find-panel')
+      const query = panel.locator('.find-input').first()
+      await expect(frame.locator('p.note')).toHaveText('alpha and alpha')
+
+      // Click into the page. Right after the frame has loaded, a click on it can still go to
+      // the page around it, so click until the element is selected.
+      await expect(async () => {
+        await frame.locator('p.note').click()
+        await expect(editorPage.locator('.hx-float')).toBeVisible({ timeout: 2_000 })
+      }).toPass({ timeout: 15_000 })
+      await expect(previewFrame).toBeFocused()
+      await expect(panel).toHaveCount(0)
+      await expect(editorPage.locator('.pane-source')).toBeHidden()
+
+      await editorPage.keyboard.press('ControlOrMeta+f')
+      await expect(panel).toBeVisible()
+      // the same Find as from the editor: the source pane comes on screen for the hits
+      await expect(editorPage.locator('.pane-source')).toBeVisible()
+      // the keyboard left the page with it: what is typed lands in the field
+      await expect(query).toBeFocused()
+      await editorPage.keyboard.type('alpha')
+      await expect(query).toHaveValue('alpha')
+      await expect(panel.locator('.find-count')).toHaveText('1/3')
+      await expect(frame.locator('p.note')).toHaveText('alpha and alpha')
+
+      // the keyboard back in the page with Find open: the key returns it to the field
+      await previewFrame.evaluate((el) => (el as HTMLElement).focus())
+      await expect(previewFrame).toBeFocused()
+      await editorPage.keyboard.press('ControlOrMeta+f')
+      await expect(query).toBeFocused()
+      await expect(panel).toHaveCount(1)
+      await expect(query).toHaveValue('alpha')
+    } finally {
+      await closeAndSaveVideo(launched, 'html-find-from-preview')
+    }
+  })
+
+  test('Ctrl+F inside the preview opens nothing while a dialog is open', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'onedesk-html-'))
+    const htmlPath = join(dir, 'find-dialog.html')
+    // a drawn picture, so that the crop dialog has pixels to work on
+    const picture =
+      'data:image/svg+xml;base64,' +
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#eee"/><circle cx="160" cy="100" r="60" fill="#c53"/></svg>',
+      ).toString('base64')
+    await writeFile(
+      htmlPath,
+      `<!doctype html>\n<html>\n<body>\n<p>Alpha</p>\n<img src="${picture}" width="320" height="200">\n</body>\n</html>\n`,
+    )
+
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'html-find-preview-dialog',
+      openFile: htmlPath,
+    })
+    const { app } = launched
+    try {
+      const editorPage = await waitForPageWithUrl(app, '://html/')
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
+      const previewFrame = editorPage.locator('.preview-frame')
+      const frame = editorPage.frameLocator('.preview-frame')
+      const panel = editorPage.locator('.find-panel')
+      const dialog = editorPage.getByRole('dialog', { name: /Crop/ })
+      await expect(frame.locator('img')).toBeVisible()
+
+      // pick the picture and open Crop from its toolbar; the first click can come too early
+      await expect(async () => {
+        await frame.locator('img').click({ timeout: 2_000 })
+        await editorPage.locator('.hx-float-btn[aria-label="Crop"]').click({ timeout: 2_000 })
+      }).toPass({ timeout: 15_000 })
+      await expect(dialog).toBeVisible()
+      // once the picture is in, the dialog moves the focus from Cancel to Apply
+      await expect(dialog.locator('.gs-imgdlg-btn.primary')).toBeEnabled()
+      await expect(dialog.locator('.gs-imgdlg-btn').first()).not.toBeFocused()
+
+      const stillClosed = async (): Promise<void> => {
+        // Find opens a frame or two after the key where it opens at all
+        await editorPage.waitForTimeout(400)
+        await expect(panel).toHaveCount(0)
+        await expect(dialog).toBeVisible()
+      }
+      // the Find key as the page under the dialog sees it, wherever the keyboard is
+      const findKeyInPage = (): Promise<void> =>
+        frame.locator('body').evaluate((body, mac) => {
+          body.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'f',
+              metaKey: mac,
+              ctrlKey: !mac,
+              bubbles: true,
+              cancelable: true,
+            }),
+          )
+        }, process.platform === 'darwin')
+
+      // the keyboard in the page under the dialog: the key goes to the frame, and from it to the app
+      await previewFrame.evaluate((el) => (el as HTMLElement).focus())
+      await expect(previewFrame).toBeFocused()
+      await editorPage.keyboard.press('ControlOrMeta+f')
+      await stillClosed()
+      await findKeyInPage()
+      await stillClosed()
+
+      // with the dialog gone, the very same key from the page opens Find
+      await dialog.getByRole('button', { name: /^Cancel$/ }).click()
+      await expect(dialog).toHaveCount(0)
+      await findKeyInPage()
+      await expect(panel).toBeVisible()
+      await expect(panel.locator('.find-input').first()).toBeFocused()
+    } finally {
+      await closeAndSaveVideo(launched, 'html-find-preview-dialog')
     }
   })
 })

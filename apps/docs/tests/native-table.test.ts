@@ -242,6 +242,7 @@ describe('native editable tables', () => {
           fitText: null,
           eaLayout: null,
           lang: null,
+          metricFace: null,
           noProof: null,
           vertAlign: null,
           em: null,
@@ -259,6 +260,7 @@ describe('native editable tables', () => {
           cs: null,
           csBold: null,
           rtl: null,
+          effRtl: null,
           styleId: null,
           rawRPr:
             '<w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="Calibri"/><w:b/><w:color w:val="1F4E78"/></w:rPr>',

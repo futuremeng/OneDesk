@@ -2,10 +2,11 @@ import type { AgentMessage, AgentToolCall, AgentToolDef } from '@onedesk/agent-c
 import { aiFetch } from '../fetch'
 import { httpBodyDetail } from '../http-error'
 import type { AiChatResponse, AiProviderConfig, AiTokenUsage } from '../types'
-import { createStreamWatchdog, type StreamWatchdog } from '../watchdog'
+import { createEndpointWatchdog, type StreamWatchdog } from '../watchdog'
 import {
   endpointUrl,
   jsonBodyInsteadOfSse,
+  OPENAI_REASONING_SIGNATURE_PREFIX,
   parseToolInput,
   readCappedResponseText,
   sseDataEvents,
@@ -28,18 +29,16 @@ import {
  * signature, so the next request can replay it ahead of the function calls.
  */
 
-const REASONING_SIGNATURE_PREFIX = 'oai-rs:'
-
 function reasoningSignature(id: string, encrypted: string): string {
-  return REASONING_SIGNATURE_PREFIX + JSON.stringify({ id, encrypted })
+  return OPENAI_REASONING_SIGNATURE_PREFIX + JSON.stringify({ id, encrypted })
 }
 
 function parseReasoningSignature(
   signature: string | undefined,
 ): { id: string; encrypted: string } | null {
-  if (!signature?.startsWith(REASONING_SIGNATURE_PREFIX)) return null
+  if (!signature?.startsWith(OPENAI_REASONING_SIGNATURE_PREFIX)) return null
   try {
-    const parsed = JSON.parse(signature.slice(REASONING_SIGNATURE_PREFIX.length)) as {
+    const parsed = JSON.parse(signature.slice(OPENAI_REASONING_SIGNATURE_PREFIX.length)) as {
       id?: unknown
       encrypted?: unknown
     }
@@ -261,7 +260,7 @@ export async function streamOpenAiResponses(
   cb: StreamCallbacks,
   options: OpenAiResponsesOptions = {},
 ): Promise<void> {
-  const wd = createStreamWatchdog(cb.signal, undefined, options.idleTimeoutMs)
+  const wd = createEndpointWatchdog(cb.signal, options.idleTimeoutMs, cb.onActivity)
   return wd.guard(() =>
     responsesTurn(baseUrl, config, system, messages, tools, maxTokens, cb, wd, options),
   )

@@ -330,7 +330,9 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       // Review > Compare > Combine Documents… is the same command
       await page.locator('.ribbon-tab', { hasText: /^Review$/ }).click()
       await page
-        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Compare' })
+        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+          hasText: 'Compare',
+        })
         .click()
       await page.locator('.layout-menu button', { hasText: 'Combine Documents…' }).click()
       await page.locator('.cmp-dialog button[name="browse-revised"]').click()
@@ -1219,7 +1221,9 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       // rejected, the column goes and the table is as it was
       await openReviewingPane(page)
       await page
-        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Reject$/ })
+        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+          hasText: /^Reject$/,
+        })
         .click()
       await page
         .locator('[data-rb-panel] button', { hasText: /^Reject All Changes$/ })
@@ -1371,7 +1375,9 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       // rejected, the column goes and the table is as it was, merged cells included
       await openReviewingPane(page)
       await page
-        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Reject$/ })
+        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+          hasText: /^Reject$/,
+        })
         .click()
       await page
         .locator('[data-rb-panel] button', { hasText: /^Reject All Changes$/ })
@@ -1492,7 +1498,9 @@ test.describe('docs Compare Documents and Combine Documents', () => {
 
       await openReviewingPane(page)
       await page
-        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Reject$/ })
+        .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+          hasText: /^Reject$/,
+        })
         .click()
       await page
         .locator('[data-rb-panel] button', { hasText: /^Reject All Changes$/ })

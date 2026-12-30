@@ -5,13 +5,16 @@ export const tr = {
   aiEmptyDraftBody1: 'Konuyu ve ana noktaları anlatın ya da referans malzemesini yapıştırın;',
   aiEmptyDraftBody2: 'yapay zekâ ilk taslağı doğrudan sayfaya yazar.',
   aiStarterSummarize: 'Bu belgenin ana noktalarını özetle',
-  aiStarterPolishAll: 'Belgenin tamamını daha profesyonel bir üslupla düzelt',
-  aiStarterContinue: 'Belgenin kaldığı yerden yazmaya devam et',
-  aiStarterFillTemplate: 'Bu belgedeki yer tutucuları bul ve doldur',
+  aiStarterPolishAll: 'Üslubu daha profesyonel yap',
+  aiStarterContinue: 'Yazmaya sondan devam et',
+  aiStarterFillTemplate: 'Yer tutucuları doldur',
   aiOneDeskLoginBtn: "OneDesk'a giriş yap",
   aiOneDeskLoginOk: 'OneDesk’a giriş yapıldı',
   aiPanelTitle: 'OneDesk',
-  aiOpenAssistant: 'Yapay zekâ asistanını aç',
+
+  aiStarterPolishAll: 'Belgenin tamamını daha profesyonel bir üslupla düzelt',
+  aiStarterContinue: 'Belgenin kaldığı yerden yazmaya devam et',
+  aiStarterFillTemplate: 'Bu belgedeki yer tutucuları bul ve doldur',  aiOpenAssistant: 'Yapay zekâ asistanını aç',
   aiSummarizeBtn: 'AI Özetle',
   aiSummarizePrompt: 'Bu belgenin ana içeriğini ve önemli noktalarını özetle',
   aiPolishBtn: 'AI Düzelt',
@@ -21,6 +24,12 @@ export const tr = {
   aiScopeSelectionTip:
     'Yeniden yazma istekleri varsayılan olarak seçime uygulanır; önizlemek için tıklayın',
   aiScopeClearTitle: 'Seçim kapsamını temizle',
+  aiScopeOnly: 'Yalnızca seçim',
+  aiScopeOnlyOnTitle:
+    'Yalnızca seçim açık: yalnızca seçim gönderilir, belgenin geri kalanı ve önceki mesajlar gönderilmez ve yalnızca seçim değiştirilebilir',
+  aiScopeOnlyOffTitle:
+    'Yalnızca seçimi gönder: belgenin geri kalanı ve önceki mesajlar olmadan; değişiklikler seçimin içinde kalır',
+  aiScopeOnlyQuote: 'Yalnızca seçim: {words} sözcük',
   aiAskBtn: "AI'ya Sor",
   aiAskTitle: "Seçim hakkında AI'ya sor",
   aiAskEditTitle: 'Sıradaki bu talimatı düzenle',
@@ -28,6 +37,9 @@ export const tr = {
   aiAskSendNow: 'Şimdi gönder',
   aiAskQueue: 'Sıraya ekle',
   aiAskUpdate: 'Güncelle',
+  aiAskPolish: 'İyileştir',
+  aiAskShorten: 'Kısalt',
+  aiAskExpand: 'Genişlet',
   aiChipPolish: 'Bu bölümü düzelt',
   aiChipShorten: 'Bu bölümü daha kısa ve öz yap',
   aiChipExpand: 'Bu bölümü genişlet',
@@ -67,7 +79,7 @@ export const tr = {
   aiSwitchModelTitle: 'AI modelini değiştir',
   aiNewChatTitle: 'Yeni sohbet',
   aiCollapseTitle: 'Paneli daralt',
-  aiHistorySep: '—— Önceki konuşma ——',
+  aiHistorySep: 'Önceki konuşma',
   aiEmptyTitle: 'Yazmanıza ve düzenlemenize yapay zekâ yardım etsin',
   aiEmptyBody1: 'Bir talimat verin ya da sadece bir soru sorun;',
   aiEmptyBody2: 'metin seçiliyken yeniden yazma komutları seçime uygulanır.',
@@ -84,6 +96,8 @@ export const tr = {
   aiRegenerateTitle: 'Yeniden oluştur',
   aiSnapshotsTitle: 'Anlık görüntüler',
   aiRollback: 'Geri al',
+  aiRolledBack: 'Değişiklikler geri alındı',
+  aiRollbackUndo: 'Yeniden uygula',
   aiScopeSelected: '{count} paragraf seçildi',
   aiScopeEmptyDoc: 'Boş belge',
   aiScopeCursor: 'İmleçte',
@@ -100,11 +114,14 @@ export const tr = {
   aiTrackOnTitle:
     'Değişiklikleri izleme açık: AI içerik düzenlemeleri düzeltme olarak işaretlenir (eklemeler altı çizili, silmeler üstü çizili); Gözden Geçir sekmesinden kabul edin veya reddedin',
   aiTrackOffTitle:
-    'Değişiklikleri izleme kapalı: AI düzenlemeleri hemen uygulanır (anlık görüntülerle yine de geri alabilirsiniz)',
+    'Değişiklikleri izleme kapalı: AI düzenlemeleri hemen uygulanır (yanıtın altından yine de geri alabilirsiniz)',
   aiRevisionBarTitle: 'Düzeltmeler',
   aiRevisionCount: '{count} bekleyen değişiklik',
+  aiRevisionKindReplace: 'Değiştirildi',
+  aiRevisionKindInsert: 'Eklendi',
   aiRevisionRejectAll: 'Tümünü reddet',
   aiRevisionAcceptAll: 'Tümünü kabul et',
+
   aiProofreadProgress: 'Yazım denetimi · {total} paragraftan {done}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -136,8 +153,7 @@ export const tr = {
   aiRevTypeNumeral: 'Sayılar',
   aiRevTypeQuantityUnit: 'Birimler',
   aiRevTypeSerialNo: 'Numaralandırma',
-  aiRevTypeOther: 'Diğer',
-  aiTurnLimit:
+  aiRevTypeOther: 'Diğer',  aiTurnLimit:
     'Bu görev tüm adımlar tamamlanmadan duraklatıldı. Tamamlanan düzenlemeler korunur; kalan işi bitirmek için Devam et seçeneğini seçin.',
   aiStopped: '(Durduruldu)',
   aiNoReply: 'AI içerik döndürmedi.',
@@ -185,6 +201,7 @@ export const tr = {
   aiPartialAdopt: 'Tut',
   aiPartialDiscard: 'At',
   aiSumProtectedBlocked: 'Uygulanmadı: belge, düzenlenebilir alanların dışında korumalı',
+  aiSumScopeBlocked: 'Uygulanmadı: seçimin dışında',
   aiSumInsertedBlocks: '{count} blok eklendi',
   aiSumCreateDocument: 'Yeni belge oluştur',
   aiSumCreatedDocument: '{name} oluşturuldu',
@@ -223,7 +240,6 @@ export const tr = {
   aiCmdImages: '{count} resim güncellendi',
   aiCmdToc: 'İçindekiler tablosu eklendi ({count} girdi)',
   aiCmdSkipped: ' ({count} korumalı blok atlandı)',
-  aiStarterMindMap: 'Bu belgenin zihin haritasını oluştur',
   aiMindMapBtn: 'AI Zihin Haritası',
   aiMindMapPrompt:
     'Bu belgenin zihin haritasını oluştur; ana konuları ve temel kavramları bölüm yapısına göre düzenle',

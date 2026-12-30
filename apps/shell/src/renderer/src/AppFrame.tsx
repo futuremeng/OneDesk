@@ -21,6 +21,28 @@ export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
     return window.aiOfficeTabs.onChanged(applyTabs)
   }, [])
 
+  // The "star us" invitation is decided (and counted as shown) by the main
+  // process; ask once per session, and never while onboarding is up — a
+  // first-run user can't have met the value threshold anyway.
+  useEffect(() => {
+    if (showOnboarding) return
+    let alive = true
+    void window.aiOffice.starPromptShouldShow?.().then((result) => {
+      if (alive && result.show) setStarPromptDocOpens(result.docOpens)
+    })
+    return () => {
+      alive = false
+    }
+  }, [showOnboarding])
+
+  // The update card is a window of its own and would land on top of the
+  // guide; the main process keeps it back for as long as the guide is on
+  // screen, and brings it out once the guide is finished or skipped.
+  const onboardingOnScreen = showOnboarding && homeActive
+  useEffect(() => {
+    void window.aiOffice.setOnboardingOnScreen?.(onboardingOnScreen)
+  }, [onboardingOnScreen])
+
   const finishOnboarding = async (): Promise<boolean> => {
     try {
       const persisted = await window.aiOffice.setOnboardingSeen()

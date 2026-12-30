@@ -80,6 +80,21 @@ describe('packaged file associations', () => {
     }
   })
 
+  // electron-builder appends win.fileAssociations to the shared list, so a filtered copy there
+  // excludes nothing; the installer script gives these defaults back instead
+  it('hands plain text, JSON, legacy .doc/.dot/.ppt and Visio back to the system on Windows', () => {
+    expect(config.win.fileAssociations).toBeUndefined()
+    const nsh = readFileSync(resolve(import.meta.dirname, '../build/installer.nsh'), 'utf8')
+    const released = [...nsh.matchAll(/!insertmacro OneDeskOpenWithOnly "(\w+)" "([^"]+)" "/g)]
+    expect(released.map((m) => m[1]).sort()).toEqual(
+      ['doc', 'dot', 'json', 'ppt', 'txt', 'vsdm', 'vsdx'].sort(),
+    )
+    for (const [, ext, progId] of released) {
+      const association = config.fileAssociations.find(
+        (entry: { ext: string }) => entry.ext === ext,
+      )
+      expect(association?.name, `.${ext} class name in the installer script`).toBe(progId)
+
   it('keeps plain text, JSON and legacy .doc/.dot/.ppt off the Windows default list', () => {
     // the list moved from the installer to the runtime module — same rule
     const winExts = windowsAssocEntries().map((entry) => entry.ext)
@@ -87,8 +102,12 @@ describe('packaged file associations', () => {
       expect(winExts, `.${ext} must not become a Windows default opener`).not.toContain(ext)
     }
     for (const ext of ['docx', 'xlsx', 'pptx', 'pdf', 'md', 'html']) {
-      expect(winExts, `.${ext} missing from the Windows associations`).toContain(ext)
-    }
+      expect(winExts, `.${ext} missing from the Windows associations`).toContain(ext)    }
+    const register = nsh.match(/!macro OneDeskRegisterDefaultApp[\s\S]*?!macroend/)?.[0] ?? ''
+    expect(register.indexOf('OneDeskOpenWithOnlyTypes')).toBeGreaterThan(-1)
+    expect(register.indexOf('OneDeskOpenWithOnlyTypes')).toBeLessThan(
+      register.indexOf('onedeskClassLoop:'),
+    )
   })
 
   it('ships an icon file for every icon name the runtime references', () => {

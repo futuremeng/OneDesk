@@ -163,6 +163,44 @@ function dashArray(val: string | undefined, widthPx: number): number[] {
   }
 }
 
+/**
+ * What the chart frame itself carries, laid on a built chart node: the chart-area fill and
+ * border, the plot-area fill, and the line overlays drawn over the plot.
+ */
+export function dressChartNode(
+  node: ChartRenderNode,
+  model: ChartModel,
+  box: PlacedBox,
+  vp: Viewport,
+  media?: MediaResolver,
+): void {
+  if (model.bgFill) {
+    const bg = resolveFill(model.bgFill, vp, media)
+    if (bg.kind !== 'none') node.bgFill = bg
+  }
+  if (model.border) {
+    node.border = {
+      color: model.border.color,
+      widthPx: emuToPx(model.border.widthEmu, vp.scale),
+    }
+  }
+  if (node.plotRect && model.plotFill) {
+    const f = resolveFill(model.plotFill, vp, media)
+    if (f.kind !== 'none') node.plotRect.fill = f
+  }
+  // chartUserShapes line overlays: fractions of the chart frame, drawn over the plot
+  for (const ul of model.userLines ?? []) {
+    node.axisLines.push({
+      x1: ul.x1 * box.w,
+      y1: ul.y1 * box.h,
+      x2: ul.x2 * box.w,
+      y2: ul.y2 * box.h,
+      color: ul.color,
+      widthPx: Math.max(emuToPx(ul.widthEmu, vp.scale), 0.75),
+    })
+  }
+}
+
 export function buildChartNode(
   id: string,
   sourceId: string,
@@ -2590,7 +2628,11 @@ function buildPieNode(
       const ov = pointLabelOverride(model, 0, i)
       const showPct = ov ? ov.pct : model.dataLabelsPct || model.dataLabelsValPct
       const showVal = ov ? ov.val : !model.dataLabelsPct
-      const valueText = [showVal ? fmtNum(v) : '', showPct ? pctText : '']
+      const fmt = labelFmt(model, 0)
+      const valueText = [
+        showVal ? (fmt ? fmtDataLabel(v, fmt) : fmtNum(v)) : '',
+        showPct ? pctText : '',
+      ]
         .filter(Boolean)
         .join(', ')
       const text = composeDataLabel(model, 0, i, valueText)

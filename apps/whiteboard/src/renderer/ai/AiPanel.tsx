@@ -1,9 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createIpcTransport, streamText } from '@onedesk/agent-core'
-import { normalizeLang } from '@onedesk/i18n'
+import type { Lang } from '@onedesk/i18n'
 import {
   AiModelPicker,
-  AiPanelSideButton,
   AiTypingIndicator,
   OneDeskChat,
   OneDeskComposer,
@@ -15,19 +14,54 @@ import {
   IconNewChat,
   useAiPanelPrefs,
 } from '@onedesk/ui'
-import type { WhiteboardAiApi } from '../../shared/api'
-import type { Board } from '../../shared/board'
-import { Icon } from '../icons'
+import type { WhiteboardAiApi, WhiteboardApi } from '../../shared/api'
+import { fitPicture } from './fit-picture'
+import { FL_STACK, Icon } from '../icons'
+import { summarizeOps, type OpName, type RejectedOp, type RejectReason } from '../../ops'
 import {
   BOARD_SYSTEM_PROMPT,
-  buildBoardPrompt,
+  PICTURE_PROMPT,
+  buildBoardRequest,
   parseBoardReply,
   type BoardReply,
+  type Titled,
 } from './board-assistant'
+import type { StringKey } from '../i18n/locale'
+import { translateFor } from '../i18n/locale'
 
 interface Request {
   prompt: string
   user: string
+  // the object each short id in `user` stands for
+  ids: ReadonlyMap<string, string>
+  page: string
+}
+
+const OP_LABEL: Record<OpName, StringKey> = {
+  add: 'aiOpAdd',
+  update: 'aiOpEdit',
+  move: 'aiOpMove',
+  resize: 'aiOpResize',
+  rotate: 'aiOpRotate',
+  delete: 'aiOpDelete',
+  connect: 'aiOpConnect',
+  disconnect: 'aiOpDisconnect',
+  lock: 'aiOpLock',
+  unlock: 'aiOpUnlock',
+  order: 'aiOpOrder',
+  style: 'aiOpStyle',
+  align: 'aiOpAlign',
+  distribute: 'aiOpDistribute',
+  group: 'aiOpGroup',
+  ungroup: 'aiOpUngroup',
+  layout: 'aiOpLayout',
+}
+const WHY: Record<RejectReason, StringKey> = {
+  invalid: 'aiWhyInvalid',
+  missing: 'aiWhyMissing',
+  locked: 'aiWhyLocked',
+  unsupported: 'aiWhyUnsupported',
+  limit: 'aiWhyLimit',
 }
 
 interface FailedRequest extends Request {
@@ -38,30 +72,48 @@ interface FailedRequest extends Request {
 interface Message {
   prompt: string
   reply: BoardReply
+  ids: ReadonlyMap<string, string>
+  page: string
   inserted?: boolean
+  rejected?: RejectedOp[]
 }
 
 export function AiPanel({
   api,
-  language,
+  lang,
   open,
   hasModelSettings,
   board,
+  page,
   selection,
+  asked,
+  generatePicture,
+  view,
   onClose,
   onInsert,
 }: {
   api: WhiteboardAiApi
-  language: string
+  lang: Lang
   open: boolean
   hasModelSettings: boolean
-  board: Board
+  board: Titled
+  /** the page `board` is: a reply goes onto the page it was asked on */
+  page: string
   selection: ReadonlySet<string>
+  /** a request spoken to voice control: sent as it arrives, and its reply goes onto the board */
+  asked?: { text: string; nonce: number }
+  /** absent where no image can be generated: the assistant is then not told about pictures */
+  generatePicture?: WhiteboardApi['generatePicture']
+  /** the part of the board on screen, which "the top right corner" is a corner of */
+  view(): { x: number; y: number; width: number; height: number } | undefined
   onClose(): void
-  onInsert(reply: BoardReply): boolean
+  onInsert(
+    reply: BoardReply,
+    ids: ReadonlyMap<string, string>,
+    page: string,
+  ): false | { applied: boolean; rejected: RejectedOp[] }
 }) {
-  const lang = normalizeLang(language)
-  const t = (en: string, zh: string) => (lang.startsWith('zh') ? zh : en)
+  const t = translateFor(lang)
   const { side } = useAiPanelPrefs()
   const modelBridge = useMemo(
     () => ({
@@ -86,7 +138,7 @@ export function AiPanel({
   const input = useRef<HTMLTextAreaElement | null>(null)
   const scroll = useRef<HTMLDivElement | null>(null)
   const selectionScope = selection.size > 0
-  const sendScope = scope === 'auto' ? (selectionScope ? 'selection' : 'none') : scope
+  const sendScope = scope === 'auto' ? (selectionScope ? 'selection' : 'board') : scope
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -142,20 +194,21 @@ export function AiPanel({
       await api.onedeskLogin()
     } catch {
       setWaitingForLogin(false)
-      setError(t('Could not open OneDesk sign-in.', '无法打开 OneDesk 登录。'))
+      setError(t('aiSignInFailed'))
     }
   }
 
-  async function send(retry?: Request) {
-    const prompt = retry?.prompt ?? draft.trim().slice(0, 2000)
+  async function send(retry?: Request, spoken?: string) {
+    const prompt = retry?.prompt ?? (spoken ?? draft).trim().slice(0, 2000)
     if (!prompt || run.current) return
     const request = retry ?? {
       prompt,
-      user: buildBoardPrompt(board, selection, sendScope, prompt, history),
+      page,
+      ...buildBoardRequest(board, selection, sendScope, prompt, history, view()),
     }
     const controller = new AbortController()
     run.current = controller
-    if (!retry) setDraft('')
+    if (!retry && spoken === undefined) setDraft('')
     setBusy(true)
     setPendingPrompt(prompt)
     setFailed(undefined)
@@ -163,10 +216,7 @@ export function AiPanel({
     setReceiving(false)
     const fail = (message: string, needsLogin = false) =>
       setFailed({ ...request, error: message, needsLogin })
-    const signInMessage = t(
-      'You are signed out of OneDesk. Sign in below, then retry.',
-      '未登录 OneDesk。请点击下方「登录 OneDesk」，完成登录后重试。',
-    )
+    const signInMessage = t('aiSignedOut')
     try {
       const settings = await api.getSettings()
       if (controller.signal.aborted) return
@@ -180,14 +230,13 @@ export function AiPanel({
         start: api.stream,
         cancel: (requestId) => void api.cancel(requestId).catch(() => {}),
         getSettings: () => settings,
-        unknownErrorText: () =>
-          t('OneDesk could not complete the request.', 'OneDesk 未能完成请求。'),
-        timeoutErrorText: () => t('OneDesk did not respond in time.', 'OneDesk 响应超时。'),
-        creditsErrorText: () => t('Your OneDesk credits are exhausted.', 'OneDesk 积分已用完。'),
+        unknownErrorText: () => t('aiRequestFailed'),
+        timeoutErrorText: () => t('aiTimeout'),
+        creditsErrorText: () => t('aiCredits'),
       })
       const result = await streamText({
         transport,
-        system: BOARD_SYSTEM_PROMPT,
+        system: generatePicture ? `${BOARD_SYSTEM_PROMPT} ${PICTURE_PROMPT}` : BOARD_SYSTEM_PROMPT,
         user: request.user,
         signal: controller.signal,
         maxChars: 22000,
@@ -199,40 +248,75 @@ export function AiPanel({
         const stillSignedIn = settings.provider === 'onedesk' ? await refreshStatus() : undefined
         if (controller.signal.aborted) return
         if (stillSignedIn === false) fail(signInMessage, true)
-        else
-          fail(
-            result.error ??
-              t(
-                'OneDesk returned an incomplete reply. Try a smaller request.',
-                'OneDesk 返回不完整，请试试范围更小的请求。',
-              ),
-          )
+        else fail(result.error ?? t('aiIncomplete'))
         return
       }
       const reply = parseBoardReply(result.text)
-      setHistory((last) => [...last, { prompt, reply }])
+      if (reply.picture && generatePicture) {
+        // generation cannot be cancelled: Stop leaves it behind instead of waiting it out
+        const stopped = new Promise<undefined>((resolve) =>
+          controller.signal.addEventListener('abort', () => resolve(undefined), { once: true }),
+        )
+        const made = await Promise.race([
+          generatePicture(reply.picture.prompt, reply.picture.aspect),
+          stopped,
+        ])
+        if (!made || controller.signal.aborted) return
+        if (!made.dataUrl) {
+          fail(made.error || t('aiRequestFailed'))
+          return
+        }
+        reply.image = await fitPicture(made.dataUrl)
+        if (controller.signal.aborted) return
+      }
+      // nobody is at the panel to press Apply for a spoken request
+      const outcome = spoken !== undefined && insert.current(reply, request.ids, request.page)
+      setHistory((last) => [
+        ...last,
+        {
+          prompt,
+          reply,
+          ids: request.ids,
+          page: request.page,
+          ...(outcome ? { inserted: outcome.applied, rejected: outcome.rejected } : {}),
+        },
+      ])
     } catch {
-      if (!controller.signal.aborted)
-        fail(t('Could not read the OneDesk reply. Try again.', '无法读取 OneDesk 回复，请重试。'))
+      if (!controller.signal.aborted) fail(t('aiUnreadable'))
     } finally {
       if (run.current === controller) {
         run.current = null
         setBusy(false)
         setPendingPrompt('')
         setReceiving(false)
-        if (controller.signal.aborted && !retry) setDraft((current) => current || prompt)
+        if (controller.signal.aborted && !retry && spoken === undefined) {
+          setDraft((current) => current || prompt)
+        }
       }
     }
   }
 
+  const insert = useRef(onInsert)
+  insert.current = onInsert
+  const sendSpoken = useRef(send)
+  sendSpoken.current = send
+  useEffect(() => {
+    if (asked) void sendSpoken.current(undefined, asked.text)
+  }, [asked])
+
   function startDraft(text: string, useBoard = false) {
-    if (useBoard) setScope(selectionScope ? 'auto' : 'board')
+    if (useBoard) setScope('auto')
     setDraft(text)
     input.current?.focus()
   }
 
   function resetChat() {
-    run.current?.abort()
+    const active = run.current
+    run.current = null
+    active?.abort()
+    setBusy(false)
+    setPendingPrompt('')
+    setReceiving(false)
     setHistory([])
     setFailed(undefined)
     setError('')
@@ -246,27 +330,26 @@ export function AiPanel({
       data-side={side}
       hidden={!open}
       title="OneDesk"
-      aria-label="OneDesk AI"
+      aria-label="OneDesk"
       actions={
         <>
-          <AiPanelSideButton lang={lang} onMove={api.setPanelSide} />
           {(history.length > 0 || failed) && (
             <button
               className="ai-header-btn"
               type="button"
-              title={t('New chat', '新建对话')}
-              aria-label={t('New chat', '新建对话')}
+              title={t('aiNewChat')}
+              aria-label={t('aiNewChat')}
               onClick={resetChat}
             >
-              <IconNewChat size={16} />
+              <IconNewChat size={15} />
             </button>
           )}
           <button
             className="ai-header-btn ai-panel-collapse"
             type="button"
             onClick={onClose}
-            aria-label={t('Close AI panel', '关闭 AI 面板')}
-            title={t('Close AI panel', '关闭 AI 面板')}
+            aria-label={t('aiClosePanel')}
+            title={t('aiClosePanel')}
           >
             <IconSidebarCollapse size={15} />
           </button>
@@ -276,46 +359,36 @@ export function AiPanel({
       <OneDeskChat ref={scroll}>
         {history.length === 0 && !busy && !failed && (
           <OneDeskEmptyState
-            title={t('Explore ideas with AI', '用 AI 梳理白板思路')}
+            title={t('aiEmptyTitle')}
             body={
               <>
-                {t(
-                  'Describe a topic, or select sticky notes.',
-                  '描述一个主题，或选中需要整理的便签。',
-                )}
-                <br />
-                {t(
-                  'OneDesk can help you brainstorm and organize.',
-                  'OneDesk 可以帮你发散想法和整理白板。',
-                )}
+                {t('aiEmptyHintTopic')} {t('aiEmptyHintHelp')}
               </>
             }
             prompts={[
               {
-                label: t('Brainstorm ideas', '头脑风暴'),
-                onSelect: () => startDraft(t('Brainstorm ideas for ', '帮我为以下主题发散创意：')),
+                label: t('aiPromptBrainstorm'),
+                onSelect: () => startDraft(t('aiPromptBrainstormDraft')),
               },
               {
-                label: t('Summarize the board', '总结白板内容'),
-                onSelect: () =>
-                  startDraft(
-                    t(
-                      'Summarize the board content and suggest next steps.',
-                      '总结白板内容，并给出下一步建议。',
-                    ),
-                    true,
-                  ),
+                label: t('aiPromptFlowchart'),
+                onSelect: () => startDraft(t('aiPromptFlowchartDraft')),
               },
               {
-                label: t('Group sticky notes by theme', '按主题归类便签'),
-                onSelect: () =>
-                  startDraft(
-                    t(
-                      'Group the sticky notes into themes. Keep the original ideas.',
-                      '把便签按主题归类，保留原始想法。',
-                    ),
-                    true,
-                  ),
+                label: t('aiPromptTree'),
+                onSelect: () => startDraft(t('aiPromptTreeDraft')),
+              },
+              {
+                label: t('aiPromptSummarize'),
+                onSelect: () => startDraft(t('aiPromptSummarizeDraft'), true),
+              },
+              {
+                label: t('aiPromptGroup'),
+                onSelect: () => startDraft(t('aiPromptGroupDraft'), true),
+              },
+              {
+                label: t('aiPromptActions'),
+                onSelect: () => startDraft(t('aiPromptActionsDraft'), true),
               },
             ]}
           />
@@ -327,6 +400,9 @@ export function AiPanel({
             </div>
             <div className="ai-msg ai-msg-assistant">
               {item.reply.answer && <div dir="auto">{item.reply.answer}</div>}
+              {item.reply.image && (
+                <img className="whiteboard-ai-picture" src={item.reply.image.src} alt="" />
+              )}
               {item.reply.groups.map((group, groupIndex) => (
                 <div className="whiteboard-ai-group" key={groupIndex} dir="auto">
                   <strong>{group.title}</strong>
@@ -337,21 +413,43 @@ export function AiPanel({
                   </ul>
                 </div>
               ))}
+              {summarizeOps(item.reply.ops ?? []).length > 0 && (
+                <div className="whiteboard-ai-ops" dir="auto">
+                  {summarizeOps(item.reply.ops ?? [])
+                    .map(({ op, count }) => t(OP_LABEL[op], { n: count }))
+                    .join(' · ')}
+                </div>
+              )}
+              {item.rejected && item.rejected.length > 0 && (
+                <div className="whiteboard-ai-rejected" role="status" dir="auto">
+                  {t('aiOpsRejected', { n: item.rejected.length })}
+                  <ul>
+                    {[...new Set(item.rejected.map((entry) => entry.reason))].map((reason) => (
+                      <li key={reason}>{t(WHY[reason])}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <button
                 className="whiteboard-ai-insert"
                 type="button"
                 disabled={item.inserted}
                 onClick={() => {
-                  if (onInsert(item.reply))
+                  const outcome = onInsert(item.reply, item.ids, item.page)
+                  if (outcome)
                     setHistory((last) =>
                       last.map((message, i) =>
-                        i === index ? { ...message, inserted: true } : message,
+                        i === index
+                          ? { ...message, inserted: outcome.applied, rejected: outcome.rejected }
+                          : message,
                       ),
                     )
                 }}
               >
-                <Icon name={item.inserted ? 'board' : 'add'} />
-                {item.inserted ? t('Inserted', '已插入') : t('Insert into board', '插入白板')}
+                <Icon name={item.inserted ? 'inserted' : 'insert'} size={FL_STACK} />
+                {item.reply.ops?.length
+                  ? t(item.inserted ? 'aiApplied' : 'aiApply')
+                  : t(item.inserted ? 'aiInserted' : 'aiInsert')}
               </button>
             </div>
           </Fragment>
@@ -362,9 +460,7 @@ export function AiPanel({
               {pendingPrompt}
             </div>
             <div className="ai-msg ai-msg-assistant" role="status">
-              <AiTypingIndicator
-                label={receiving ? t('Generating', '生成中') : t('Connecting', '连接中')}
-              />
+              <AiTypingIndicator label={receiving ? t('aiGenerating') : t('aiConnecting')} />
             </div>
           </>
         )}
@@ -379,9 +475,7 @@ export function AiPanel({
               </div>
               {failed.needsLogin && (
                 <OneDeskLoginButton disabled={waitingForLogin} onClick={() => void login()}>
-                  {waitingForLogin
-                    ? t('Waiting for sign-in…', '等待登录…')
-                    : t('Sign in to OneDesk', '登录 OneDesk')}
+                  {waitingForLogin ? t('aiWaitingSignIn') : t('aiSignIn')}
                 </OneDeskLoginButton>
               )}
               <div className="ai-msg-toolbar">
@@ -389,8 +483,8 @@ export function AiPanel({
                   className="ai-msg-tool-btn"
                   type="button"
                   onClick={() => void send(failed)}
-                  title={t('Retry', '重试')}
-                  aria-label={t('Retry', '重试')}
+                  title={t('aiRetry')}
+                  aria-label={t('aiRetry')}
                 >
                   <OneDeskRetryIcon />
                 </button>
@@ -409,36 +503,50 @@ export function AiPanel({
           value={draft}
           busy={busy}
           textareaRef={input}
-          placeholder={t(
-            'Describe what to create or ask a question',
-            '描述白板创作要求，或直接提问',
-          )}
-          ariaLabel={t('Ask OneDesk', '问问 OneDesk')}
-          hintIdle={t('Enter to send', '回车发送')}
-          hintBusy={t('Generating', '生成中')}
-          sendLabel={t('Send', '发送')}
-          stopLabel={t('Stop', '停止')}
+          placeholder={t('aiPlaceholder')}
+          ariaLabel={t('aiAsk')}
+          hintIdle={t('aiHintIdle')}
+          hintBusy={t('aiGenerating')}
+          sendLabel={t('aiSend')}
+          stopLabel={t('aiStop')}
           onChange={(text) => setDraft(text.slice(0, 2000))}
           onSend={() => void send()}
           onStop={() => run.current?.abort()}
           footerStart={
             <>
               <AiModelPicker bridge={modelBridge} lang={lang} />
-              <select
-                className="whiteboard-ai-context"
-                aria-label={t('Send text from', '发送文字范围')}
-                value={scope}
-                disabled={busy}
-                onChange={(event) => setScope(event.target.value as typeof scope)}
-              >
-                <option value="auto">
-                  {selectionScope
-                    ? t(`Selection (${selection.size})`, `当前选区（${selection.size}）`)
-                    : t('No selection', '未选择对象')}
-                </option>
-                <option value="board">{t('Entire board', '整个白板')}</option>
-                <option value="none">{t('No board content', '不发送白板内容')}</option>
-              </select>
+              {/* the scope menu wears the model pill's look: same caret glyph, in the same place */}
+              <span className="whiteboard-ai-context-pill">
+                <select
+                  className="whiteboard-ai-context"
+                  aria-label={t('aiScopeLabel')}
+                  value={scope === 'auto' && !selectionScope ? 'board' : scope}
+                  disabled={busy}
+                  onChange={(event) => setScope(event.target.value as typeof scope)}
+                >
+                  {selectionScope && (
+                    <option value="auto">{t('aiScopeSelection', { n: selection.size })}</option>
+                  )}
+                  <option value="board">{t('aiScopeBoard')}</option>
+                  <option value="none">{t('aiScopeNone')}</option>
+                </select>
+                <svg
+                  className="whiteboard-ai-context-caret"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  aria-hidden
+                >
+                  <path
+                    d="M3 4.5 6 7.5l3-3"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
             </>
           }
         />

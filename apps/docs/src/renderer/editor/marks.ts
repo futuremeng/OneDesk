@@ -4,10 +4,13 @@ import { runFaceDecls } from '../text-layout/run-faces'
 import type { Mark as PmMark } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { cssRunFontFamily, wordSlotFaces } from '../text-layout/font-rules'
+import { cssRunFontFamily, scriptSizeDecl, wordSlotFaces } from '../text-layout/font-rules'
 import { t } from '../i18n/locale'
 import { dkBackground } from './dark-page'
+import { isFontName, isPlainValue } from './pasted-values'
+import { containsNode } from './local-edit'
 import { runBorderDecls } from './run-border'
+import { isBulkEdit } from './touched-blocks'
 import { eaLayoutDecls, fitTextDecls, parseEaLayoutAttr } from './asian-layout'
 import { fillInk } from './shading-ink'
 import { textColorDecls } from './text-color'
@@ -18,10 +21,8 @@ import {
   charScaleXDecls,
   doubleStrikeDecl,
   glowAndShadowDecl,
-  parseReflectionAttr,
   parseTextShadowAttr,
   liveTextFill,
-  reflectionDecl,
   paperColorEffect,
   parseGlowAttr,
   parseTextEffectAttr,
@@ -450,7 +451,7 @@ export const InstrFieldMark = Mark.create({
     // fieldId/fieldPart are runtime-only and keep cross-paragraph Zotero fields addressable.
     return {
       instr: { default: '' },
-      beginXml: { default: null },
+      beginXml: { default: null, parseHTML: () => null },
       dirty: { default: false },
       locked: { default: false, rendered: false },
       // Cmd+F9: the text is the code being typed, not a result yet (field-chars.ts)
@@ -540,6 +541,7 @@ export function fontAttrsFromFamilyChain(chain: string | undefined): Record<stri
     .filter(
       (x) =>
         x &&
+        isFontName(x) &&
         // var(--doc-latin-chain, ...) fragments from eastAsia-only chains
         !/^var\(|\)$/.test(x) &&
         !/^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/i.test(x) &&
@@ -625,6 +627,7 @@ function clipboardTextStyleAttrs(el: HTMLElement): Record<string, unknown> | nul
     const v = (parsed as Record<string, unknown>)[key]
     if (typeof v !== type) continue
     if (type === 'number' && !Number.isFinite(v)) continue
+    if (!isPlainValue(key, v)) continue
     attrs[key] = v
   }
   return Object.keys(attrs).length > 0 ? attrs : null
@@ -682,6 +685,8 @@ export const TextStyleMark = Mark.create({
       eaSlotEmpty: { default: null as boolean | null },
       // Latin slot (w:ascii/w:hAnsi) when it differs from the primary/eastAsia font
       fontAscii: { default: null as string | null },
+      // Run.metricFace: display only, never written to the file
+      metricFace: { default: null as string | null, rendered: false },
       eastAsiaFont: { default: null as string | null, rendered: false },
       // complex-script slot (w:cs); convert sets it only when the run text needs it
       csFont: { default: null as string | null },
@@ -757,9 +762,11 @@ export const TextStyleMark = Mark.create({
       cs: { default: null as boolean | null, rendered: false },
       // explicit w:rtl (tri-state); generate rebuilds the w:rtl group from the model
       rtl: { default: null as boolean | null, rendered: false },
+      // Run.effRtl: w:rtl resolved through the style chain at parse time. Never saved
+      effRtl: { default: null as boolean | null, rendered: false },
       styleId: { default: null as string | null },
       // raw rPr slice pass-through (not rendered; on save mergeRPrModel preserves unmodeled attributes)
-      rawRPr: { default: null as string | null, rendered: false },
+      rawRPr: { default: null as string | null, rendered: false, parseHTML: () => null },
       // JSON of Run.themeRFonts (theme-resolved font values); keeps raw theme refs from materializing on save
       themeRFonts: { default: null as string | null, rendered: false },
       // Run.themeColor (theme-resolved hex); keeps the raw w:themeColor ref and cached w:val on save
@@ -807,12 +814,11 @@ export const TextStyleMark = Mark.create({
       // on its own tiny glyph, would push the line box bottom down (Word: no effect)
       if (half <= 2) styles.push('line-height:0')
     }
-    if (mark.attrs.font || mark.attrs.fontAscii || mark.attrs.csFont) {
+    if (mark.attrs.font || mark.attrs.fontAscii || mark.attrs.csFont || mark.attrs.metricFace) {
       const face = runFaceDecls(mark.attrs, mark.attrs.csFont ? String(mark.attrs.csFont) : null)
       styles.push(...face.decls)
       cutAdjusted = face.cutAdjusted
-    }
-    if (!mark.attrs.font && !mark.attrs.fontAscii && !mark.attrs.csFont && tbl?.fontAscii) {
+    } else if (tbl?.fontAscii) {
       const family = cssRunFontFamily(wordSlotFaces(tbl.fontAscii, null).ascii, null)
       styles.push(`font-family:${family}`, `--doc-run-ff:${family}`)
     }
@@ -841,12 +847,13 @@ export const TextStyleMark = Mark.create({
       mark.attrs.textShadow ? parseTextShadowAttr(String(mark.attrs.textShadow)) : undefined,
     )
     if (glowAndShadow) styles.push(glowAndShadow)
-    if (mark.attrs.textReflection) {
-      const reflection = parseReflectionAttr(String(mark.attrs.textReflection))
-      if (reflection) styles.push(reflectionDecl(reflection))
-    }
     if (mark.attrs.positionHalfPoints)
-      styles.push(positionDecl(Number(mark.attrs.positionHalfPoints)))
+      styles.push(
+        positionDecl(
+          Number(mark.attrs.positionHalfPoints),
+          !!mark.attrs.vertAlign || !!mark.attrs.eaLayout,
+        ),
+      )
     if (mark.attrs.charScaleX) styles.push(...charScaleXDecls(String(mark.attrs.charScaleX)))
     if (mark.attrs.bdr) styles.push(...runBorderDecls(String(mark.attrs.bdr)))
     if (Number(mark.attrs.fitText) > 0) styles.push(...fitTextDecls(Number(mark.attrs.fitText)))
@@ -858,8 +865,9 @@ export const TextStyleMark = Mark.create({
           Number(mark.attrs.sizeHalfPoints || tbl?.sizeHalfPoints) || null,
         ),
       )
-    if (mark.attrs.vertAlign === 'superscript') styles.push('vertical-align:super;font-size:0.75em')
-    if (mark.attrs.vertAlign === 'subscript') styles.push('vertical-align:sub;font-size:0.75em')
+    const scriptSize = scriptSizeDecl(Number(mark.attrs.sizeHalfPoints || tbl?.sizeHalfPoints))
+    if (mark.attrs.vertAlign === 'superscript') styles.push(`vertical-align:super;${scriptSize}`)
+    if (mark.attrs.vertAlign === 'subscript') styles.push(`vertical-align:sub;${scriptSize}`)
     const features = otfFeatureSettings(parseOtfAttr(mark.attrs.otf))
     if (features) styles.push(`font-feature-settings:${features}`)
     styles.push(...emphasisDecls(mark.attrs.em as string | null))
@@ -966,7 +974,13 @@ export const FormatOffClearExtension = Extension.create({
           }
 
           const docTrs = trs.filter((t) => t.docChanged)
-          if (docTrs.length) {
+          // On bulk edits, one scan can rule out conflicts before the quadratic
+          // getChangedRanges call. Only ever repair runs in the changed ranges.
+          if (
+            docTrs.length &&
+            (!docTrs.some(isBulkEdit) ||
+              containsNode(state.doc, (node) => node.isText && clearedAttrs(node.marks) !== null))
+          ) {
             const transform = combineTransactionSteps(oldState.doc, [...docTrs])
             for (const { newRange } of getChangedRanges(transform)) {
               state.doc.nodesBetween(newRange.from, newRange.to, (node, pos) => {

@@ -23,6 +23,7 @@ Chiaro / Scuro / Segui il sistema. L'opzione Segui il sistema segue l'aspetto de
 - **Apri il pannello IA nei nuovi documenti** — disattivato, un nuovo documento si apre con il pannello richiuso, a un clic di distanza.
 - **Salva automaticamente tutti i documenti** attiva il salvataggio automatico per impostazione predefinita in ogni editor; puoi comunque disattivarlo per una singola finestra.
 - **Cartelle escluse** — i file in queste cartelle restano fuori da recenti, ricerca e ripristino della sessione.
+- **Unità di misura** si imposta una sola volta per tutta l'app ed è seguita da ogni editor; il piccolo chip flottante per la modifica con IA su una selezione può essere nascosto, e i documenti e la posizione della finestra dell'ultima sessione vengono ripristinati all'avvio.
 - **Posizione di salvataggio** con il pulsante **Cambia** e **App predefinita per i documenti Office** per far gestire a OneDesk .docx / .xlsx / .pptx.
 
 ## Media e ricerca IA
@@ -45,6 +46,8 @@ Le impostazioni possono registrare OneDesk come gestore dei file .docx / .xlsx /
 
 - Aiuto ▸ Note sul software di terze parti: l'elenco completo delle licenze open source incluso nell'app.
 - Aiuto ▸ Controlla aggiornamenti…: avvia un controllo manuale; se c'è una versione più recente ti propone di installarla.
+
+- **Aggiornamenti silenziosi**: gli aggiornamenti possono essere scaricati in background e installati alla chiusura, oppure i controlli automatici degli aggiornamenti possono essere disattivati del tutto.
 
 ## Accesso a OneDesk
 

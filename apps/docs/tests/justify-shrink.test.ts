@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   breakOpportunity,
   decideLineShrinks,
@@ -274,6 +274,158 @@ describe('shrink meta survives plugin state application', () => {
       expect(decos.every((d) => d !== null)).toBe(true)
     } finally {
       editor.destroy()
+    }
+  })
+})
+
+describe('measuring a long document', () => {
+  it('finds each word in its own paragraph, not from the document start', async () => {
+    const { Editor } = await import('@tiptap/core')
+    const { editorExtensions } = await import('../src/renderer/editor/extensions')
+    const { PHASED_CONTENT_SETTLED_EVENT } = await import('../src/renderer/phased-content')
+    const editor = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: ['one two three', 'four five six'].map((text) => ({
+          type: 'docParagraph',
+          attrs: { align: 'justify' },
+          content: [{ type: 'text', text }],
+        })),
+      },
+    })
+    // jsdom lays nothing out: give every box a size and every word no rects
+    const box = { width: 400, height: 20, top: 0, bottom: 20, left: 0, right: 400 }
+    const stubs = [
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400),
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(20),
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(box as DOMRect),
+    ]
+    const realRects = Range.prototype.getClientRects
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+    const starts = vi.spyOn(Range.prototype, 'setStart')
+    const fromRoot = vi.spyOn(editor.view, 'domAtPos')
+    try {
+      ;(editor.storage as { justifyShrink: { enabled: boolean } }).justifyShrink.enabled = true
+      document.dispatchEvent(new Event(PHASED_CONTENT_SETTLED_EVENT))
+      expect(starts.mock.calls.length).toBeGreaterThanOrEqual(6)
+      expect(fromRoot).not.toHaveBeenCalled()
+    } finally {
+      Range.prototype.getClientRects = realRects
+      for (const stub of [...stubs, starts, fromRoot]) stub.mockRestore()
+      editor.view.dom.parentElement?.remove()
+      editor.destroy()
+    }
+  })
+})
+
+describe('measuring while a long document streams in', () => {
+  /** a justified paragraph in the editor, and a tail of `chunks` chunks that each land one more */
+  async function stream(chunks: number) {
+    const { Editor } = await import('@tiptap/core')
+    const { Plugin } = await import('@tiptap/pm/state')
+    const { editorExtensions } = await import('../src/renderer/editor/extensions')
+    const { PHASE1_BLOCKS, PHASE_CHUNK_BLOCKS, setContentPhased } =
+      await import('../src/renderer/phased-content')
+    const { PHASED_APPEND } = await import('../src/renderer/editor/streaming-tail-guard')
+    const para = (text: string) => ({
+      type: 'docParagraph',
+      attrs: { align: 'justify' },
+      content: [{ type: 'text', text }],
+    })
+    const editor = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: editorExtensions,
+      content: { type: 'doc', content: [para('one two three')] },
+    })
+    const box = { width: 400, height: 20, top: 0, bottom: 20, left: 0, right: 400 }
+    const stubs = [
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400),
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(20),
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(box as DOMRect),
+    ]
+    const realRects = Range.prototype.getClientRects
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+    const starts = vi.spyOn(Range.prototype, 'setStart')
+    const queue: Array<() => void> = []
+    let clock = 0
+    ;(editor.storage as { justifyShrink: { enabled: boolean } }).justifyShrink.enabled = true
+    setContentPhased(
+      {
+        setContent: () => {},
+        appendNodes: () => {
+          const { state, view } = editor
+          const node = state.schema.nodeFromJSON(para('four five six'))
+          view.dispatch(state.tr.insert(state.doc.content.size, node).setMeta(PHASED_APPEND, true))
+        },
+        isDestroyed: () => false,
+        resetHistory: () => editor.registerPlugin(new Plugin({})),
+        setLoading: () => {},
+        getDirty: () => false,
+        setDirty: () => {},
+      },
+      { type: 'doc', content: Array(PHASE1_BLOCKS + PHASE_CHUNK_BLOCKS * chunks).fill(para('x')) },
+      (cb) => queue.push(cb),
+      () => clock,
+    )
+    return {
+      /** range starts so far: three for each paragraph measured */
+      measured: () => starts.mock.calls.length,
+      /** the next chunk lands, `ms` after the one before */
+      land: (ms: number) => {
+        clock += ms
+        queue.shift()!()
+      },
+      pending: () => queue.length,
+      cleanup: () => {
+        Range.prototype.getClientRects = realRects
+        for (const stub of [...stubs, starts]) stub.mockRestore()
+        editor.view.dom.parentElement?.remove()
+        editor.destroy()
+      },
+    }
+  }
+
+  it('measures what has landed when asked, and each paragraph once', async () => {
+    const { DOC_CSS_COMMITTED_EVENT } = await import('../src/renderer/editor/cjk-punct-shrink')
+    const tail = await stream(3)
+    try {
+      // a layout input while the tail streams waits for the next pass
+      document.dispatchEvent(new Event(DOC_CSS_COMMITTED_EVENT))
+      expect(tail.measured()).toBe(0)
+      tail.land(1000)
+      expect(tail.measured()).toBe(6)
+      tail.land(1)
+      expect(tail.measured()).toBe(6)
+      // the last chunk settles the tail: the two paragraphs landed since are
+      // measured, the first two are not measured again, nor after the plugin
+      // views were re-created
+      tail.land(1)
+      expect(tail.pending()).toBe(0)
+      expect(tail.measured()).toBe(12)
+    } finally {
+      tail.cleanup()
+    }
+  })
+
+  it('leaves the rest to the settled tail once layout inputs keep moving under it', async () => {
+    const { DOC_CSS_COMMITTED_EVENT } = await import('../src/renderer/editor/cjk-punct-shrink')
+    const tail = await stream(4)
+    try {
+      tail.land(1000)
+      expect(tail.measured()).toBe(6)
+      document.dispatchEvent(new Event(DOC_CSS_COMMITTED_EVENT))
+      tail.land(1000)
+      expect(tail.measured()).toBe(6 + 9)
+      document.dispatchEvent(new Event(DOC_CSS_COMMITTED_EVENT))
+      tail.land(1000)
+      expect(tail.measured()).toBe(6 + 9)
+      tail.land(1000)
+      expect(tail.pending()).toBe(0)
+      expect(tail.measured()).toBe(6 + 9 + 15)
+    } finally {
+      tail.cleanup()
     }
   })
 })

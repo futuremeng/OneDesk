@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { Editor } from '@tiptap/core'
 import {
   DocParagraph,
   DocProtected,
   anchorLineSpec,
+  editorExtensions,
   ruleOverlaySpec,
 } from '../src/renderer/editor/extensions'
 
@@ -56,6 +58,33 @@ describe('floating textbox anchor line', () => {
     expect(line?.[1].style).toContain('margin-bottom')
   })
 
+  it('draws the line as its own strut under a side-wrapped first box', () => {
+    const out = DocProtected.config.renderHTML!.call(
+      DocProtected as never,
+      {
+        node: {
+          attrs: {
+            blockType: 'passthrough',
+            docxIndex: 3,
+            label: 'Text box',
+            imageWrap: 'square-right',
+            textboxes: [
+              { paras: [], floating: true, wrapSides: true, widthPx: 83, heightPx: 62 },
+              { paras: [], floating: true, wrapSides: true, widthPx: 83, heightPx: 62 },
+            ],
+            anchorLine: { styleId: 'Caption', spaceAfter: 160 },
+          },
+        },
+        HTMLAttributes: {},
+      } as never,
+    ) as unknown as [string, Record<string, string>, ...unknown[]]
+    expect(out[1]['data-line-style']).toBe('Caption')
+    const line = out.slice(2).find((c) => Array.isArray(c) && c[0] === 'p') as
+      [string, Record<string, string>] | undefined
+    expect(line?.[1].class).toContain('doc-anchor-strut')
+    expect(line?.[1].style).toContain('margin-bottom')
+  })
+
   it('lifts stray runs by their own face and puts the space-after on the wrapper', () => {
     const out = DocProtected.config.renderHTML!.call(
       DocProtected as never,
@@ -91,6 +120,47 @@ describe('floating textbox anchor line', () => {
     expect(poppins[1].class).toContain('doc-run-lf')
     expect(poppins[1].style).toMatch(/--doc-line-factor:1\.[0-9]+$/)
     expect(plain[1].class ?? '').not.toContain('doc-run-lf')
+  })
+
+  it('adds no empty line after a side-wrapped box whose paragraph has text', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'docProtected',
+            attrs: {
+              blockType: 'passthrough',
+              docxIndex: 0,
+              label: 'Text box',
+              imageWrap: 'square-left',
+              textboxes: [
+                { paras: [], floating: true, wrapSides: true, widthPx: 83, heightPx: 62 },
+              ],
+              anchorLine: { styleId: null },
+              strayRuns: [{ text: 'question text' }],
+            },
+          },
+          {
+            type: 'docProtected',
+            attrs: {
+              blockType: 'image',
+              docxIndex: 1,
+              label: 'Image',
+              imageDataUrl: 'data:image/png;base64,AAAA',
+              imageWrap: 'square-left',
+              anchorLine: { styleId: null },
+            },
+          },
+        ],
+      },
+    })
+    const lines = editor.view.dom.querySelectorAll(':scope > .doc-anchor-line')
+    expect(lines).toHaveLength(1)
+    expect(lines[0].previousElementSibling?.getAttribute('data-doc-protected')).toBe('image')
+    editor.destroy()
   })
 
   const strayOf = (attrs: Record<string, unknown>) => {

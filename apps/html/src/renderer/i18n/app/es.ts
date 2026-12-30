@@ -29,7 +29,7 @@ export const es = {
   saving: 'Guardando…',
   savedOk: 'Guardado',
   unsaved: 'Sin guardar',
-  autoSave: 'Guardado automático',
+  autoSave: 'Autoguardado',
   findPlaceholder: 'Buscar',
   replacePlaceholder: 'Reemplazar con',
   matchCase: 'Coincidir mayúsculas y minúsculas',
@@ -73,6 +73,7 @@ export const es = {
   aiNameFile: 'Nombrar con IA…',
   ribbonCollapse: 'Contraer la cinta de opciones',
   ribbonExpand: 'Expandir la cinta de opciones',
+  ribbonCompact: 'Cinta compacta (solo iconos)',
   ribbonGroupInsert: 'Insertar',
   editText: 'Editar texto',
   fontSize: 'Tamaño de fuente',
@@ -165,7 +166,10 @@ export const es = {
   imageResetSize: 'Restablecer tamaño',
   imageCutoutTolerance: 'Tolerancia',
   imageCutoutHint:
-    'El color de fondo se muestrea automáticamente en los bordes de la imagen; cuanto mayor sea la tolerancia, más colores similares se quitarán. En esta vista previa se ha quitado aproximadamente el {pct} % de los píxeles.',
+    'El color de fondo se muestrea automáticamente en los bordes de la imagen; cuanto mayor sea la tolerancia, más colores similares se quitarán.',
+  imageCutoutRemoved:
+    ' En esta vista previa se ha quitado aproximadamente el {pct} % de los píxeles.',
+  imageCutoutAlmostAll: 'Se quitaría casi toda la imagen; reduzca la tolerancia.',
   imageCropHint:
     'Arrastre los controladores o mueva el cuadro para elegir el área que desea conservar; Entrar para aplicar, Esc para cancelar',
   imageApply: 'Aplicar',

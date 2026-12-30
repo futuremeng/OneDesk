@@ -6,7 +6,7 @@
  * SERPER_API_KEY, the Serply key reuses SERPLY_API_KEY, the SearchApi key reuses
  * SEARCHAPI_API_KEY, the Tavily key reuses TAVILY_API_KEY, Parallel uses PARALLEL_API_KEY, Exa
  * uses EXA_API_KEY, Firecrawl uses FIRECRAWL_API_KEY and Keenable uses KEENABLE_API_KEY.
- * For OneDesk auth see ./onedesk.ts (OneDesk sign-in or explicit GSK_API_KEY).
+ * For OneDesk auth see ./onedesk.ts (OneDesk sign-in or explicit ONEDESK_API_KEY).
  */
 
 import {

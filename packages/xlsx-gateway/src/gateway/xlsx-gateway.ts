@@ -36,7 +36,7 @@ import {
 } from './xlsx-external-links'
 import { applyChartEdit } from './xlsx-chart'
 import { applyVisualEdits } from './xlsx-drawing-edit'
-import { applyCellImageAdditions } from './xlsx-cell-image-add'
+import { applyCellImageAdditions, applyCellImageRemovals } from './xlsx-cell-image-add'
 import {
   applyVisualAdditions,
   type ChartAdd,
@@ -101,6 +101,7 @@ import {
   removePartOverride,
   removeRelationshipById,
   tableDisplayName,
+  renameSheetInFormula,
   renameSheetInPivotCacheSource,
   renameSheetReferencesInChart,
   renameSheetReferencesInDefinedNames,
@@ -157,19 +158,23 @@ import {
 } from './xlsx-hyperlinks'
 import {
   applyStructuralOps,
+  formulaOnGrid,
   inferWorksheetAddresses,
   isShiftingOp,
   materializeSharedFormulaGroups,
   type SharedFormulaCell,
   shiftChartReferences,
+  shiftCommentReferences,
   shiftCrossSheetFormulas,
   shiftDefinedNames,
   shiftDrawingAnchors,
   shiftTablePart,
+  shiftVmlNoteShapes,
   shiftVmlObjectAnchors,
   StructuralShiftError,
   type TableColumnInsertion,
 } from './xlsx-structure'
+import { columnDefaultStyles, defaultCellStyle, rowDefaultStyle } from './xlsx-default-style'
 import { StylesheetEditor } from './xlsx-styles'
 
 /** Shared with the CLI's pre-open check so both layers accept the same files. */
@@ -510,10 +515,9 @@ async function ensureDynamicArrayMetadata(
   return 1
 }
 
-function markDynamicArrayAnchor(worksheetXml: string, address: string, cm: number): string {
-  const cellPattern = new RegExp(`<c\\b([^>]*)\\br="${address}"([^>]*)>`)
-  return worksheetXml.replace(cellPattern, (open, before: string, after: string) =>
-    /\bcm="/.test(open) ? open : `<c${before}r="${address}"${after} cm="${cm}">`,
+function markDynamicArrayAnchor(cellXml: string, cm: number): string {
+  return cellXml.replace(/^<c\b[^>]*?(?=\/?>)/, (open) =>
+    /\bcm="/.test(open) ? open : `${open} cm="${cm}"`,
   )
 }
 
@@ -897,6 +901,14 @@ export interface SheetCellImageAddition {
   readonly base64: string
 }
 
+/// A cell whose picture was cleared this session, in post-operation
+/// coordinates.
+export interface SheetCellImageRemoval {
+  readonly sheetName: string
+  readonly row: number
+  readonly column: number
+}
+
 export interface SheetTableAddition {
   readonly sheetName: string
   readonly area: TableArea
@@ -1116,6 +1128,7 @@ export async function planCellEditsToXlsx(
   // Truly last (same positional hazard): a nullable object after two array
   // defaults would silently swallow an older caller's array.
   slicerState: SheetSlicerState | null = null,
+  cellImageRemovals: readonly SheetCellImageRemoval[] = [],
 ): Promise<MutationPlan> {
   // A pending pivot pins final coordinates for its source and output; shifts
   // on either sheet, and sheet renames (worksheetSource@sheet), would desync
@@ -1204,6 +1217,7 @@ export async function planCellEditsToXlsx(
       tabColorStates,
       tableEdits,
       cellImageAdditions,
+      cellImageRemovals,
     ]
     assertAddedSheetsKeepRenamedNames(
       sheetPlan,
@@ -1444,24 +1458,38 @@ export async function planCellEditsToXlsx(
   if (rekeyed !== null) await applyRedactionPart(pkg, touchedEntries, rekeyed)
 
   const editsBySheet = groupBySheet(edits)
+  // Only a final name that doubles as another tab's old name can be renamed twice.
+  const originalByFinal = new Map<string, string>()
+  if (sheetPlan && sheetPlan.renames.length > 1) {
+    const oldNames = new Set(sheetPlan.renames.map((r) => r.sheetName.toLowerCase()))
+    for (const { sheetName, newName } of sheetPlan.renames) {
+      if (oldNames.has(newName.toLowerCase())) originalByFinal.set(newName.toLowerCase(), sheetName)
+    }
+  }
   const fillsBySheet = groupBySheet(bulkConstantFills)
+  const spillsBySheet = groupBySheet(spillEdits)
   // (stylesheet was created before the structural pass — see above)
   // Apply declarative fills and explicit edits in one worksheet pass. A
   // per-cell edit runs after the fill and remains authoritative, while a
   // 300MB sheet avoids allocating two successive full-size output strings.
   const cellMutationSheets = new Set([...fillsBySheet.keys(), ...editsBySheet.keys()])
   for (const sheetName of cellMutationSheets) {
+    const spills = spillsBySheet.get(sheetName)
+    const anchors = spills && new Set(spills.map((edit) => toA1Address(edit.row, edit.column)))
     const worksheetXml = inferWorksheetAddresses(worksheetXmls.get(sheetName) ?? '')
     const cellMutations = groupCellMutations(
       fillsBySheet.get(sheetName) ?? [],
       editsBySheet.get(sheetName) ?? [],
+      originalByFinal,
     )
     const materialized = materializeEditedSharedFormulaGroups(worksheetXml, cellMutations)
     const dimensionPatch = worksheetDimensionPatcher(cellMutations, materialized)
+    const columnStyle = columnDefaultStyles(materialized)
     const edited = transformWorksheetCells(
       materialized,
       cellMutations,
-      (cellXml, rowNumber, column, mutation) => {
+      (cellXml, rowNumber, column, mutation, rowOpenTag) => {
+        const defaultStyle = rowDefaultStyle(rowOpenTag) ?? columnStyle(column)
         let result = cellXml
         if (mutation.fill) {
           result = applyEditToCellXml(
@@ -1475,10 +1503,14 @@ export async function planCellEditsToXlsx(
               cell: { value: mutation.fill.value },
             },
             stylesheet,
+            defaultStyle,
           )
         }
-        return mutation.edits
-          ? applyCellEdits(result, rowNumber, column, mutation.edits, stylesheet)
+        if (!mutation.edits) return result
+        result = applyCellEdits(result, rowNumber, column, mutation.edits, stylesheet, defaultStyle)
+        // Mark the final cell here to avoid rewriting the whole sheet once per spill.
+        return dynamicArrayCm !== null && anchors?.has(toA1Address(rowNumber - 1, column))
+          ? markDynamicArrayAnchor(result, dynamicArrayCm)
           : result
       },
       true,
@@ -1491,19 +1523,6 @@ export async function planCellEditsToXlsx(
         ? expandWorksheetDimensionToCells(edited)
         : edited,
     )
-  }
-  if (dynamicArrayCm !== null) {
-    for (const [sheetName, group] of groupBySheet(spillEdits)) {
-      let worksheetXml = worksheetXmls.get(sheetName) ?? ''
-      for (const edit of group) {
-        worksheetXml = markDynamicArrayAnchor(
-          worksheetXml,
-          toA1Address(edit.row, edit.column),
-          dynamicArrayCm,
-        )
-      }
-      worksheetXmls.set(sheetName, worksheetXml)
-    }
   }
   // Recalculated formula results: refresh each formula cell's cached
   // <v> while leaving its <f> alone. Applied after the value edits so a cell the
@@ -1692,6 +1711,21 @@ export async function planCellEditsToXlsx(
       })
     }
     await applyVisualAdditions(pkg, resolved, touchedEntries)
+  }
+
+  // Before the additions: a new picture on a cleared cell keeps its own link.
+  if (cellImageRemovals.length > 0) {
+    const resolved: { worksheetPath: string; row: number; column: number }[] = []
+    for (const removal of cellImageRemovals) {
+      resolved.push({
+        worksheetPath:
+          additionPaths.get(removal.sheetName) ??
+          (await resolveWorksheetPath(pkg, removal.sheetName)),
+        row: removal.row,
+        column: removal.column,
+      })
+    }
+    await applyCellImageRemovals(pkg, resolved, touchedEntries)
   }
 
   // Pictures placed in cells write Excel's rich-value parts and a vm-marked
@@ -2203,20 +2237,26 @@ async function applySheetPlanToPackage(
   }
   for (const part of removedOwnedParts) pkg.remove(part)
 
-  // Renames rewrite every qualified reference in the surviving parts.
-  for (const rename of plan.renames) {
+  // The plan maps original names to final names. Applying it sequentially
+  // would send both A and B to C for A -> B, B -> C (or lose one side of a swap).
+  if (plan.renames.length > 0) {
+    const renames = new Map(
+      plan.renames.map(({ sheetName, newName }) => [sheetName.toLowerCase(), newName]),
+    )
     for (const path of survivingWorksheetPaths) {
       if (!(await pkg.canPatch(path))) {
-        if (await pkg.containsText(path, rename.sheetName)) {
-          throw new SheetEditError(
-            `${path} references "${rename.sheetName}" but is too large to rewrite — ` +
-              'renaming this sheet cannot be saved.',
-          )
+        for (const { sheetName } of plan.renames) {
+          if (await pkg.containsText(path, sheetName)) {
+            throw new SheetEditError(
+              `${path} references "${sheetName}" but is too large to rewrite — ` +
+                'renaming this sheet cannot be saved.',
+            )
+          }
         }
         continue
       }
       const xml = await pkg.readText(path)
-      const renamed = renameSheetReferencesInWorksheet(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetReferencesInWorksheet(xml, renames)
       if (renamed !== xml) {
         pkg.write(path, renamed)
         touchedEntries.add(path)
@@ -2227,7 +2267,7 @@ async function applySheetPlanToPackage(
       // package by this point — reading them would throw.
       if (removedOwnedParts.has(chartPath)) continue
       const xml = await pkg.readText(chartPath)
-      const renamed = renameSheetReferencesInChart(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetReferencesInChart(xml, renames)
       if (renamed !== xml) {
         pkg.write(chartPath, renamed)
         touchedEntries.add(chartPath)
@@ -2237,13 +2277,13 @@ async function applySheetPlanToPackage(
     // worksheetSource@sheet follows the rename.
     for (const cachePath of pivotCacheDefinitionPaths) {
       const xml = await pkg.readText(cachePath)
-      const renamed = renameSheetInPivotCacheSource(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetInPivotCacheSource(xml, renames)
       if (renamed !== xml) {
         pkg.write(cachePath, renamed)
         touchedEntries.add(cachePath)
       }
     }
-    workbookXml = renameSheetReferencesInDefinedNames(workbookXml, rename.sheetName, rename.newName)
+    workbookXml = renameSheetReferencesInDefinedNames(workbookXml, renames)
   }
 
   const relationshipsPath = 'xl/_rels/workbook.xml.rels'
@@ -2438,7 +2478,7 @@ async function readTextEntry(zip: JSZip, path: string): Promise<string> {
   return entry.async('text')
 }
 
-/// Drawing anchors, table ranges and OLE objects' legacy VML anchors live in
+/// Drawing anchors, table ranges, comments and legacy VML anchors live in
 /// sibling parts wired through the worksheet rels; they must shift with the
 /// same structural op batch or the sheet's visuals and tables would drift.
 async function shiftAnchoredSheetParts(
@@ -2450,27 +2490,33 @@ async function shiftAnchoredSheetParts(
   tableInsertions?: Array<{ partPath: string; insertions: TableColumnInsertion[] }>,
 ): Promise<void> {
   if (!ops.some(isShiftingOp)) return
-  const parts: Array<{ relId: string; kind: 'drawing' | 'table' | 'vml' }> = []
+  const parts: Array<{ relId: string; kind: 'drawing' | 'table' | 'vml' | 'comments' }> = []
   const drawingRelId = /<drawing\b[^>]*\br:id="([^"]+)"/.exec(worksheetXml)?.[1]
   if (drawingRelId !== undefined) parts.push({ relId: drawingRelId, kind: 'drawing' })
   for (const match of worksheetXml.matchAll(/<tablePart\b[^>]*\br:id="([^"]+)"/g)) {
     if (match[1] !== undefined) parts.push({ relId: match[1], kind: 'table' })
   }
-  // The legacy VML part holds the OLE objects' fallback anchors; only needed
-  // when the sheet actually has <oleObjects> (notes-only VML stays untouched).
+  // Comments and threads are related to the sheet without an r:id in its XML.
+  const relsPath = relsPathFor(worksheetPath)
+  const relsXml = (await pkg.has(relsPath)) ? await pkg.readText(relsPath) : undefined
+  const comments = parseRelationships(relsXml ?? '').filter(
+    (rel) => !rel.external && /\/(?:comments|threadedComment)$/.test(rel.type),
+  )
+  for (const rel of comments) {
+    if (rel.id !== undefined) parts.push({ relId: rel.id, kind: 'comments' })
+  }
   const legacyRelId = /<legacyDrawing\b[^>]*\br:id="([^"]+)"/.exec(worksheetXml)?.[1]
-  if (legacyRelId !== undefined && worksheetXml.includes('<oleObjects')) {
+  const hasObjects = worksheetXml.includes('<oleObjects')
+  if (legacyRelId !== undefined && (comments.length > 0 || hasObjects)) {
     parts.push({ relId: legacyRelId, kind: 'vml' })
   }
   if (parts.length === 0) return
-  const relsPath = relsPathFor(worksheetPath)
-  if (!(await pkg.has(relsPath))) {
+  if (relsXml === undefined) {
     throw new StructuralShiftError(
       `${worksheetPath} has anchored parts but ${relsPath} is missing — ` +
         'rows/columns cannot shift here.',
     )
   }
-  const relsXml = await pkg.readText(relsPath)
   for (const { relId, kind } of parts) {
     // Two-step lookup: attribute order varies by producer (openpyxl puts
     // Target before Id), so never assume Id precedes Target.
@@ -2479,13 +2525,17 @@ async function shiftAnchoredSheetParts(
     ).exec(relsXml)?.[0]
     const target =
       relationshipXml === undefined ? undefined : /\bTarget="([^"]+)"/.exec(relationshipXml)?.[1]
+    // A listed note part that is not in the file has nothing to shift.
+    const notesOnly = kind === 'comments' || (kind === 'vml' && !hasObjects)
     if (target === undefined) {
+      if (notesOnly) continue
       throw new StructuralShiftError(
         `${worksheetPath} references ${kind} ${relId} but its relationship is missing — ` +
           'rows/columns cannot shift here.',
       )
     }
     const partPath = resolveRelTarget(worksheetPath, target)
+    if (notesOnly && !(await pkg.has(partPath))) continue
     if (!(await pkg.canPatch(partPath))) {
       throw new StructuralShiftError(
         `${partPath} is too large to rewrite — rows/columns cannot shift here.`,
@@ -2493,12 +2543,13 @@ async function shiftAnchoredSheetParts(
     }
     const xml = await pkg.readText(partPath)
     const insertions: TableColumnInsertion[] = []
-    const shifted =
-      kind === 'drawing'
-        ? shiftDrawingAnchors(xml, ops)
-        : kind === 'vml'
-          ? shiftVmlObjectAnchors(xml, ops)
-          : shiftTablePart(xml, ops, insertions)
+    let shifted: string
+    if (kind === 'drawing') shifted = shiftDrawingAnchors(xml, ops)
+    else if (kind === 'comments') shifted = shiftCommentReferences(xml, ops)
+    else if (kind === 'vml') {
+      shifted = hasObjects ? shiftVmlObjectAnchors(xml, ops) : xml
+      if (comments.length > 0) shifted = shiftVmlNoteShapes(shifted, ops)
+    } else shifted = shiftTablePart(xml, ops, insertions)
     if (insertions.length > 0) tableInsertions?.push({ partPath, insertions })
     if (shifted === xml) continue
     pkg.write(partPath, shifted)
@@ -2721,7 +2772,8 @@ function writeHeaderCellText(worksheetXml: string, address: string, text: string
       ? null
       : new RegExp(`<row\\b[^>]*\\br="${rowNumber}"[^>]*?(/>|>)`).exec(worksheetXml)
   if (!rowMatch) return patchCell(worksheetXml, address, { value: text })
-  const cell = `<c r="${address}" t="inlineStr">${body}</c>`
+  const inherited = defaultCellStyle(worksheetXml, address)
+  const cell = `<c r="${address}"${inherited === undefined ? '' : ` s="${inherited}"`} t="inlineStr">${body}</c>`
   const rowStart = rowMatch.index + rowMatch[0].length
   if (rowMatch[1] === '/>') {
     const opened = rowMatch[0].slice(0, -2) + '>'
@@ -2845,8 +2897,10 @@ function patchFormulaCachedValue(
   if (!/<f[\s/>]/.test(body)) return worksheetXml
   const attrs = `${existing[1] ?? ''}${existing[2] ?? ''}`
   // Formula results carry t="str" for text, t="e" for an engine-typed error,
-  // no t (numeric default) otherwise; booleans use t="b" with 1/0. A null
-  // result drops the cached value entirely.
+  // no t (numeric default) otherwise; booleans use t="b" with 1/0. The empty
+  // string is text too, cached as Excel writes it (t="str" with an empty <v>),
+  // so a reader tells it from a formula never computed. A null result drops the
+  // cached value entirely.
   const numeric = typeof value === 'number' && Number.isFinite(value)
   // Collapse the leftover whitespace too: group1's space before r= survives
   // the strip, and re-splicing it per rewrite grew one blank per rewrite.
@@ -2865,7 +2919,7 @@ function patchFormulaCachedValue(
   } else if (typeof value === 'object' && value !== null) {
     typeAttr = ' t="e"'
     valueXml = `<v>${escapeCellText(value.error)}</v>`
-  } else if (value !== null && value !== undefined && value !== '') {
+  } else if (value !== null && value !== undefined) {
     typeAttr = ' t="str"'
     valueXml = `<v>${escapeCellText(String(value))}</v>`
   }
@@ -2882,7 +2936,14 @@ function patchFormulaCachedValue(
 /// themselves. '' in = the cell does not exist; '' out = the cell is removed
 /// (or stays absent).
 type SheetCellItems<T> = Map<number, Map<number, T>>
-type CellItemApply<T> = (cellXml: string, rowNumber: number, column: number, item: T) => string
+type CellItemApply<T> = (
+  cellXml: string,
+  rowNumber: number,
+  column: number,
+  item: T,
+  /// '' when the file has no such row.
+  rowOpenTag: string,
+) => string
 
 /// One journaled edit applied to a single cell's XML — the same
 /// patchCellKeepingStyle / patchCellStyleOnly semantics the save path always
@@ -2892,13 +2953,21 @@ function applyEditToCellXml(
   address: string,
   edit: CellEdit,
   stylesheet: StylesheetEditor | null,
+  /// What the grid shows on a cell with no style of its own: the row's or
+  /// column's format, which a reset falls back to and a new cell starts from.
+  defaultStyle?: number,
 ): string {
   let styleOverride: number | undefined
   if (edit.styleReset) {
-    styleOverride = edit.style && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
+    const baseIndex = defaultStyle ?? 0
+    styleOverride =
+      edit.style && stylesheet ? stylesheet.resolveStyle(baseIndex, edit.style) : baseIndex
   } else if (edit.style && stylesheet) {
-    const baseIndex = (cellXml === '' ? undefined : readCellStyleIndex(cellXml, address)) ?? 0
+    const baseIndex =
+      cellXml === '' ? (defaultStyle ?? 0) : (readCellStyleIndex(cellXml, address) ?? 0)
     styleOverride = stylesheet.resolveStyle(baseIndex, edit.style)
+  } else if (cellXml === '' && (edit.cell.value !== null || edit.cell.formula)) {
+    styleOverride = defaultStyle
   }
   if (edit.writeValue) {
     if (cellXml !== '') {
@@ -2969,6 +3038,7 @@ function materializeEditedSharedFormulaGroups(
 function groupCellMutations(
   fills: readonly BulkConstantFill[],
   edits: readonly CellEdit[],
+  originalByFinal: ReadonlyMap<string, string>,
 ): SheetCellItems<CellMutation> {
   const cells: SheetCellItems<CellMutation> = new Map()
   for (const fill of fills) {
@@ -2984,7 +3054,13 @@ function groupCellMutations(
       }
     }
   }
-  for (const edit of edits) {
+  for (let edit of edits) {
+    // Live formulas already use final names. Restore the original qualifiers
+    // before the package-wide pass renames them alongside the file formulas.
+    if (originalByFinal.size && edit.writeValue && edit.cell.formula) {
+      const formula = renameSheetInFormula(edit.cell.formula, originalByFinal)
+      if (formula !== edit.cell.formula) edit = { ...edit, cell: { ...edit.cell, formula } }
+    }
     const rowNumber = edit.row + 1
     let columns = cells.get(rowNumber)
     if (!columns) {
@@ -3010,11 +3086,14 @@ function applyCellEdits(
   column: number,
   item: CellEdit | CellEdit[],
   stylesheet: StylesheetEditor | null,
+  defaultStyle: number | undefined,
 ): string {
   const address = toA1Address(rowNumber - 1, column)
-  if (!Array.isArray(item)) return applyEditToCellXml(cellXml, address, item, stylesheet)
+  if (!Array.isArray(item)) {
+    return applyEditToCellXml(cellXml, address, item, stylesheet, defaultStyle)
+  }
   return item.reduce(
-    (current, edit) => applyEditToCellXml(current, address, edit, stylesheet),
+    (current, edit) => applyEditToCellXml(current, address, edit, stylesheet, defaultStyle),
     cellXml,
   )
 }
@@ -3062,7 +3141,7 @@ function transformWorksheetCells<T>(
     remainingRows.delete(rowNumber)
     const cells = [...rowItems.entries()]
       .sort((left, right) => left[0] - right[0])
-      .map(([column, item]) => applyItem('', rowNumber, column, item))
+      .map(([column, item]) => applyItem('', rowNumber, column, item, ''))
       .filter((cellXml) => cellXml !== '')
     return cells.length === 0 ? '' : `<row r="${rowNumber}">${cells.join('')}</row>`
   }
@@ -3158,7 +3237,7 @@ function transformRowCells<T>(
     const item = remaining.get(column)
     if (item === undefined) return ''
     remaining.delete(column)
-    return applyItem('', rowNumber, column, item)
+    return applyItem('', rowNumber, column, item, openTag)
   }
 
   const parts: string[] = []
@@ -3199,7 +3278,7 @@ function transformRowCells<T>(
       continue
     }
     remaining.delete(column)
-    parts.push(applyItem(cellXml, rowNumber, column, item))
+    parts.push(applyItem(cellXml, rowNumber, column, item, openTag))
   }
   parts.push(body.slice(cursor))
   if (insertMissing) {
@@ -3378,7 +3457,11 @@ function expandWorksheetDimensionToCells(worksheetXml: string): string {
   if (dimension) {
     return worksheetXml.replace(/(<dimension\b[^>]*\bref=")[^"]+("[^>]*\/?>)/, `$1${reference}$2`)
   }
-  return worksheetXml.replace(/(<worksheet\b[^>]*>)/, `$1<dimension ref="${reference}"/>`)
+  // CT_Worksheet order: sheetPr, then dimension.
+  return worksheetXml.replace(
+    /<worksheet\b[^>]*>(?:\s*(?:<sheetPr\b[^>]*\/>|<sheetPr\b[^>]*>[\s\S]*?<\/sheetPr\s*>))?/,
+    (opening) => `${opening}<dimension ref="${reference}"/>`,
+  )
 }
 
 function serializeStyledCell(
@@ -3489,7 +3572,7 @@ function existingArrayRef(cellXml: string): string | undefined {
 }
 
 function formulaXml(address: string, formula: string, arrayRef?: string): string {
-  const text = escapeXmlText(withFutureFunctionMarkers(formula))
+  const text = escapeXmlText(withFutureFunctionMarkers(formulaOnGrid(formula)))
   // An existing array extent wins over the spill heuristic, which can only
   // guess the master's own address.
   const ref = arrayRef ?? (spillsDynamicArray(formula) ? address : undefined)

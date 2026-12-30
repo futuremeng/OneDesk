@@ -37,6 +37,9 @@
         "../../packages/pipelines/src/slides/deck-style.ts"
       ],
       "@onedesk/pipelines/slides/outline": ["../../packages/pipelines/src/slides/outline.ts"],
+      "@onedesk/pipelines/slides/font-resolve": [
+        "../../packages/pipelines/src/slides/font-resolve.ts"
+      ],
       "@onedesk/docx-engine/metafile": ["../../packages/docx-engine/src/metafile.ts"],
       "@onedesk/docx-engine/math": ["../../packages/docx-engine/src/math.ts"],
       "@onedesk/electron-utils": ["../../packages/electron-utils/src/index.ts"]

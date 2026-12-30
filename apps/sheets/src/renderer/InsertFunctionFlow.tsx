@@ -1,5 +1,5 @@
 import type { IFunctionInfo } from '@univerjs/engine-formula'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { loadHistory, pushHistory } from './find-replace-session'
 import {
@@ -9,6 +9,7 @@ import {
   RECENT_FUNCTIONS_KEY,
 } from './function-arguments'
 import type { FunctionArgumentsHost, FunctionTarget } from './function-arguments-runtime'
+import { useInputError } from './error-slot'
 import { FunctionArgumentsDialog } from './FunctionArgumentsDialog'
 import type { FunctionSpec } from './function-catalog'
 import { InsertFunctionDialog, useFunctionCatalog } from './InsertFunctionDialog'
@@ -42,7 +43,23 @@ export function InsertFunctionFlow({
   const [picked, setPicked] = useState<FunctionSpec | null>(() =>
     span ? (catalog.find((spec) => spec.name === span.name) ?? null) : null,
   )
-  const [error, setError] = useState<string | null>(null)
+  /// the arguments as typed so far, for the target cell's live preview; null
+  /// until the dialog reports its starting arguments, so an existing call is
+  /// not drawn with its arguments stripped in between
+  const [liveArgs, setLiveArgs] = useState<readonly string[] | null>(null)
+  const [error, setError] = useInputError<string>([picked?.name, liveArgs])
+
+  // The target cell shows the formula being built (onedesk#3172): `=` (or the formula
+  // being edited) while the catalog is open, then the call as it is filled in.
+  // Drawn only; OK writes it, Cancel and closing drop it.
+  const previewFormula =
+    picked && liveArgs
+      ? finishedFormula(target, span, picked.name, liveArgs)
+      : target.formula || '='
+  useEffect(() => {
+    host.preview(target, previewFormula)
+  }, [host, target, previewFormula])
+  useEffect(() => () => host.preview(target, null), [host, target])
 
   const close = (): void => {
     host.cancel(target)
@@ -70,10 +87,12 @@ export function InsertFunctionFlow({
       host={host}
       error={error}
       onCancel={close}
+      onArgsChange={setLiveArgs}
       onOk={(args) => {
         const failure = host.write(target, finishedFormula(target, span, picked.name, args))
         setError(failure)
-        if (failure !== null) return
+        // the write cleared the preview; the dialog stays open, so draw it again
+        if (failure !== null) return host.preview(target, previewFormula)
         setRecent(pushHistory(globalThis.localStorage, RECENT_FUNCTIONS_KEY, picked.name))
         onClose()
       }}

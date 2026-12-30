@@ -62,7 +62,7 @@ describe('startOneDeskLogin auth_url allowlist', () => {
   let savedFetch: typeof fetch | undefined
 
   const stubDeviceCode = (authUrl: string, pollJson: unknown = { status: 'expired' }) => {
-    savedBase = process.env.GSK_BASE_URL
+    savedBase = process.env.ONEDESK_BASE_URL
     savedFetch = globalThis.fetch
     globalThis.fetch = (async (input: string | URL) => {
       const url = String(input)
@@ -82,12 +82,12 @@ describe('startOneDeskLogin auth_url allowlist', () => {
         headers: { 'content-type': 'application/json' },
       })
     }) as typeof fetch
-    process.env.GSK_BASE_URL = 'https://onedesk.jiulu.ltd'
+    process.env.ONEDESK_BASE_URL = 'https://onedesk.jiulu.ltd'
   }
 
   afterEach(() => {
-    if (savedBase === undefined) delete process.env.GSK_BASE_URL
-    else process.env.GSK_BASE_URL = savedBase
+    if (savedBase === undefined) delete process.env.ONEDESK_BASE_URL
+    else process.env.ONEDESK_BASE_URL = savedBase
     if (savedFetch !== undefined) globalThis.fetch = savedFetch
     vi.unstubAllGlobals()
   })

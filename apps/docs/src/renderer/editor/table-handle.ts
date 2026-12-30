@@ -3,6 +3,7 @@ import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/s
 import type { EditorView } from '@tiptap/pm/view'
 import { TableMap } from '@tiptap/pm/tables'
 import { t } from '../i18n/locale'
+import { paintedTableRect, paintedTableWidth } from './column-layout'
 import { paintPreview, restorePreview, scaleTableGrid, startPreview } from './table-column-drag'
 import { setTableGridAtCell, tableGridAtCell } from './table-sizing'
 import { ownRowHeight, previewRowHeights, rowChromePx } from './table-row-drag'
@@ -103,6 +104,8 @@ export function scaleRowHeights(start: readonly number[], delta: number): number
   return start.map((height) => height * factor)
 }
 
+const HOLDER_CLASS = 'doc-table-handles'
+
 function tableHandlePlugin(): Plugin {
   return new Plugin({
     key: new PluginKey('tableHandle'),
@@ -128,12 +131,23 @@ function tableHandlePlugin(): Plugin {
 
       // tiptap mounts the view into a temporary element and React later moves its
       // children (these buttons included) under the real one, so the host is
-      // re-resolved on every placement instead of captured once
+      // re-resolved on every placement instead of captured once.
+      // The buttons sit in a holder that outlives this view: the editor
+      // becoming the last child and then not again re-styles the whole
+      // document each time, a second apiece on 500 pages of tables
       const host = (): HTMLElement | null => {
         const parent = view.dom.parentElement
         if (!parent) return null
         parent.style.position ||= 'relative'
-        if (handle.parentElement !== parent) parent.append(handle, resizer)
+        if (handle.parentElement?.parentElement !== parent) {
+          let holder = parent.querySelector<HTMLElement>(`:scope > .${HOLDER_CLASS}`)
+          if (!holder) {
+            holder = document.createElement('div')
+            holder.className = HOLDER_CLASS
+            parent.append(holder)
+          }
+          holder.append(handle, resizer)
+        }
         return parent
       }
       host()
@@ -153,7 +167,7 @@ function tableHandlePlugin(): Plugin {
         if (!container) return
         const dom = view.nodeDOM(pos)
         if (!(dom instanceof HTMLElement)) return hideHandle()
-        const tableRect = dom.getBoundingClientRect()
+        const tableRect = paintedTableRect(dom)
         const containerRect = container.getBoundingClientRect()
         // DOMRect values are viewport pixels, absolute offsets inside the zoomed
         // page are layout pixels — divide the deltas so the handle scales once
@@ -169,7 +183,7 @@ function tableHandlePlugin(): Plugin {
       const placeResizer = (dom: HTMLElement) => {
         const container = host()
         if (!container) return
-        const tableRect = dom.getBoundingClientRect()
+        const tableRect = paintedTableRect(dom)
         const containerRect = container.getBoundingClientRect()
         const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
         resizer.style.display = 'flex'
@@ -312,13 +326,14 @@ function tableHandlePlugin(): Plugin {
 
         const start = grid.widths
         const startTotal = start.reduce((sum, width) => sum + width, 0)
-        const rect = table.getBoundingClientRect()
+        const rect = paintedTableRect(table)
         const screenPerModel = rect.width > 0 ? rect.width / startTotal : 1
-        const cssPerModel = table.offsetWidth > 0 ? table.offsetWidth / startTotal : 1
+        const cssPerModel = table.offsetWidth > 0 ? paintedTableWidth(table) / startTotal : 1
         const rows = rowStarts(view, tablePos)
         const rowHeights = rows.map((row) => row.cssHeight)
+        const boxHeight = table.getBoundingClientRect().height
         const screenPerCss =
-          rect.height > 0 && table.offsetHeight > 0 ? rect.height / table.offsetHeight : 1
+          boxHeight > 0 && table.offsetHeight > 0 ? boxHeight / table.offsetHeight : 1
         // the handle sits on the visual right edge whatever the text direction
         const startX = event.clientX
         const startY = event.clientY

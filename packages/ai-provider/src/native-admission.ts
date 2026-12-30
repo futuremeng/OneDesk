@@ -3,7 +3,7 @@
  * credential is a onedesk key. On by default in Node host processes; ONEDESK_NATIVE_WAF=0 turns it off.
  * Browsers and Electron renderers never take part.
  *
- * Eligible: HTTPS to an admitted host (default proxy host, GSK_BASE_URL, ONEDESK_NATIVE_WAF_HOSTS), path /api/llm_proxy/ or /api/anthropic (family
+ * Eligible: HTTPS to an admitted host (default proxy host, ONEDESK_BASE_URL, ONEDESK_NATIVE_WAF_HOSTS), path /api/llm_proxy/ or /api/anthropic (family
  * "llm"), and exactly one credential header carrying a onedesk key — `Authorization: Bearer onedesk-…`
  * (OpenAI-compatible) or `x-api-key: onedesk-…` (Anthropic). BYOK keys, custom endpoints and every
  * other host are never sent to the issuer. Issuer failure leaves the request unchanged.
@@ -18,7 +18,7 @@ const PASS_HEADER = 'X-OneDesk-Token-Pass'
 export function nativeAdmissionHosts(env: NodeJS.ProcessEnv = process.env): Set<string> {
   const hosts = new Set(['onedesk.jiulu.ltd'])
   try {
-    if (env.GSK_BASE_URL) hosts.add(new URL(env.GSK_BASE_URL).hostname)
+    if (env.ONEDESK_BASE_URL) hosts.add(new URL(env.ONEDESK_BASE_URL).hostname)
   } catch {
     // Malformed configuration only narrows the allowlist to the default host.
   }

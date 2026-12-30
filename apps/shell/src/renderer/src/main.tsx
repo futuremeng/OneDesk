@@ -9,11 +9,14 @@ import '@onedesk/ui/dropdown.css'
 import '@onedesk/ui/ai-model-picker.css'
 import '@onedesk/ui/ai-usage.css'
 import '@onedesk/ui/ai-skills.css'
+import 'katex/dist/katex.min.css'
 import './home.css'
 import './tabbar.css'
-import { installScreenTips } from '@onedesk/ui'
+import '@onedesk/ui/dialog.css'
+import { installDialogDrag, installScreenTips } from '@onedesk/ui'
 
 installScreenTips()
+installDialogDrag()
 
 // macOS shell window is created with vibrancy; a transparent body lets the
 // editor views' translucent regions (e.g. slides thumbnail pane) show it

@@ -18,6 +18,34 @@ export const richRunSchema = z
   })
   .strict()
 
+/// The print layout renders at most this much margin on a side.
+export const MAX_PAGE_MARGIN_INCHES = 3
+
+const marginInchesSchema = z.number().min(0).max(MAX_PAGE_MARGIN_INCHES)
+
+/// `<pageMargins>` in inches: the body margins, and the distance of the
+/// header and footer from the paper edge.
+export const pageMarginsSchema = z
+  .object({
+    left: marginInchesSchema,
+    right: marginInchesSchema,
+    top: marginInchesSchema,
+    bottom: marginInchesSchema,
+    header: marginInchesSchema,
+    footer: marginInchesSchema,
+  })
+  .strict()
+
+export type PageMargins = z.infer<typeof pageMarginsSchema>
+
+/// A named preset, or Excel's Custom Margins.
+export const pageMarginsSettingSchema = z.union([
+  z.enum(['normal', 'wide', 'narrow']),
+  pageMarginsSchema,
+])
+
+export type PageMarginsSetting = z.infer<typeof pageMarginsSettingSchema>
+
 export const drawingAnchorSchema = z
   .object({
     fromRow: z.number().int().nonnegative(),
@@ -135,8 +163,12 @@ export const workbookStyleEditSchema = z
     fillColor: z.union([styleColorSchema, z.null()]).optional(),
     /// pattern or gradient fill; wins over fillColor when both are present
     fill: z.union([fillSpecSchema, z.null()]).optional(),
-    horizontalAlignment: z.enum(['left', 'center', 'right', 'justify', 'distributed']).optional(),
-    verticalAlignment: z.enum(['top', 'center', 'bottom']).optional(),
+    /// 'general' removes the explicit alignment.
+    horizontalAlignment: z
+      .enum(['general', 'left', 'center', 'right', 'justify', 'centerContinuous', 'distributed'])
+      .optional(),
+    /// null removes the explicit alignment (the format has no named default).
+    verticalAlignment: z.union([z.enum(['top', 'center', 'bottom']), z.null()]).optional(),
     wrapText: z.boolean().optional(),
     /// OOXML textRotation: 0-90 counterclockwise, 91-180 clockwise (value-90),
     /// 255 stacked vertical; 0 clears the rotation.

@@ -12,6 +12,9 @@
 <p align="center"><b>La première suite bureautique IA open source complète au monde.</b><br>
 Fichiers Word, Excel, PowerPoint et PDF, modifiés par vous et votre IA, enregistrés dans les formats natifs.</p>
 
+<p align="center"><b>Nouveau :</b> <a href="#voice-control"><b>la commande vocale — comme OpenAI Skydive, mais open source</b></a>.<br>
+Dites une commande et elle modifie le vrai fichier, sur Mac, Windows et Linux. Expérimental, et désactivé par défaut.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="License: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Latest release"></a>
@@ -24,6 +27,7 @@ Fichiers Word, Excel, PowerPoint et PDF, modifiés par vous et votre IA, enregis
 
 <p align="center">
   <a href="#download"><b>Télécharger</b></a> ·
+  <a href="#voice-control"><b>Commande vocale</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -77,6 +81,10 @@ l'ouverture — l'enregistrement écrit de l'OOXML, jamais le format source.
   Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud, ou tout point de terminaison
   compatible OpenAI, y compris les serveurs locaux.
+- **Parlez-lui.** Une commande vocale expérimentale, dans l'esprit d'OpenAI
+  Skydive et open source : dites "make a three-slide deck from this" ou
+  "undo that" et OneDesk modifie le fichier ouvert. Désactivée par défaut —
+  voir [Commande vocale](#voice-control).
 - **Scriptable et prêt pour les agents.** L'application embarque une ligne de
   commande `onedesk` et un skill pour Claude Code, Codex, Cursor, Gemini
   CLI, GitHub Copilot, OpenCode et Windsurf, si bien qu'un agent de codage
@@ -88,9 +96,54 @@ l'ouverture — l'enregistrement écrit de l'OOXML, jamais le format source.
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb, rpm, AppImage) —
 détails et prérequis dans la section [Télécharger](#download).
 
+## <a id="voice-control"></a>Commande vocale — comme OpenAI Skydive, mais open source
+
+**Dites-le, et OneDesk le fait — dans le vrai fichier.** Skydive a montré ce
+que cela peut donner de parler à son ordinateur. OneDesk apporte la même idée
+à une suite bureautique dont vous pouvez lire le code source : dites une
+commande et elle modifie le document ouvert, en crée un nouveau à partir de
+celui-ci et annule la dernière étape quand vous dites "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="La vidéo de la commande vocale de OneDesk lue en boucle muette : la commande vocale est activée dans les Réglages, une commande dictée colore en rouge les cellules de septembre supérieures à 100 000 et une autre l'annule, une présentation est créée à partir du classeur et son titre est agrandi et passé en bleu, un organigramme est dessiné sur un tableau blanc, et la page d'accueil d'un café est créée, renommée et recolorée" width="100%">
+
+Tout ce que montre la vidéo est un enregistrement de l'application exécutant
+la commande du sous-titre ; les temps d'attente sont accélérés et les commandes
+ont été envoyées à la fenêtre vocale par un script.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Une mise en forme conditionnelle arrive sur la feuille. **"Undo that."** — elle disparaît.
+- **"Make a three-slide deck from this."** Le classeur est confié à Slides et
+  revient sous la forme d'un `.pptx` modifiable. **"Make the title bigger and turn it blue."**
+  Le titre change sur la diapositive, sous vos yeux.
+- **"Open a whiteboard and draw our order approval flow."** Un nouveau tableau
+  blanc, avec le diagramme à couloirs dessus.
+- **"Make a landing page for a small neighborhood coffee shop."** Une page est
+  rédigée, puis **"Change the shop name to Blue Door Coffee."** et
+  **"Make the buttons green."** continuent de la modifier.
+
+|                    | Commande vocale de OneDesk                                                        | OpenAI Skydive                  |
+| ------------------ | ----------------------------------------------------------------------------------- | ------------------------------- |
+| Fonctionne sur     | macOS, Windows, Linux                                                               | macOS (Windows en préparation)  |
+| Code source        | Ouvert, Apache-2.0                                                                  | Fermé                           |
+| Accès              | Application gratuite ; connectez-vous avec OneDesk ou utilisez vos propres modèles | ChatGPT Pro et Business Premium |
+| Sur quoi elle agit | Le document ouvert dans OneDesk, et d'autres applications sur macOS et Windows    | Les applications de votre Mac   |
+
+**Expérimental, et désactivé par défaut.** Activez-la dans
+**Settings › General › Experimental › Voice control** ; un bouton de
+microphone apparaît dans la barre d'onglets. Parlez, ou tapez la même commande
+dans la fenêtre vocale. Lorsque vous êtes connecté à OneDesk, votre voix et la
+commande sont envoyées à OneDesk pour être reconnues et exécutées ; sinon,
+renseignez vos propres modèles dans
+**Settings › General › Voice control models**. C'est le modèle qui décide
+comment exécuter chaque commande, donc la même phrase ne suit pas toujours le
+même chemin — dites "undo that" quand une étape n'est pas ce que vous vouliez.
+Piloter d'autres applications nécessite les autorisations d'accessibilité et
+d'enregistrement de l'écran du système, et n'est disponible que sur macOS et
+Windows.
+
 ## <a id="demo"></a>Démonstration
 
-Six applications, un seul panneau IA, une recherche de fichiers reclassée
+Sept applications, un seul panneau IA, une recherche de fichiers reclassée
 par TypeSafe Jev, un Ask AI qui répond à partir de vos fichiers marqués
 d'une étoile en citant ses sources, et une ligne de commande pour votre
 agent de codage. Chaque capture d'écran montre l'application réelle sur
@@ -299,6 +352,23 @@ document Word dans un onglet d'éditeur visible pendant que vous regardez.
 Un `.doc` Word 97–2003, un `.xls` Excel ou un `.ppt` PowerPoint s’ouvre sous forme de copie convertie `.docx`, `.xlsx` ou `.pptx`, créée sur votre machine ; le fichier d’origine n’est jamais modifié. Les images, tableaux, formules, formats de nombre, remplissages et la mise en page sont conservés. Ce que chaque format conserve et ce qu'il perd est détaillé dans [Les anciens fichiers et les fichiers ODF s'ouvrent comme des copies converties](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Accéléré de OneDesk ouvrant trois fichiers d'un rapport annuel fictif de 2004 : un .ppt de six diapositives parcouru dans Slides, un .doc avec une image de couverture et un tableau ombré défilant dans Docs, et un tableau de ventes .xls avec des totaux dans Sheets ; puis une diapositive affichée côte à côte, le .ppt d'origine dans PowerPoint à côté de la présentation convertie dans OneDesk" width="100%">
+
+### 12 · Tableau blanc — d’une phrase à un diagramme, que l’IA continue de modifier
+
+Décrivez un système, un processus ou une équipe et l’IA le dessine sur le tableau sous forme d’objets que vous pouvez déplacer et restyler : organigrammes de flux, couloirs, organigrammes, cartes mentales, architectures en couches et diagrammes de séquence. Demandez encore et elle recolore, déplace, relie ou annote ce qui s’y trouve déjà. Les dessins Visio `.vsdx` s’ouvrent en objets modifiables, les fichiers Mermaid, draw.io et Excalidraw s’importent, et un tableau s’exporte en PNG, SVG, PDF ou Visio — ou part directement dans une page Docs ou une diapositive Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Accéléré du tableau blanc OneDesk : une phrase dans le panneau IA devient un diagramme d’architecture de boutique en ligne à quatre niveaux ; une deuxième demande passe le chemin de paiement en orange et ajoute un pense-bête ; le panneau d’export insère ensuite le tableau dans une nouvelle présentation Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Tableau blanc OneDesk : le diagramme d’architecture avec le chemin de paiement en orange et un pense-bête, à côté du panneau IA et des modifications appliquées"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides : une nouvelle présentation avec l’image du diagramme du tableau sur la première diapositive"></td>
+</tr>
+<tr>
+<td><b>Modifier en demandant</b> — « Passe en orange tout ce qui se trouve sur le chemin de paiement et ajoute un pense-bête à côté du diagramme. » La réponse liste ce qui va changer (<i>Edit 4 · Add 1</i>) et rien ne bouge tant que vous n’appliquez pas.</td>
+<td><b>Du tableau à la présentation</b> — Export board → Insert into Slides place une image du tableau sur une diapositive. Le même panneau exporte en PNG, SVG, PDF et Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Pourquoi OneDesk
 

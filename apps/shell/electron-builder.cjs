@@ -248,6 +248,37 @@ function ensurePlatformHelpers() {
   }
 }
 
+// Desktop sidecar of the experimental voice control (read and operate other
+// applications). Universal on macOS so either arch package can run it. A
+// compile failure only warns: without the sidecar the voice tools for other
+// applications are simply not offered.
+const DESKTOP_SIDECAR = 'native/desktop-sidecar'
+
+function ensureDesktopSidecar() {
+  try {
+    if (process.platform === 'darwin') {
+      const out = join(__dirname, DESKTOP_SIDECAR)
+      const src = `${out}.swift`
+      const slices = ['arm64', 'x86_64'].map((arch) => {
+        const slice = `${out}.${arch}`
+        execFileSync('swiftc', ['-O', src, '-target', `${arch}-apple-macos12`, '-o', slice], {
+          stdio: 'inherit',
+        })
+        return slice
+      })
+      execFileSync('lipo', ['-create', ...slices, '-output', out], { stdio: 'inherit' })
+      for (const slice of slices) rmSync(slice, { force: true })
+    } else if (process.platform === 'win32') {
+      execFileSync(process.execPath, [join(__dirname, 'native/build-win.mjs')], {
+        stdio: 'inherit',
+      })
+    }
+  } catch (err) {
+    rmSync(join(__dirname, DESKTOP_SIDECAR), { force: true })
+    console.warn(`desktop sidecar not built, voice control ships without it: ${err}`)
+  }
+}
+
 // Dual-arch packs share one extraResources path, so the shipped helper must be
 // a lipo fat binary. A stale host-arch build (dev path above) is rebuilt in
 // place; if a universal build cannot be produced, packaging aborts — otherwise
@@ -399,12 +430,238 @@ function ensureThirdPartyNotices() {
 }
 
 /** @type {import('electron-builder').Configuration} */
+// electron-builder appends a platform's fileAssociations to this list, so a
+// Windows-only subset cannot be declared here. NSIS makes every declared ProgId
+// the extension's default opener; build/installer.nsh hands plain text, JSON,
+// legacy .doc/.dot/.ppt and Visio back to the system right after
+// (OneDeskOpenWithOnlyTypes), leaving OneDesk in their Open with list.
+const FILE_ASSOCIATIONS = [
+  {
+    ext: 'docx',
+    name: 'Word Document',
+    description: 'Word Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  },
+  {
+    // import-only: opens as a converted .docx copy, OneDesk never writes .doc
+    ext: 'doc',
+    name: 'Word 97-2003 Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/msword',
+  },
+  {
+    // import-only: the template opens as a converted .docx copy
+    ext: 'dot',
+    name: 'Word 97-2003 Template',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/msword',
+  },
+  {
+    ext: 'xlsx',
+    name: 'Excel Workbook',
+    description: 'Excel Workbook',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  },
+  {
+    ext: 'xlsm',
+    name: 'Excel Macro-Enabled Workbook',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+  },
+  {
+    ext: 'pptx',
+    name: 'PowerPoint Presentation',
+    description: 'PowerPoint Presentation',
+    role: 'Editor',
+    icon: 'pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  },
+  {
+    // import-only: opens as a converted .pptx copy, OneDesk never writes .ppt
+    ext: 'ppt',
+    name: 'PowerPoint 97-2003 Presentation',
+    role: 'Editor',
+    icon: 'pptx',
+    mimeType: 'application/vnd.ms-powerpoint',
+  },
+  {
+    ext: 'xls',
+    name: 'Excel 97-2003 Workbook',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.ms-excel',
+  },
+  {
+    ext: 'csv',
+    name: 'CSV Document',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'text/csv',
+  },
+  {
+    // opens as a converted copy and saves as .xlsx (onedesk#1146)
+    ext: 'tsv',
+    name: 'TSV Document',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'text/tab-separated-values',
+  },
+  {
+    // import-only: opens as a converted .xlsx copy, OneDesk never writes ODF
+    ext: 'ods',
+    name: 'OpenDocument Spreadsheet',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.oasis.opendocument.spreadsheet',
+  },
+  {
+    ext: 'ots',
+    name: 'OpenDocument Spreadsheet Template',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.oasis.opendocument.spreadsheet-template',
+  },
+  {
+    // import-only: opens as a converted .docx copy, OneDesk never writes ODF
+    ext: 'odt',
+    name: 'OpenDocument Text',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.oasis.opendocument.text',
+  },
+  {
+    ext: 'ott',
+    name: 'OpenDocument Text Template',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.oasis.opendocument.text-template',
+  },
+  {
+    // import-only: opens as a converted .docx copy, OneDesk never writes HWPX
+    ext: 'hwpx',
+    name: 'Hancom HWPX Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/hwp+zip',
+  },
+  {
+    // import-only, like .hwpx: HWP binaries are read through rhwp into HWPX first
+    ext: 'hwp',
+    name: 'Hancom HWP Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/x-hwp',
+  },
+  {
+    // import-only: opens as a converted .pptx copy, OneDesk never writes ODF
+    ext: 'odp',
+    name: 'OpenDocument Presentation',
+    role: 'Editor',
+    icon: 'pptx',
+    mimeType: 'application/vnd.oasis.opendocument.presentation',
+  },
+  {
+    ext: 'otp',
+    name: 'OpenDocument Presentation Template',
+    role: 'Editor',
+    icon: 'pptx',
+    mimeType: 'application/vnd.oasis.opendocument.presentation-template',
+  },
+  {
+    ext: 'pdf',
+    name: 'PDF Document',
+    role: 'Editor',
+    icon: 'pdf',
+    mimeType: 'application/pdf',
+  },
+  {
+    ext: 'md',
+    name: 'Markdown Document',
+    role: 'Editor',
+    icon: 'md',
+    mimeType: 'text/markdown',
+  },
+  {
+    ext: 'markdown',
+    name: 'Markdown Document',
+    role: 'Editor',
+    icon: 'md',
+    mimeType: 'text/markdown',
+  },
+  {
+    ext: 'txt',
+    name: 'Text Document',
+    description: 'Text Document',
+    role: 'Editor',
+    icon: 'txt',
+    mimeType: 'text/plain',
+  },
+  {
+    ext: 'json',
+    name: 'JSON Document',
+    description: 'JSON Document',
+    role: 'Editor',
+    icon: 'json',
+    mimeType: 'application/json',
+  },
+  {
+    ext: 'html',
+    name: 'HTML Document',
+    role: 'Editor',
+    icon: 'html',
+    mimeType: 'text/html',
+  },
+  {
+    ext: 'htm',
+    name: 'HTML Document',
+    role: 'Editor',
+    icon: 'html',
+    mimeType: 'text/html',
+  },
+  {
+    ext: 'board',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    icon: 'whiteboard',
+    mimeType: 'application/x-onedesk-whiteboard',
+  },
+  {
+    // what a board was saved as before .board
+    ext: 'whiteboard',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    icon: 'whiteboard',
+    mimeType: 'application/x-onedesk-whiteboard',
+  },
+  {
+    // import-only: opens as an unsaved whiteboard, OneDesk never writes Visio files
+    ext: 'vsdx',
+    name: 'Visio Drawing',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.ms-visio.drawing',
+  },
+  {
+    ext: 'vsdm',
+    name: 'Visio Macro-Enabled Drawing',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.ms-visio.drawing.macroEnabled.12',
+  },
+]
+
 // NSIS makes every declared ProgId the extension's default opener; for the
 // office types that is the point, for plain text/JSON and the legacy Word
 // 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
 // out (mac/Linux still declare them for Open With). OneDesk opens .doc/.dot
 // through its own Open dialog on every platform.
-
 // Document associations, one source of truth: file-associations.json feeds
 // this config (macOS CFBundleDocumentTypes) AND the Windows main process,
 // which registers the win list at first run so the user opts in from
@@ -418,7 +675,6 @@ const fileAssocData = require('./file-associations.json')
 const FILE_ASSOCIATIONS = fileAssocData.associations.map(({ note: _note, ...a }) => a)
 const WIN_OPEN_WITH_ONLY_EXTS = new Set(fileAssocData.winOpenWithOnly)
 const FILE_ASSOC_ICONS = [...new Set(FILE_ASSOCIATIONS.map((a) => a.icon))]
-
 // The installer no longer registers the win associations (the main process
 // does, at first run), so it must also no longer assume it can unregister
 // them: customUnInstall deletes each ProgID and reclaims the extension
@@ -443,7 +699,6 @@ function writeNsisFileAssociationUninstall() {
       `!macro customUnInstall\n${lines.join('\n')}\n!macroend\n`,
   )
 }
-
 const config = {
   appId: 'com.onedesk.app',
   productName: 'OneDesk',
@@ -515,6 +770,8 @@ const config = {
       from: '../../packages/pdf2docx/ocr-helper/win-ocr.exe',
       to: 'ocr/win-ocr.exe',
     },
+    { from: 'native/desktop-sidecar', to: 'native/desktop-sidecar' },
+    { from: 'native/desktop-sidecar.exe', to: 'native/desktop-sidecar.exe' },
     {
       from: '../../node_modules/@onedesk/tool-cli',
       to: 'onedesk/node_modules/@onedesk/tool-cli',
@@ -600,8 +857,14 @@ const config = {
     // Slides' Slide Show > Record: the hardened runtime refuses the microphone without the
     // audio-input entitlement, and macOS asks for it with this text
     extendInfo: {
-      NSMicrophoneUsageDescription: 'OneDesk records your narration when you record a slide show.',
-    },
+      NSMicrophoneUsageDescription:
+        'OneDesk records your narration when you record a slide show, and listens for your commands while voice control is on.',
+      // Photo Booth's library sits behind the Photos permission: macOS asks with this text, and
+      // only when the hardened runtime carries the photos-library entitlement
+      NSPhotoLibraryUsageDescription:
+        'OneDesk reads a photo another application saved to your library when you ask voice control to use it.',
+
+      NSMicrophoneUsageDescription: 'OneDesk records your narration when you record a slide show.',    },
     notarize: true,
     extraResources: [
       {
@@ -617,10 +880,10 @@ const config = {
         arch: [winArch],
       },
     ],
+
     // No win fileAssociations: the main process registers them at first run
     // (src/main/file-associations.ts) with an opt-in prompt and a settings
-    // switch; these icons ship under resources/ for its DefaultIcon values.
-    extraResources: [
+    // switch; these icons ship under resources/ for its DefaultIcon values.    extraResources: [
       ...FILE_ASSOC_ICONS.map((icon) => ({
         from: `build/${icon}.ico`,
         to: `resources/${icon}.ico`,
@@ -706,6 +969,16 @@ const config = {
       },
     ],
   },
+  // Read by AppImage managers; the update source itself is the .upd_info
+  // section written by scripts/linux-appimage-update-info.cjs.
+  appImage: {
+    desktop: {
+      entry: {
+        'X-AppImage-Homepage': 'https://github.com/onedesk-ai/onedesk',
+        'X-AppImage-UpdateURL': 'https://github.com/onedesk-ai/onedesk',
+      },
+    },
+  },
   // Same "@onedesk/shell" problem as executableName above: the default deb
   // artifact name derives from package.json "name", and the scope's "/" makes
   // fpm treat "@onedesk" as a directory. Spell the published name out
@@ -767,6 +1040,7 @@ const config = {
 
   beforePack: async (context) => {
     ensurePlatformHelpers()
+    ensureDesktopSidecar()
     assertExtraResourceSources()
     ensureThirdPartyNotices()
     assertModuleTreesPresent()

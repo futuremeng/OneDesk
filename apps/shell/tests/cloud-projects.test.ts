@@ -30,19 +30,19 @@ const PROJECTS = [
 describe('cloud projects store account binding', () => {
   let dir: string
   let storePath: string
-  const envBefore = { key: process.env.GSK_API_KEY, disable: process.env.AI_SEARCH_DISABLE_ONEDESK }
+  const envBefore = { key: process.env.ONEDESK_API_KEY, disable: process.env.AI_SEARCH_DISABLE_ONEDESK }
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'cloud-store-'))
     storePath = join(dir, 'cloud-projects.json')
     delete process.env.AI_SEARCH_DISABLE_ONEDESK
-    process.env.GSK_API_KEY = 'test-key-account-a'
+    process.env.ONEDESK_API_KEY = 'test-key-account-a'
   })
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
-    if (envBefore.key === undefined) delete process.env.GSK_API_KEY
-    else process.env.GSK_API_KEY = envBefore.key
+    if (envBefore.key === undefined) delete process.env.ONEDESK_API_KEY
+    else process.env.ONEDESK_API_KEY = envBefore.key
     if (envBefore.disable === undefined) delete process.env.AI_SEARCH_DISABLE_ONEDESK
     else process.env.AI_SEARCH_DISABLE_ONEDESK = envBefore.disable
   })
@@ -58,7 +58,7 @@ describe('cloud projects store account binding', () => {
     const tag = cloudStoreOwner()
     expect(tag).toMatch(/^[0-9a-f]{16}$/)
     expect(tag).not.toContain('test-key')
-    process.env.GSK_API_KEY = 'test-key-account-b'
+    process.env.ONEDESK_API_KEY = 'test-key-account-b'
     expect(cloudStoreOwner()).not.toBe(tag)
   })
 
@@ -71,7 +71,7 @@ describe('cloud projects store account binding', () => {
 
   it("rejects and deletes another account's store", () => {
     writeStore(cloudStoreOwner())
-    process.env.GSK_API_KEY = 'test-key-account-b'
+    process.env.ONEDESK_API_KEY = 'test-key-account-b'
     expect(readCloudProjectsStore(storePath)).toBeNull()
     expect(existsSync(storePath)).toBe(false)
   })
@@ -92,7 +92,7 @@ describe('cloud projects store account binding', () => {
 describe('cloud projects sync account isolation', () => {
   let dir: string
   let storePath: string
-  const envBefore = { key: process.env.GSK_API_KEY, disable: process.env.AI_SEARCH_DISABLE_ONEDESK }
+  const envBefore = { key: process.env.ONEDESK_API_KEY, disable: process.env.AI_SEARCH_DISABLE_ONEDESK }
 
   const pageFor = (title: string): OneDeskPastProjectsPage => ({
     projects: [
@@ -112,14 +112,14 @@ describe('cloud projects sync account isolation', () => {
     dir = mkdtempSync(join(tmpdir(), 'cloud-sync-'))
     storePath = join(dir, 'cloud-projects.json')
     delete process.env.AI_SEARCH_DISABLE_ONEDESK
-    process.env.GSK_API_KEY = 'test-key-account-a'
+    process.env.ONEDESK_API_KEY = 'test-key-account-a'
     listMock.mockReset()
   })
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
-    if (envBefore.key === undefined) delete process.env.GSK_API_KEY
-    else process.env.GSK_API_KEY = envBefore.key
+    if (envBefore.key === undefined) delete process.env.ONEDESK_API_KEY
+    else process.env.ONEDESK_API_KEY = envBefore.key
     if (envBefore.disable === undefined) delete process.env.AI_SEARCH_DISABLE_ONEDESK
     else process.env.AI_SEARCH_DISABLE_ONEDESK = envBefore.disable
   })
@@ -181,7 +181,7 @@ describe('cloud projects sync account isolation', () => {
   it('aborts without touching the store when the account switches mid-sync', async () => {
     listMock.mockImplementation(async () => {
       // the page comes back after the user has switched accounts
-      process.env.GSK_API_KEY = 'test-key-account-b'
+      process.env.ONEDESK_API_KEY = 'test-key-account-b'
       return pageFor('Deck B')
     })
     await expect(syncCloudProjects(storePath)).rejects.toThrow(/account changed/)
@@ -197,7 +197,7 @@ describe('cloud projects sync account isolation', () => {
     const first = syncCloudProjects(storePath)
     expect(syncCloudProjects(storePath)).toBe(first) // same account shares the run
 
-    process.env.GSK_API_KEY = 'test-key-account-b'
+    process.env.ONEDESK_API_KEY = 'test-key-account-b'
     const second = syncCloudProjects(storePath)
     expect(second).not.toBe(first)
     expect(listMock).toHaveBeenCalledTimes(2)

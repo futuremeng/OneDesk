@@ -1,10 +1,10 @@
-import { copyFileSync, existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { defaultRegistry } from '../src/cli'
-import { DECK_TOOLS } from '../src/mcp/deck'
+import { DECK_TOOLS, withSheetsThatFit } from '../src/mcp/deck'
 import { loadCatalog } from '../src/commands/guide'
 import type { GuideDomain } from '../src/op-catalog'
 import { forbiddenConstructs } from '../src/mcp/op-schemas'
@@ -167,6 +167,7 @@ describe('mcp server', () => {
         'slides_render',
         'guide',
         'deck_start',
+        'deck_images',
         'deck_page',
         'deck_build',
         'deck_replace',
@@ -210,6 +211,7 @@ describe('mcp server', () => {
     docs_apply: 'docs',
     sheet_apply: 'sheets',
     slides_apply: 'slides',
+    whiteboard_apply: 'whiteboard',
   }
   const opsParam = async (tool: string): Promise<Schema> => {
     const { tools } = await client.listTools()
@@ -273,9 +275,49 @@ describe('mcp server', () => {
       expect(forbiddenConstructs(schema), tool.name).toEqual([])
     }
     const bytes = JSON.stringify(list).length
-    // 98 KB: the slides catalog grew with the chart, show, table, format and diagram ops
-    expect(bytes).toBeLessThanOrEqual(98 * 1024)
+    // 108 KB: the slides catalog grew with the chart, show, table, format and diagram ops,
+    // then the three whiteboard tools came in, then their look and arrangement ops, then deck_images,
+    // then a page correction as changes, then the slides_read comments and sheet_read notes flags,
+    // then the whiteboard page option and page ops, then the marks a line takes at each end
+    expect(bytes).toBeLessThanOrEqual(111 * 1024)
     expect(bytes).toBeGreaterThan(60 * 1024)
+  })
+
+  it('creates, reads and edits a whiteboard through the tools', async () => {
+    const file = join(dir, 'board.whiteboard')
+    const created = await call('create_whiteboard', {
+      title: 'Plan',
+      ops: [
+        { op: 'add', shape: 'note', x: 0, y: 0, text: 'A', id: 'a' },
+        { op: 'add', shape: 'note', x: 300, y: 0, text: 'B', id: 'b' },
+        { op: 'connect', from: 'a', to: 'b' },
+      ],
+      out: file,
+    })
+    expect(created.isError).toBe(false)
+    const read = await call('whiteboard_read', { file })
+    const objects = read.json().detail.objects as { id: string; type: string; from?: string }[]
+    expect(read.json().detail.title).toBe('Plan')
+    expect(objects.map((o) => o.type)).toEqual(['note', 'note', 'arrow'])
+    expect(objects[2]!.from).toBe(objects[0]!.id)
+
+    const edited = await call('whiteboard_apply', {
+      file,
+      ops: [
+        { op: 'update', id: objects[0]!.id, color: '#bfdbfe' },
+        { op: 'delete', id: objects[1]!.id },
+      ],
+    })
+    expect(edited.isError).toBe(false)
+    const after = (await call('whiteboard_read', { file })).json().detail
+    // the connector that ended at the deleted note stays, as it does in the editor
+    expect(after.objects.map((o: { id: string }) => o.id)).not.toContain(objects[1]!.id)
+    expect(after.objects[0]).toMatchObject({ id: objects[0]!.id, color: '#bfdbfe' })
+
+    const typo = await call('whiteboard_apply', { file, ops: [{ op: 'remove', id: 'x' }] })
+    expect(typo.isError).toBe(true)
+    expect(typo.json().detail.failures[0]).toMatchObject({ index: 0, reason: 'unknown_op' })
+    expect((await call('guide', { domain: 'whiteboard' })).text).toContain('connect {from, to')
   })
 
   it('leaves op validation to the CLI: a typo or a wrong field type gets the structured op error', async () => {
@@ -353,7 +395,7 @@ describe('mcp server', () => {
       >
       expect(props.ops!.anyOf!.map((v) => v.type)).toEqual(['array', 'object'])
       expect(props.ops!.items).toBeUndefined()
-      expect(JSON.stringify(tools).length).toBeLessThan(40 * 1024)
+      expect(JSON.stringify(tools).length).toBeLessThan(44 * 1024)
     } finally {
       await client2.close()
       disposeContext(ctx2)
@@ -398,6 +440,24 @@ describe('mcp server', () => {
     expect(after.json().detail.items[0].text).toContain('ONEDESK')
   })
 
+  it('keeps a tracked-change author whose name starts with dashes', async () => {
+    const file = join(dir, 'tracked-author.docx')
+    copyFileSync(DOCX, file)
+    const before = await call('docs_read', { file, range: '0', full: true })
+    const first = (before.json().detail.items[0].text as string).split(' ')[0]!
+    const applied = await call('docs_apply', {
+      file,
+      ops: [{ op: 'findReplace', find: first, replace: 'Revised' }],
+      track: true,
+      author: '--review-team',
+    })
+    expect(applied.isError, applied.text).toBe(false)
+    const read = await call('docs_read', { file, revisions: true })
+    expect(read.json().detail.revisions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ author: '--review-team' })]),
+    )
+  })
+
   it('spells out the lost ops ahead of a partial batch envelope, without isError', async () => {
     const textbox = (slide: number, text: string) => ({
       op: 'addElement',
@@ -439,6 +499,68 @@ describe('mcp server', () => {
     expect(clean.content).toHaveLength(1)
   })
 
+  it('attaches whole pages of contact sheets and names the ones left out', async () => {
+    const { tools } = await client.listTools()
+    expect(tools.find((t) => t.name === 'deck_images')!.annotations?.openWorldHint).toBe(true)
+    expect(tools.find((t) => t.name === 'deck_page')!.annotations?.openWorldHint).toBe(false)
+
+    const sheets = join(dir, 'sheets')
+    mkdirSync(sheets, { recursive: true })
+    const pages = Array.from({ length: 7 }, (_, page) => ({
+      page,
+      queries: ['a', 'b'].map((query) => {
+        const sheet = join(sheets, `p${page}-${query}.png`)
+        writeFileSync(sheet, 'png')
+        return { query, sheet }
+      }),
+    }))
+    const fitted = withSheetsThatFit({
+      status: 'ok',
+      command: 'slides',
+      summary: '',
+      detail: { pages },
+    }).detail as {
+      previews: { path: string }[]
+      attached: { page: number; query: string }[]
+      not_attached: { page: number; query: string; path: string }[]
+    }
+    expect(fitted.previews).toHaveLength(12)
+    expect(fitted.attached.at(-1)).toEqual({ page: 5, query: 'b' })
+    expect(fitted.not_attached.map(({ page, query }) => ({ page, query }))).toEqual([
+      { page: 6, query: 'a' },
+      { page: 6, query: 'b' },
+    ])
+  })
+
+  it('attaches what fits of a page too large to attach whole, and one sheet by its query', () => {
+    const sheets = join(dir, 'large-sheets')
+    mkdirSync(sheets, { recursive: true })
+    const queries = ['a', 'b'].map((query) => {
+      const sheet = join(sheets, `p0-${query}.png`)
+      writeFileSync(sheet, Buffer.alloc(4 * 1024 * 1024))
+      return { query, sheet }
+    })
+    const found = {
+      status: 'ok' as const,
+      command: 'slides',
+      summary: '',
+      detail: { pages: [{ page: 0, queries }] },
+    }
+    const first = withSheetsThatFit(found).detail as {
+      attached: { page: number; query: string }[]
+      not_attached: { page: number; query: string; path: string }[]
+    }
+    expect(first.attached).toEqual([{ page: 0, query: 'a' }])
+    expect(first.not_attached).toEqual([{ page: 0, query: 'b', path: queries[1].sheet }])
+
+    const second = withSheetsThatFit(found, 'b').detail as {
+      previews: { path: string }[]
+      not_attached?: unknown
+    }
+    expect(second.previews).toEqual([{ path: queries[1].sheet }])
+    expect(second.not_attached).toBeUndefined()
+  })
+
   it('serves the guides as plain text tools and as resources', async () => {
     const r = await call('guide', { domain: 'docs' })
     expect(r.isError).toBe(false)
@@ -463,6 +585,9 @@ describe('mcp server', () => {
     const early = await call('deck_page', { dir: deck, index: 0, page: { elements: [text('x')] } })
     expect(early.isError).toBe(true)
     expect(early.json().suggestion).toContain('deck_start')
+    const noOutline = await call('deck_images', { dir: deck })
+    expect(noOutline.isError).toBe(true)
+    expect(noOutline.json().suggestion).toContain('deck_start')
 
     const outlinePage = (title: string, type: string, layout: string) => ({
       title,
@@ -485,7 +610,9 @@ describe('mcp server', () => {
     expect(start.isError).toBe(false)
     const started = start.json()
     expect(started.detail.pages.map((p: { title: string }) => p.title)).toEqual(['Cover', 'Close'])
+    // A session that has not read the guides gets them once, with the note to check its work against them
     expect(started.detail.guides.design).toContain('style')
+    expect(started.detail.guides_note).toContain('before these guides were read')
     // Prose is the style sheet earlier clients send; the deck style itself is an object
     expect(existsSync(join(deck, 'style.md'))).toBe(true)
     expect(started.detail.next).toContain('re-reading style.md')
@@ -506,12 +633,30 @@ describe('mcp server', () => {
     })
     expect(asObject.isError).toBe(false)
     expect(asObject.json().detail.next).toContain('re-reading style.json')
+    // the guides are not sent a second time to a session that has them
+    expect(asObject.json().detail.guides).toBeUndefined()
     expect(JSON.parse(readFileSync(join(styled, 'style.json'), 'utf-8')).colors.text).toBe(
       '#112233',
     )
     const noStyle = await call('deck_start', { dir: styled, style: { colors: {} }, outline })
     expect(noStyle.isError).toBe(true)
     expect(noStyle.json().message).toContain('style:')
+    // an outline that fails its check leaves the one on disk, which the pages were written for
+    const badOutline = await call('deck_start', {
+      dir: styled,
+      style: {
+        colors: { background: '#FFFFFF', text: '#112233' },
+        fonts: { body: 'Arial' },
+        text: { title: { sizePt: 36, bold: true } },
+      },
+      outline: { pages: [outlinePage('Other', 'cover', 'cover_typography_hero')] },
+    })
+    expect(badOutline.isError).toBe(true)
+    expect(badOutline.json().message).toContain('outline.json:')
+    expect(JSON.parse(readFileSync(join(styled, 'outline.json'), 'utf-8')).pages[0].title).toBe(
+      'Cover',
+    )
+    expect(existsSync(join(styled, 'outline.json.pending'))).toBe(false)
 
     const blocked = await call('deck_build', { dir: deck })
     expect(blocked.isError).toBe(true)
@@ -549,6 +694,37 @@ describe('mcp server', () => {
     expect(p0.json().detail.missing_pages).toEqual([1])
     expect(p0.json().detail.next).toContain('page 1')
 
+    // a correction as changes: fields of an element of the page on disk, checked like a rewrite
+    const first = join(deck, 'pages', '01.json')
+    const moved = await call('deck_page', {
+      dir: deck,
+      index: 0,
+      changes: [{ element: '0', set: { y: 120 } }],
+    })
+    expect(moved.isError).toBe(false)
+    expect(JSON.parse(readFileSync(first, 'utf-8')).elements[0].y).toBe(120)
+    const both = await call('deck_page', {
+      dir: deck,
+      index: 0,
+      page: { elements: [text('x')] },
+      changes: [{ element: '0', set: { y: 1 } }],
+    })
+    expect(both.json().message).toContain('exactly one of page or changes')
+    const noElement = await call('deck_page', {
+      dir: deck,
+      index: 0,
+      changes: [{ element: '7', set: { y: 1 } }],
+    })
+    expect(noElement.isError).toBe(true)
+    expect(noElement.json().message).toContain('no element "7"')
+    expect(JSON.parse(readFileSync(first, 'utf-8')).elements[0].y).toBe(120)
+    const noFile = await call('deck_page', {
+      dir: deck,
+      index: 1,
+      changes: [{ element: '0', set: { y: 1 } }],
+    })
+    expect(noFile.json().message).toContain('no file to change')
+
     const bad = await call('deck_page', { dir: deck, index: 5, page: { elements: [text('x')] } })
     expect(bad.isError).toBe(true)
     expect(bad.json().error).toBe('out_of_range')
@@ -560,6 +736,36 @@ describe('mcp server', () => {
     })
     expect(p1.isError).toBe(false)
     expect(p1.json().detail.next).toContain('deck_build')
+
+    // A rewrite with more to fix than the page on disk is not kept, whoever wrote that page
+    rmSync(join(deck, '.deck-state.json'))
+    const overflowing = {
+      type: 'text',
+      x: 100,
+      y: 100,
+      w: 120,
+      h: 30,
+      paragraphs: [
+        {
+          runs: [{ text: 'A sentence far too long for a box this small. '.repeat(8), sizePt: 28 }],
+        },
+      ],
+    }
+    const worse = await call('deck_page', {
+      dir: deck,
+      index: 1,
+      page: {
+        title: 'Close',
+        type: 'closing',
+        layout: 'closing_cta',
+        elements: [text('Close'), { ...overflowing, y: 110 }, { ...overflowing, y: 120 }],
+      },
+    })
+    expect(worse.isError).toBe(true)
+    expect(worse.json().message).toContain('not kept')
+    expect(worse.json().detail.defects_on_disk).toBe(0)
+    expect(worse.json().detail.fix.length).toBeGreaterThan(0)
+    expect(readFileSync(join(deck, 'pages', '02.json'), 'utf-8')).not.toContain('far too long')
 
     const built = await call('deck_build', { dir: deck })
     expect(built.isError).toBe(false)

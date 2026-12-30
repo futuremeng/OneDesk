@@ -18,7 +18,7 @@ import {
   setSlideBackgroundImage,
   solidPng,
 } from '../packages/pptx-engine/src/index'
-import { launchShell, waitForPageWithUrl } from './helpers'
+import { launchShell, waitForPageWithUrl, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -163,15 +163,15 @@ test('a selected shape offers Picture Format, and Selected pictures only compres
     await tab.click(pick)
     const control = page.locator('.ribbon-body button[aria-label="Picture Quality"]').first()
     const folded = page.locator(
-      '.ribbon-body [data-rbgroup="picAdjust"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
+      '.ribbon-body [data-ribbon-group="picAdjust"] > button.rb-group-fold',
     )
-    await expect(control.or(folded).first()).toBeVisible(pick)
-    if (!(await control.isVisible())) await folded.first().click(pick)
+    await revealInGroup(control.first(), folded.first())
     await control.click(pick)
     await page.locator('.ribbon-body .rb-drop .rb-menu button').first().click(pick)
     const dialog = page.getByRole('dialog', { name: 'Compress Pictures' })
     await expect(dialog).toBeVisible(pick)
-    await dialog.locator('select').selectOption({ label: 'Email (96 ppi)' })
+    await dialog.getByRole('button', { name: 'Picture Quality', exact: true }).click(pick)
+    await dialog.getByRole('option', { name: 'Email (96 ppi)', exact: true }).click(pick)
     await dialog.getByLabel('Selected pictures only').check(pick)
     await dialog.getByRole('button', { name: 'OK' }).click(pick)
     await expect(dialog).toBeHidden(pick)

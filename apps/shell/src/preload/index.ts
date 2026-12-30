@@ -35,6 +35,11 @@ import type {
 } from '../shared/home-api'
 import type { ProjectApi } from '@onedesk/project-store'
 import { HOME_CHANNELS } from '../shared/home-api'
+import {
+  VOICE_SHELL_CHANNELS,
+  type VoicePrefsState,
+  type VoiceShellApi,
+} from '../shared/voice-shell-api'
 import { INTEGRATIONS_CHANNELS } from '../shared/integrations-api'
 import type {
   IntegrationsApi,
@@ -200,6 +205,9 @@ const homeApi: HomeApi = {
   async kbCreateDocument(request) {
     return ipcRenderer.invoke('kb:create-document', request)
   },
+  async kbExportChats(request) {
+    return ipcRenderer.invoke('kb:export-chats', request)
+  },
   async kbCliContext(sessionId) {
     return ipcRenderer.invoke('kb:cli-context', sessionId)
   },
@@ -238,9 +246,13 @@ const homeApi: HomeApi = {
   async aiOneDeskStatus() {
     return ipcRenderer.invoke('ai:onedesk-status')
   },
-  async openPath(path) {
+  async openPath(path, opts) {
     if (typeof path !== 'string' || !path) throw new Error('Invalid path.')
-    await ipcRenderer.invoke(HOME_CHANNELS.openPath, path)
+    const cleanOpts =
+      opts && typeof opts.page === 'number' && Number.isSafeInteger(opts.page) && opts.page >= 1
+        ? { page: opts.page }
+        : undefined
+    await ipcRenderer.invoke(HOME_CHANNELS.openPath, path, cleanOpts)
   },
   async browse() {
     await ipcRenderer.invoke(HOME_CHANNELS.browse)
@@ -271,6 +283,10 @@ const homeApi: HomeApi = {
   },
   async unstarPaths(paths) {
     await ipcRenderer.invoke(HOME_CHANNELS.unstarPaths, paths)
+  },
+  async starFolderFiles(dir) {
+    const count: unknown = await ipcRenderer.invoke(HOME_CHANNELS.starFolderFiles, dir)
+    return typeof count === 'number' ? count : 0
   },
   async revealPath(path) {
     if (typeof path !== 'string' || !path) throw new Error('Invalid path.')
@@ -419,6 +435,9 @@ const homeApi: HomeApi = {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.setOnboardingSeen)
     return result === true
   },
+  async setOnboardingOnScreen(onScreen: boolean) {
+    await ipcRenderer.invoke(HOME_CHANNELS.setOnboardingOnScreen, onScreen)
+  },
   async getTheme() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getTheme)
     return result === 'dark' || result === 'light' ? result : 'system'
@@ -472,6 +491,13 @@ const homeApi: HomeApi = {
   async setTabSleepEnabled(on) {
     if (typeof on !== 'boolean') throw new Error('Invalid tab sleep setting.')
     await ipcRenderer.invoke(HOME_CHANNELS.setTabSleepEnabled, on)
+  },
+  async getStayOnHome() {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.getStayOnHome)) === true
+  },
+  async setStayOnHome(on) {
+    if (typeof on !== 'boolean') throw new Error('Invalid stay-on-Home setting.')
+    await ipcRenderer.invoke(HOME_CHANNELS.setStayOnHome, on)
   },
   async getRestoreLastSession() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getRestoreLastSession)
@@ -582,6 +608,12 @@ const homeApi: HomeApi = {
   },
   async setAiPanelPrefs(patch) {
     return normalizeAiPanelPrefs(await ipcRenderer.invoke(HOME_CHANNELS.setAiPanelPrefs, patch))
+  },
+  onAiPanelPrefsChanged(handler) {
+    const listener = (_event: unknown, prefs: unknown): void =>
+      handler(normalizeAiPanelPrefs(prefs))
+    ipcRenderer.on(HOME_CHANNELS.onAiPanelPrefsChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.onAiPanelPrefsChanged, listener)
   },
   async getDefaultSaveDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getDefaultSaveDir)
@@ -847,8 +879,8 @@ const tabsApi: TabsApi = {
   async close(id) {
     await ipcRenderer.invoke(TABS_CHANNELS.close, id)
   },
-  async showMenu(x, y) {
-    await ipcRenderer.invoke(TABS_CHANNELS.showMenu, x, y)
+  async showMenu(x, y, collapsedIds) {
+    await ipcRenderer.invoke(TABS_CHANNELS.showMenu, x, y, collapsedIds ? [...collapsedIds] : [])
   },
   async showNewMenu(x, y) {
     await ipcRenderer.invoke(TABS_CHANNELS.showNewMenu, x, y)
@@ -907,9 +939,47 @@ const tabsApi: TabsApi = {
     ipcRenderer.on(TABS_CHANNELS.startRename, listener)
     return () => ipcRenderer.removeListener(TABS_CHANNELS.startRename, listener)
   },
+  showHoverCard(id, left, right) {
+    ipcRenderer.send(TABS_CHANNELS.hoverCard, { id, left, right })
+  },
+  hideHoverCard() {
+    ipcRenderer.send(TABS_CHANNELS.hoverCard, null)
+  },
 }
 
 contextBridge.exposeInMainWorld('aiOfficeTabs', tabsApi)
+
+// experimental voice control: the Settings switch and the tab bar button
+const voiceShellApi: VoiceShellApi = {
+  getEnabled: async () => (await ipcRenderer.invoke(VOICE_SHELL_CHANNELS.getEnabled)) === true,
+  setEnabled: async (on) =>
+    (await ipcRenderer.invoke(VOICE_SHELL_CHANNELS.setEnabled, on)) === true,
+  showWindow: () => ipcRenderer.send(VOICE_SHELL_CHANNELS.showWindow),
+  onEnabledChanged(handler) {
+    const listener = (_event: IpcRendererEvent, on: unknown) => handler(on === true)
+    ipcRenderer.on(VOICE_SHELL_CHANNELS.enabledChanged, listener)
+    return () => ipcRenderer.removeListener(VOICE_SHELL_CHANNELS.enabledChanged, listener)
+  },
+  getWindowOpen: async () =>
+    (await ipcRenderer.invoke(VOICE_SHELL_CHANNELS.getWindowOpen)) === true,
+  onWindowOpenChanged(handler) {
+    const listener = (_event: IpcRendererEvent, open: unknown) => handler(open === true)
+    ipcRenderer.on(VOICE_SHELL_CHANNELS.windowOpenChanged, listener)
+    return () => ipcRenderer.removeListener(VOICE_SHELL_CHANNELS.windowOpenChanged, listener)
+  },
+  getModels: () => ipcRenderer.invoke(VOICE_SHELL_CHANNELS.getModels),
+  setModels: (settings) => ipcRenderer.invoke(VOICE_SHELL_CHANNELS.setModels, settings),
+  testModels: (settings) => ipcRenderer.invoke(VOICE_SHELL_CHANNELS.testModels, settings),
+  getPrefs: () => ipcRenderer.invoke(VOICE_SHELL_CHANNELS.getPrefs),
+  setPrefs: (change, notesFrom) =>
+    ipcRenderer.invoke(VOICE_SHELL_CHANNELS.setPrefs, change, notesFrom),
+  onPrefsChanged: (handler) => {
+    const listener = (_event: unknown, state: VoicePrefsState): void => handler(state)
+    ipcRenderer.on(VOICE_SHELL_CHANNELS.prefsChanged, listener)
+    return () => ipcRenderer.removeListener(VOICE_SHELL_CHANNELS.prefsChanged, listener)
+  },
+}
+contextBridge.exposeInMainWorld('onedeskVoiceShell', voiceShellApi)
 
 // open documents dragged from the OS anywhere over Home or the tab strip
 installDropOpenBridge((target) => {

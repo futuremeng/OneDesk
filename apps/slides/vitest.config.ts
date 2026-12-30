@@ -50,6 +50,10 @@ export default defineConfig({
         here,
         '../../packages/pptx-engine/src/chart-workbook.ts',
       ),
+      '@onedesk/pptx-engine/chart-part': resolve(
+        here,
+        '../../packages/pptx-engine/src/chart-part.ts',
+      ),
       '@onedesk/pptx-engine/chartex-build': resolve(
         here,
         '../../packages/pptx-engine/src/chartex-build.ts',
@@ -82,6 +86,10 @@ export default defineConfig({
       '@onedesk/pipelines/slides/deck-style': resolve(
         here,
         '../../packages/pipelines/src/slides/deck-style.ts',
+      ),
+      '@onedesk/pipelines/slides/font-resolve': resolve(
+        here,
+        '../../packages/pipelines/src/slides/font-resolve.ts',
       ),
       '@onedesk/pipelines/slides/outline': resolve(
         here,

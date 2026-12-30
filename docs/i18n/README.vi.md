@@ -12,6 +12,9 @@
 <p align="center"><b>Bộ ứng dụng văn phòng AI mã nguồn mở đầy đủ tính năng đầu tiên trên thế giới.</b><br>
 Tệp Word, Excel, PowerPoint và PDF do bạn và AI của bạn cùng chỉnh sửa, được lưu lại đúng định dạng gốc.</p>
 
+<p align="center"><b>Mới:</b> <a href="#voice-control"><b>điều khiển bằng giọng nói — giống OpenAI Skydive, nhưng mã nguồn mở</b></a>.<br>
+Nói một câu lệnh và nó chỉnh sửa tệp thật, trên Mac, Windows và Linux. Thử nghiệm và tắt theo mặc định.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="License: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Latest release"></a>
@@ -24,6 +27,7 @@ Tệp Word, Excel, PowerPoint và PDF do bạn và AI của bạn cùng chỉnh 
 
 <p align="center">
   <a href="#download"><b>Tải xuống</b></a> ·
+  <a href="#voice-control"><b>Điều khiển bằng giọng nói</b></a> ·
   <a href="#skills"><b>Skill</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -73,6 +77,10 @@ mở — lưu thì ghi OOXML, không bao giờ ghi định dạng nguồn.
   Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud, hoặc bất kỳ điểm cuối tương thích
   OpenAI nào, kể cả máy chủ mô hình cục bộ.
+- **Nói chuyện với nó.** Điều khiển bằng giọng nói thử nghiệm, theo tinh thần
+  của OpenAI Skydive và mã nguồn mở: nói "make a three-slide deck from this"
+  hoặc "undo that" và OneDesk chỉnh sửa tệp đang mở. Tắt theo mặc định — xem
+  [Điều khiển bằng giọng nói](#voice-control).
 - **Viết script được và sẵn sàng cho agent.** Ứng dụng đi kèm dòng lệnh
   `onedesk` và một skill cho Claude Code, Codex, Cursor, Gemini CLI,
   GitHub Copilot, OpenCode và Windsurf, để agent lập trình có thể tạo,
@@ -84,9 +92,52 @@ mở — lưu thì ghi OOXML, không bao giờ ghi định dạng nguồn.
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb, rpm, AppImage) —
 chi tiết và yêu cầu hệ thống xem mục [Tải xuống](#download).
 
+## <a id="voice-control"></a>Điều khiển bằng giọng nói — giống OpenAI Skydive, nhưng mã nguồn mở
+
+**Nói ra, và OneDesk làm — ngay trong tệp thật.** Skydive đã cho thấy việc trò
+chuyện với máy tính có thể mang lại cảm giác thế nào. OneDesk đưa cùng ý tưởng
+đó vào một bộ ứng dụng văn phòng mà bạn đọc được mã nguồn: nói một câu lệnh và
+nó chỉnh sửa tài liệu đang mở, tạo một tài liệu mới từ đó, và hoàn tác bước vừa
+rồi khi bạn nói "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Video điều khiển bằng giọng nói của OneDesk phát lặp lại không có tiếng: điều khiển bằng giọng nói được bật trong Cài đặt, một câu lệnh nói tô đỏ các ô tháng Chín trên 100.000 và một câu lệnh khác hoàn tác việc đó, một bộ slide được tạo từ sổ làm việc và tiêu đề của nó được làm to hơn và chuyển sang màu xanh dương, một lưu đồ được vẽ trên bảng trắng, và một trang landing cho quán cà phê được tạo, đổi tên và đổi màu" width="100%">
+
+Mọi thứ trong video đều là bản ghi ứng dụng thực hiện câu lệnh trong phụ đề;
+thời gian chờ được tua nhanh và các câu lệnh được một script gửi tới cửa sổ
+giọng nói.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Một định dạng có điều kiện được áp lên trang tính. **"Undo that."** — nó biến
+  mất.
+- **"Make a three-slide deck from this."** Sổ làm việc được chuyển cho Slides và
+  trở về dưới dạng một tệp `.pptx` chỉnh sửa được. **"Make the title bigger and
+  turn it blue."** Tiêu đề thay đổi trên slide ngay trước mắt bạn.
+- **"Open a whiteboard and draw our order approval flow."** Một bảng trắng mới,
+  với sơ đồ làn bơi trên đó.
+- **"Make a landing page for a small neighborhood coffee shop."** Một trang được
+  viết ra, rồi **"Change the shop name to Blue Door Coffee."** và **"Make the
+  buttons green."** tiếp tục chỉnh sửa nó.
+
+|                | Điều khiển bằng giọng nói của OneDesk                                      | OpenAI Skydive                       |
+| -------------- | ---------------------------------------------------------------------------- | ------------------------------------ |
+| Chạy trên      | macOS, Windows, Linux                                                        | macOS (Windows đang được phát triển) |
+| Mã nguồn       | Mở, Apache-2.0                                                               | Đóng                                 |
+| Quyền truy cập | Ứng dụng miễn phí; đăng nhập OneDesk hoặc dùng mô hình của riêng bạn        | ChatGPT Pro và Business Premium      |
+| Hoạt động trên | Tài liệu đang mở trong OneDesk, và các ứng dụng khác trên macOS và Windows | Các ứng dụng trên máy Mac của bạn    |
+
+**Thử nghiệm và tắt theo mặc định.** Bật tại **Settings › General › Experimental
+› Voice control**; một nút micrô xuất hiện trên thanh tab. Hãy nói, hoặc gõ cùng
+câu lệnh đó vào cửa sổ giọng nói. Khi bạn đã đăng nhập OneDesk, giọng nói và
+câu lệnh của bạn được gửi tới OneDesk để nhận dạng và thực hiện; nếu không, hãy
+điền mô hình của riêng bạn tại **Settings › General › Voice control models**. Mô
+hình quyết định cách thực hiện từng câu lệnh, nên cùng một câu không phải lúc
+nào cũng đi theo cùng một cách — hãy nói "undo that" khi một bước không đúng ý
+bạn. Việc điều khiển các ứng dụng khác cần quyền trợ năng và ghi màn hình của hệ
+thống, và có trên macOS và Windows.
+
 ## Demo
 
-Sáu ứng dụng, một panel AI, tìm kiếm tệp được xếp lại thứ hạng bởi TypeSafe
+Bảy ứng dụng, một panel AI, tìm kiếm tệp được xếp lại thứ hạng bởi TypeSafe
 Jev, một Ask AI trả lời từ các tệp bạn gắn sao kèm nguồn, và một dòng lệnh
 cho agent lập trình của bạn. Mọi ảnh chụp màn hình đều là ứng dụng thật
 trên macOS, với AI được điều khiển bằng chính prompt bạn đọc được trong panel.
@@ -369,6 +420,23 @@ trình soạn thảo Word hiện rõ. Cả hai được mô tả ở
 Tệp `.doc` của Word 97–2003, `.xls` của Excel hoặc `.ppt` của PowerPoint được mở dưới dạng bản sao `.docx`, `.xlsx` hoặc `.pptx` đã chuyển đổi ngay trên máy của bạn; tệp gốc không bao giờ bị thay đổi. Hình ảnh, bảng, công thức, định dạng số, màu tô và bố cục đều được giữ lại. Mỗi định dạng giữ lại gì và bỏ đi gì được nêu ở mục [Tệp định dạng cũ và ODF được mở dưới dạng bản sao đã chuyển đổi](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Video tua nhanh OneDesk mở các tệp .ppt, .doc và .xls của một báo cáo thường niên giả định năm 2004, sau đó là một slide hiển thị trong PowerPoint bên cạnh bản trình bày đã chuyển đổi trong OneDesk" width="100%">
+
+### 12 · Bảng trắng — từ một câu thành sơ đồ, và AI tiếp tục chỉnh sửa
+
+Mô tả một hệ thống, một quy trình hoặc một nhóm, AI sẽ vẽ lên bảng thành các đối tượng bạn có thể di chuyển và đổi kiểu: lưu đồ, sơ đồ làn bơi, sơ đồ tổ chức, sơ đồ tư duy, kiến trúc phân lớp và sơ đồ tuần tự. Yêu cầu thêm lần nữa, AI sẽ đổi màu, di chuyển, nối hoặc ghi chú cho những gì đã có. Bản vẽ Visio `.vsdx` mở ra thành các đối tượng chỉnh sửa được, tệp Mermaid, draw.io và Excalidraw có thể nhập vào, và bảng xuất ra PNG, SVG, PDF hoặc Visio — hoặc chèn thẳng vào trang Docs hay slide của Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Video tua nhanh bảng trắng OneDesk: một câu trong panel AI trở thành sơ đồ kiến trúc cửa hàng trực tuyến bốn tầng; yêu cầu thứ hai tô cam đường thanh toán và thêm một ghi chú dán; sau đó bảng xuất chèn bảng vào một bản trình chiếu Slides mới" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Bảng trắng OneDesk: sơ đồ kiến trúc với đường thanh toán màu cam và một ghi chú dán, bên cạnh panel AI hiển thị các thay đổi đã áp dụng"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: bản trình chiếu mới có hình sơ đồ từ bảng trắng trên slide đầu tiên"></td>
+</tr>
+<tr>
+<td><b>Chỉnh sửa bằng lời</b> — “Tô cam mọi thứ trên đường thanh toán và thêm một ghi chú dán bên cạnh sơ đồ.” Câu trả lời liệt kê những gì sẽ thay đổi (<i>Edit 4 · Add 1</i>) và không có gì thay đổi cho đến khi bạn áp dụng.</td>
+<td><b>Từ bảng vào bản trình chiếu</b> — Export board → Insert into Slides đặt hình của bảng lên một slide. Cùng bảng điều khiển đó xuất PNG, SVG, PDF và Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Vì sao chọn OneDesk
 

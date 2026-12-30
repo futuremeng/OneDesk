@@ -13,6 +13,7 @@ import {
   seamDecision,
   tableRowTops,
   ROW_SEAM_TOL_PX,
+  INLINE_GAP_SEL,
   type BlockBox,
   type FloatBox,
   type PageSlice,
@@ -26,6 +27,7 @@ import {
   type AnchorBlock,
   type AnchorPoint,
 } from './editor/margin-annotations'
+import { COLUMN_TABLE_PARTS } from './editor/column-layout'
 import { unobserved } from './editor/unobserved'
 
 /** an open comment thread's anchor, in clone flow coordinates; `no` is the
@@ -308,6 +310,25 @@ export interface CloneChild {
   /** extent of the block's drawings where they paint outside its box */
   inkTop?: number
   inkBottom?: number
+  /** a long table's rows: a window clones the rows it shows, not the whole table */
+  table?: CloneTable
+}
+
+export interface CloneTable {
+  /** the table's markup before its first row and after its last */
+  head: string
+  tail: string
+  cols: number
+  rows: Array<{
+    html: string
+    vTop: number
+    vBottom: number
+    /** rows tied by a vertical merge share one and are kept together */
+    group: number
+    /** extent of the row's content where it paints outside the row */
+    inkTop?: number
+    inkBottom?: number
+  }>
 }
 
 /**
@@ -352,7 +373,7 @@ export function shouldPruneClones(clones: number, blocks: number, elements: numb
 
 /**
  * Canvas block → clone HTML. Phantom table rows (page-gap / repeated-header
- * widgets) are removed and rowspans restored to their source values
+ * widgets, the parts of a table painted through columns) are removed and rowspans restored to their source values
  * (data-base-rowspan): the canvas grows rowspans to bridge the phantom rows,
  * but the clone hides/drops them, so the grown spans would swallow real rows.
  */
@@ -360,14 +381,111 @@ export function cloneBlockHtml(el: HTMLElement): string {
   if (!el.querySelector('tr.page-gap, tr.page-repeat-header, [data-base-rowspan]')) {
     return el.outerHTML
   }
+  return cleanedClone(el).outerHTML
+}
+
+function cleanedClone(el: HTMLElement): HTMLElement {
   const tmp = el.cloneNode(true) as HTMLElement
-  for (const tr of Array.from(tmp.querySelectorAll('tr.page-gap, tr.page-repeat-header'))) {
-    tr.remove()
-  }
+  const added = `tr.page-gap, tr.page-repeat-header, ${COLUMN_TABLE_PARTS}`
+  for (const el of Array.from(tmp.querySelectorAll(added))) el.remove()
   for (const td of Array.from(tmp.querySelectorAll('[data-base-rowspan]'))) {
     td.setAttribute('rowspan', td.getAttribute('data-base-rowspan')!)
   }
-  return tmp.outerHTML
+  return tmp
+}
+
+/**
+ * A table is one top-level block, so block pruning keeps all of it in every
+ * window it crosses: a 58-page table put 2.2M elements in the preview (8.5 GB).
+ * Fixed layout only: there the columns come from the colgroup, so the rows
+ * left out do not change the ones kept.
+ */
+export function cloneTableOf(
+  el: HTMLElement,
+  rowTops: readonly number[],
+  bottom: number,
+  factor: number,
+): CloneTable | undefined {
+  if (el.tagName !== 'TABLE' || rowTops.length < 3) return undefined
+  const live = outerTableRows(el)
+  if (live.length !== rowTops.length) return undefined
+  const tmp = cleanedClone(el)
+  const trs = outerTableRows(tmp)
+  const body = trs[0]?.parentElement
+  if (
+    !body ||
+    body.parentElement !== tmp ||
+    body.children.length !== trs.length ||
+    trs.some((tr) => tr.parentElement !== body)
+  )
+    return undefined
+  let group = -1
+  let end = -1
+  let cols = 0
+  const rows = trs.map((tr, i) => {
+    if (i > end) group++
+    let width = 0
+    for (const cell of Array.from(tr.children) as HTMLTableCellElement[]) {
+      end = Math.max(end, i + (cell.rowSpan || 1) - 1)
+      width += cell.colSpan || 1
+    }
+    cols = Math.max(cols, width)
+    const rect = live[i].getBoundingClientRect()
+    let inkTopPx = rect.top
+    let inkBottomPx = rect.bottom
+    for (const d of live[i].getElementsByTagName('*')) {
+      const r = d.getBoundingClientRect()
+      if (r.width <= 0 && r.height <= 0) continue
+      inkTopPx = Math.min(inkTopPx, r.top)
+      inkBottomPx = Math.max(inkBottomPx, r.bottom)
+    }
+    const vTop = rowTops[i]
+    const vBottom = rowTops[i + 1] ?? bottom
+    const inkAbove = (rect.top - inkTopPx) / factor
+    const inkBelow = (inkBottomPx - rect.bottom) / factor
+    return {
+      html: tr.outerHTML,
+      vTop,
+      vBottom,
+      group,
+      ...(inkAbove > 0.5 ? { inkTop: vTop - inkAbove } : {}),
+      ...(inkBelow > 0.5 ? { inkBottom: vBottom + inkBelow } : {}),
+    }
+  })
+  body.innerHTML = ''
+  const shell = tmp.outerHTML
+  const cut = shell.lastIndexOf('</tbody>')
+  return { head: shell.slice(0, cut), tail: shell.slice(cut), cols, rows }
+}
+
+/** the table with the rows meeting [lo, hi]; each run left out becomes one row of its height */
+export function prunedTableHtml(t: CloneTable, lo: number, hi: number): string {
+  const last = t.rows.length - 1
+  const kept = new Set<number>()
+  t.rows.forEach((r, i) => {
+    // the first and last rows carry the table's outer edges (tr:first-child / :last-child)
+    if (i === 0 || i === last || ((r.inkBottom ?? r.vBottom) > lo && (r.inkTop ?? r.vTop) < hi))
+      kept.add(r.group)
+  })
+  const parts = [t.head]
+  let run = -1
+  t.rows.forEach((r, i) => {
+    if (!kept.has(r.group)) {
+      if (run < 0) run = i
+      return
+    }
+    if (run >= 0) {
+      // band fills go by tr:nth-child parity: an even run leaves two rows
+      const n = (i - run) % 2 === 0 ? 2 : 1
+      const h = (r.vTop - t.rows[run].vTop) / n
+      const filler = `<tr class="pv-prune-row"><td colspan="${t.cols}" style="height:${h}px;padding:0;border:0;box-sizing:border-box"></td></tr>`
+      parts.push(n === 2 ? filler + filler : filler)
+      run = -1
+    }
+    parts.push(r.html)
+  })
+  parts.push(t.tail)
+  return parts.join('')
 }
 
 /**
@@ -402,13 +520,142 @@ export function cloneChildGeom(
   }
 }
 
+/**
+ * The sides of a region window on which the page's flow goes on in another
+ * window of the same page: the next column, or the region stacked above or
+ * below. The windows cut one continuous flow, so the blocks past such a side
+ * are the neighbour's and paint in its window alone.
+ */
+export interface WindowOwn {
+  before?: boolean
+  after?: boolean
+}
+
+export function regionWindowOwn(
+  ri: number,
+  regions: number,
+  ci: number,
+  columns: number,
+): Required<WindowOwn> {
+  return { before: ri > 0 || ci > 0, after: ri < regions - 1 || ci < columns - 1 }
+}
+
+/**
+ * Ink further than this from its block (px) is page furniture: a band or a
+ * picture placed on the page from a paragraph elsewhere. A window cannot open
+ * that far for it, so every window it crosses paints its part, as one clone
+ * of the whole document does.
+ */
+const LOCAL_INK_MAX = 96
+
+const farInk = (c: CloneChild): boolean =>
+  (c.inkTop !== undefined && c.vTop - c.inkTop > LOCAL_INK_MAX) ||
+  (c.inkBottom !== undefined && c.inkBottom - c.vBottom > LOCAL_INK_MAX)
+
+/** a block outside the window whose furniture crosses it: the window paints that too */
+const staysForInk = (c: CloneChild, from: number, to: number): boolean =>
+  farInk(c) && (c.inkBottom ?? c.vBottom) > from + 0.5 && (c.inkTop ?? c.vTop) < to - 0.5
+
+/**
+ * How far the ink of a window's blocks runs past it (px) on the sides it owns:
+ * a lowered run under the last line, glyphs taller than an exact line, a
+ * drawing hanging below its paragraph. Word paints it in the column it belongs
+ * to, so the window opens that much further. Furniture is left to the windows
+ * it crosses, and a side that keeps such a neighbour stays shut: opening it
+ * would show the neighbour's own lines.
+ */
+export function windowInkSpill(
+  kids: CloneChild[],
+  from: number,
+  to: number,
+  own: WindowOwn,
+): { above: number; below: number } {
+  let above = 0
+  let below = 0
+  for (const c of kids) {
+    if (c.zero || c.outOfFlow || farInk(c)) continue
+    // a block cut by one edge of the window still starts or ends inside it
+    const starts = c.vTop >= from - 0.5 && c.vTop < to - 0.5
+    const ends = c.vBottom <= to + 0.5 && c.vBottom > from + 0.5
+    if (own.before && starts && c.inkTop !== undefined) above = Math.max(above, from - c.inkTop)
+    if (own.after && ends && c.inkBottom !== undefined) below = Math.max(below, c.inkBottom - to)
+  }
+  for (const c of kids) {
+    if (c.zero || c.outOfFlow || !staysForInk(c, from, to)) continue
+    if (c.vBottom <= from + 0.5 && c.vBottom > from - above) above = 0
+    if (c.vTop >= to - 0.5 && c.vTop < to + below) below = 0
+  }
+  return { above, below }
+}
+
+/** whether a neighbour's ink runs into the window: its clone has to leave that block out */
+export function windowTakesInk(
+  kids: CloneChild[],
+  from: number,
+  to: number,
+  own: WindowOwn,
+): boolean {
+  return kids.some(
+    (c) =>
+      !c.zero &&
+      !c.outOfFlow &&
+      !farInk(c) &&
+      ((!!own.before && c.vBottom <= from + 0.5 && (c.inkBottom ?? c.vBottom) > from + 0.5) ||
+        (!!own.after && c.vTop >= to - 0.5 && (c.inkTop ?? c.vTop) < to - 0.5)),
+  )
+}
+
+type RegionWindows = ReadonlyArray<{
+  regions?: ReadonlyArray<{
+    columns: ReadonlyArray<{ start: number; end: number; repeatHeader?: unknown }>
+  }>
+}>
+
+/** whether any region window's ink runs into a neighbouring window of its page */
+export function regionsSpillInk(slices: RegionWindows, kids: CloneChild[]): boolean {
+  return slices.some((s) =>
+    s.regions?.some((r, ri) =>
+      r.columns.some((col, ci) => {
+        const own = regionWindowOwn(ri, s.regions!.length, ci, r.columns.length)
+        const spill = windowInkSpill(kids, col.start, col.end, own)
+        return spill.above > 0.5 || spill.below > 0.5
+      }),
+    ),
+  )
+}
+
+/** `html` of one block, laid out as it was and painting nothing */
+function unpaintedHtml(html: string): string {
+  const holder = document.createElement('template')
+  holder.innerHTML = html
+  const root = holder.content.firstElementChild as HTMLElement | null
+  if (!root) return html
+  root.style.visibility = 'hidden'
+  return holder.innerHTML
+}
+
 /** pruned clone for one page window: blocks whose box or ink meets [from-pad, to+pad] verbatim, pruned runs as spacers */
-export function prunedCloneHtml(kids: CloneChild[], from: number, to: number): string {
+export function prunedCloneHtml(
+  kids: CloneChild[],
+  from: number,
+  to: number,
+  own: WindowOwn = {},
+): string {
   const lo = from - CLONE_PRUNE_PAD
   const hi = to + CLONE_PRUNE_PAD
-  const keep = kids.map(
+  // the neighbour's blocks: its window paints them
+  const others = kids.map(
     (c) =>
-      c.zero || !!c.outOfFlow || ((c.inkBottom ?? c.vBottom) > lo && (c.inkTop ?? c.vTop) < hi),
+      !c.zero &&
+      !c.outOfFlow &&
+      !staysForInk(c, from, to) &&
+      ((!!own.before && c.vBottom <= from + 0.5) || (!!own.after && c.vTop >= to - 0.5)),
+  )
+  const keep = kids.map(
+    (c, i) =>
+      c.zero ||
+      !!c.outOfFlow ||
+      ((c.inkBottom ?? c.vBottom) > lo && (c.inkTop ?? c.vTop) < hi && !others[i]),
   )
   // a kept block wraps around the floats beside it: without them it lays out
   // shorter than the pass measured and everything below it rides up
@@ -454,7 +701,9 @@ export function prunedCloneHtml(kids: CloneChild[], from: number, to: number): s
       )
       pruned = false
     }
-    parts.push(c.html)
+    // a neighbour's float is back for the room it takes, not to be painted twice
+    const html = c.table ? prunedTableHtml(c.table, lo, hi) : c.html
+    parts.push(others[i] ? unpaintedHtml(html) : html)
     // zero-height markers anchor positions too: skipping them here made every
     // following marker's spacer re-span the full distance from the last real
     // block, inflating the clone flow (blank pages past the drift)
@@ -467,8 +716,8 @@ export function prunedCloneHtml(kids: CloneChild[], from: number, to: number): s
  * Page-pinned boxes (cover art) ride the full-document clone onto every page at
  * the same page coordinates; only the copy on the owning page (data-pin-page,
  * stamped on the canvas wrapper before cloning) may stay visible. Expressed as
- * CSS rules because React re-assigns each clone's innerHTML on every re-render
- * (the {__html} wrapper is a fresh object), wiping any imperative DOM fixup.
+ * CSS rules because a clone's innerHTML is reassigned whenever its window
+ * changes, wiping any imperative DOM fixup.
  * visibility (not display): a stray-run wrapper carries flow height the slices
  * were measured with, and hidden ink must not emit glyphs into the PDF layer.
  */
@@ -738,6 +987,32 @@ export function pageRelXPictureHtml(img: HTMLElement): string {
   return copy.outerHTML
 }
 
+/** a picture block's drawing and how far it sits below the block's top, in layout px */
+export function blockPictureBox(
+  el: HTMLElement,
+  factor: number,
+): { pic: HTMLElement; dropPx: number } | null {
+  const pic = el.querySelector<HTMLElement>(':scope > .doc-img-wrap')
+  if (!pic) return null
+  return {
+    pic,
+    dropPx: (pic.getBoundingClientRect().top - el.getBoundingClientRect().top) / factor,
+  }
+}
+
+/** a block picture's drawing alone, for a page overlay placed at its page position */
+export function blockPictureOverlayHtml(pic: HTMLElement): string {
+  const copy = pic.cloneNode(true) as HTMLElement
+  for (const kid of Array.from(copy.children)) {
+    if (!kid.matches('img, .doc-img-crop-viewport')) kid.remove()
+  }
+  copy.style.display = 'block'
+  copy.style.margin = '0'
+  // the overlay box has no width for a percentage cap to resolve against
+  copy.querySelector<HTMLElement>(':scope > img')?.style.setProperty('max-width', 'none')
+  return copy.outerHTML
+}
+
 /** hoisted boxes show in the body window owning their anchor only (data-pin-win
  *  stamped at hoist time, data-pv-win on each body clone of a regioned page) */
 export function hoistWindowCss(wins: ReadonlyMap<number, ReadonlySet<string>>): string {
@@ -872,7 +1147,7 @@ export function cloneChildrenOf(
     }
     if (el.classList.contains('page-float-carry')) continue
     let innerGap = 0
-    for (const g of el.querySelectorAll('.page-gap-inline'))
+    for (const g of el.querySelectorAll(INLINE_GAP_SEL))
       innerGap += g.getBoundingClientRect().height
     const cs = window.getComputedStyle(el)
     const { vTop, h } = cloneChildGeom(blockOf.get(el), {
@@ -900,7 +1175,19 @@ export function cloneChildrenOf(
     const hang = (floatBottom - rect.bottom) / factor
     const inkAbove = (rect.top - inkTopPx) / factor
     const inkBelow = (inkBottomPx - rect.bottom) / factor
+    const b = blockOf.get(el)
+    const table =
+      b?.tableRows &&
+      h > CLONE_PRUNE_PAD &&
+      cs.tableLayout === 'fixed' &&
+      // cell spacing puts a gap at every row seam, which one filler row would drop
+      cs.borderCollapse === 'collapse' &&
+      cs.float === 'none' &&
+      hang <= 0.5
+        ? cloneTableOf(el, tableRowTops({ top: vTop, tableRows: b.tableRows }), vTop + h, factor)
+        : undefined
     metas.push({
+      ...(table ? { table } : {}),
       html: cloneBlockHtml(el),
       vTop,
       vBottom: vTop + h,

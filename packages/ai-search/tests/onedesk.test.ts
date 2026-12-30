@@ -127,6 +127,11 @@ describe('onedeskChildEnv', () => {
     expect(env.HTTPS_PROXY).toBeUndefined()
   })
 
+  it('turns off the self-update of the bundled CLI', () => {
+    expect(onedeskChildEnv({ PATH: '/bin' }).ONEDESK_NO_AUTO_UPDATE).toBe('1')
+    expect(onedeskChildEnv({ ONEDESK_NO_AUTO_UPDATE: '0' }).ONEDESK_NO_AUTO_UPDATE).toBe('1')
+  })
+
   it('forwards the proxy registered by the main-process bootstrap', () => {
     setOneDeskProxyUrl('http://127.0.0.1:7890')
     const env = onedeskChildEnv({ PATH: '/bin' })

@@ -6,9 +6,12 @@ import type { AgentToolCall, AgentToolDef, CreateDocumentType } from '../../shar
 import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@onedesk/agent-core/mind-map'
 import { executeOps, opNames } from './ops'
+import { shownPictures } from './doc-utils'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
 import { insertPictureAtSelection } from '../editor/insert-picture'
+import { storablePictureUrl, type StoredPictureMime } from '../editor/picture-decode'
+import { withAiScopeEnforced } from '../editor/ai-scope-guard'
 import {
   DEFAULT_TEXT_WIDTH_TWIPS,
   layoutAuditNote,
@@ -147,7 +150,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'write_document',
     description:
-      '[For long new content: a whole document, a chapter, a full report, article or translation] Hands the writing to the system writer, which streams restricted HTML straight into the document while the user watches; you never write the text yourself. Give a concrete plan (title, section outline with the key points of each, tone, target length) and put every fact, figure, name and quote the text must use into context — the writer sees only the plan and context, not the conversation. Omit afterBlockIndex on a blank document; on a document with content, pass afterBlockIndex to insert after that block, or replaceDocument=true when the user asked to rewrite everything. Short additions (a paragraph or two) use insert_content instead.',
+      '[For long new content: a whole document, a chapter, a full report, article or translation] Hands the writing to the system writer, which streams restricted HTML straight into the document while the user watches; you never write the text yourself. Give a concrete plan (title, section outline with the key points of each, tone, target length) and put every fact, figure, name and quote the text must use into context. Use read_blocks to read any truncated source blocks in full first. The writer receives the current user request, plan and context, but no earlier conversation. Omit afterBlockIndex on a blank document; on a document with content, pass afterBlockIndex to insert after that block, or replaceDocument=true when the user asked to rewrite everything. Short additions (a paragraph or two) use insert_content instead.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -476,14 +479,19 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'analyze_media',
     description:
-      'Look at a picture that is in the document and answer questions about it, or analyze image/audio/video given by URL or local file path; returns the analysis as text. An image block in the document carries no text of its own — read_blocks cannot tell you what a picture shows, so this is the only way to see it. Pass blockIndex for an image block listed by get_document_context, and/or mediaUrls.',
+      'Look at a picture that is in the document and answer questions about it, or analyze image/audio/video given by URL or local file path; returns the analysis as text. A picture in the document carries no text of its own — read_blocks cannot tell you what a picture shows, so this is the only way to see it. Pass blockIndex for an image block or a block with a picture in its text, as listed by get_document_context, and/or mediaUrls.',
     inputSchema: {
       type: 'object',
       properties: {
         blockIndex: {
           type: 'integer',
           description:
-            'block index of an image block of the document, as listed by get_document_context',
+            'block index of an image block of the document, or of a block with a picture in its text, as listed by get_document_context',
+        },
+        pictureIndex: {
+          type: 'integer',
+          description:
+            'which picture of a block with several in its text: the I of <img src="doc:B.I"> in read_blocks, 0-based; omitted = the first',
         },
         mediaUrls: {
           type: 'array',
@@ -611,7 +619,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'set_header_footer',
     description:
       'Set the page header or footer text (the current contents are listed in the message context). Plain text; \\n separates lines; the tokens {PAGE} and {NUMPAGES} become live page-number fields; an empty string clears the text. ' +
-      'Per-line alignment/styling of the existing header/footer is preserved; images in it are untouched. view "first"/"even" writes the different-first-page / even-page variant (enabling that setting if needed).',
+      'Per-line alignment/styling of the existing header/footer is preserved; images, text boxes, data-bound controls and table rows in it are not part of the text and are untouched (the context lists text-box and bound-control text as read-only; this call cannot set it). view "first"/"even" writes the different-first-page / even-page variant (enabling that setting if needed).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -834,8 +842,13 @@ const INDEX_WRITE_SUMMARIES: Record<string, () => string> = {
   add_comment: () => t('aiSumAddComment'),
 }
 
+const namesBlock = (call: AgentToolCall): boolean =>
+  call.input.afterBlockIndex !== undefined && call.input.afterBlockIndex !== null
+
 /** set_page_setup only addresses the document by index through blockIndex; section / all-sections stay valid */
 function staleSummaryOf(call: AgentToolCall): (() => string) | undefined {
+  // a picture with no block named goes to the end, which no edit moves
+  if (call.name === 'insert_picture' && !namesBlock(call)) return undefined
   if (call.name === 'set_page_setup') {
     const { blockIndex } = call.input
     return blockIndex === undefined || blockIndex === null
@@ -853,20 +866,22 @@ function rangeError(editor: Editor): string {
   return `block index invalid or out of range (the document has ${editor.state.doc.childCount} blocks); call get_document_context for fresh indexes`
 }
 
-/** the embedded picture of a top-level block; null when the block is not an image block */
-function imageBlockSource(
+/** The picture of a top-level block: an image block's own, or the one at `pictureIndex` among those in its lines; null when it has none there. */
+export function blockPictureSource(
   editor: Editor,
   index: unknown,
-): { src: string; label: string | undefined } | null {
-  if (!Number.isInteger(index)) return null
+  pictureIndex: unknown = 0,
+): string | null {
+  if (!Number.isInteger(index) || !Number.isInteger(pictureIndex)) return null
   const i = Number(index)
   const doc = editor.state.doc
   if (i < 0 || i >= doc.childCount) return null
   const node = doc.child(i)
-  if (node.type.name !== 'docProtected' || node.attrs.blockType !== 'image') return null
-  const src = typeof node.attrs.imageDataUrl === 'string' ? node.attrs.imageDataUrl : ''
-  if (!src) return null
-  return { src, label: typeof node.attrs.label === 'string' ? node.attrs.label : undefined }
+  const src =
+    node.type.name === 'docProtected'
+      ? node.attrs.blockType === 'image' && pictureIndex === 0 && node.attrs.imageDataUrl
+      : !isTrackedDeleted(node) && shownPictures(node)[Number(pictureIndex)]?.node.attrs.dataUrl
+  return typeof src === 'string' && src ? src : null
 }
 
 function validRange(
@@ -950,19 +965,19 @@ async function executeAsyncTool(
         ? (call.input.mediaUrls as unknown[]).map(String).filter(Boolean)
         : []
       if (call.input.blockIndex !== undefined) {
-        const image = imageBlockSource(editor, call.input.blockIndex)
-        if (!image) {
+        const src = blockPictureSource(editor, call.input.blockIndex, call.input.pictureIndex ?? 0)
+        if (!src) {
           return fail(
             t('aiSumAnalyzeMedia'),
-            `block ${String(call.input.blockIndex)} is not an image block of the document; call get_document_context for the current block list`,
+            `block ${String(call.input.blockIndex)} has no picture${call.input.pictureIndex === undefined ? '' : ` ${String(call.input.pictureIndex)}`}; call get_document_context for the current block list`,
           )
         }
-        urls.unshift(image.src)
+        urls.unshift(src)
       }
       if (!urls.length) {
         return fail(
           t('aiSumAnalyzeMedia'),
-          'give blockIndex (an image block of the document) or mediaUrls (URLs / local file paths)',
+          'give blockIndex (a block of the document that holds a picture) or mediaUrls (URLs / local file paths)',
         )
       }
       const r = await window.desktop.analyzeMedia({ mediaUrls: urls, requirements })
@@ -1056,17 +1071,39 @@ async function executeAsyncTool(
 
 /** magic-byte sniff: the fetch handler's content-type mapping defaults unknown
  *  types to jpeg, and a webp/svg mislabeled as jpeg breaks the exported docx */
-export function sniffImageMime(base64: string): 'image/png' | 'image/jpeg' | 'image/gif' | null {
+export function sniffImageMime(
+  base64: string,
+): StoredPictureMime | 'image/bmp' | 'image/webp' | 'image/tiff' | null {
   let head: string
   try {
-    head = atob(base64.slice(0, 12))
+    head = atob(base64.slice(0, 16))
   } catch {
     return null
   }
   if (head.startsWith('\x89PNG')) return 'image/png'
   if (head.startsWith('GIF8')) return 'image/gif'
   if (head.charCodeAt(0) === 0xff && head.charCodeAt(1) === 0xd8) return 'image/jpeg'
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp'
+  if (head.startsWith('BM')) return 'image/bmp'
+  if (head.startsWith('II*\0') || head.startsWith('MM\0*')) return 'image/tiff'
   return null
+}
+
+/**
+ * A fetched or generated picture in a form the document can hold: PNG, JPEG and
+ * GIF as they are; BMP, WebP and TIFF redrawn as PNG, as manual insertion does.
+ * Null for anything else, or bytes that cannot be read.
+ */
+export async function embeddablePicture(
+  base64: string,
+): Promise<{ base64: string; mime: StoredPictureMime } | null> {
+  const mime = sniffImageMime(base64)
+  if (!mime) return null
+  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif')
+    return { base64, mime }
+  const url = await storablePictureUrl(`data:${mime};base64,${base64}`)
+  if (!url) return null
+  return { base64: url.slice(url.indexOf(',') + 1), mime: 'image/png' }
 }
 
 /** set_watermark with an image: download / decode, then hand the measured bytes to the store */
@@ -1089,17 +1126,21 @@ async function setPictureWatermark(
       summary,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture)
+    return fail(
+      summary,
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded)',
+    )
   let natural: { width: number; height: number }
   try {
-    natural = await imageSizeOf(`data:${mime};base64,${fetched.base64}`)
+    natural = await imageSizeOf(`data:${picture.mime};base64,${picture.base64}`)
   } catch {
     return fail(summary, 'the image could not be decoded')
   }
   const resolved = resolvePictureWatermark(call.input, {
-    base64: fetched.base64,
-    mime,
+    base64: picture.base64,
+    mime: picture.mime,
     widthPx: natural.width,
     heightPx: natural.height,
   })
@@ -1140,18 +1181,22 @@ async function insertPicture(
       summary,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture)
+    return fail(
+      summary,
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded)',
+    )
   let natural: { width: number; height: number }
   try {
-    natural = await imageSizeOf(`data:${mime};base64,${fetched.base64}`)
+    natural = await imageSizeOf(`data:${picture.mime};base64,${picture.base64}`)
   } catch {
     return fail(summary, 'the image could not be decoded')
   }
   if (signal?.aborted) return fail(summary, 'stopped by the user; the picture was not inserted')
   const built = pictureNode({
-    base64: fetched.base64,
-    mime,
+    base64: picture.base64,
+    mime: picture.mime,
     naturalWidth: natural.width,
     naturalHeight: natural.height,
     width: call.input.width,
@@ -1160,13 +1205,15 @@ async function insertPicture(
     ...(typeof call.input.altText === 'string' ? { altText: call.input.altText } : {}),
   })
   if ('error' in built) return fail(summary, built.error)
-  if (editedExternally(editor)) return fail(summary, STALE_DOC_ERROR)
+  const edited = editedExternally(editor)
+  if (edited && namesBlock(call)) return fail(summary, STALE_DOC_ERROR)
   const pos = insertPosition(editor, call.input.afterBlockIndex)
   if ('error' in pos) return fail(summary, pos.error)
-  editor.chain().insertContentAt(pos.pos, built.node).run()
-  markDocSeen(editor)
+  withAiScopeEnforced(editor, () => editor.chain().insertContentAt(pos.pos, built.node).run())
+  // the indexes the model holds from before the user's edit stay stale
+  if (!edited) markDocSeen(editor)
   return {
-    output: `Inserted the ${float ? 'floating ' : ''}picture (${built.widthPx}x${built.heightPx}px) after block ${at.after}.`,
+    output: `Inserted the ${float ? 'floating ' : ''}picture (${built.widthPx}x${built.heightPx}px) after block ${pos.after}.`,
     mutated: true,
     summary,
   }
@@ -1189,14 +1236,14 @@ async function insertImageFromUrl(
       labels.failLabel,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) {
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture) {
     return fail(
       labels.failLabel,
-      'unsupported image format (only png/jpg/gif can be embedded) — pick a different image',
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded) — pick a different image',
     )
   }
-  const dataUrl = `data:${mime};base64,${fetched.base64}`
+  const dataUrl = `data:${picture.mime};base64,${picture.base64}`
   try {
     const natural = await imageSizeOf(dataUrl)
     if (signal?.aborted)
@@ -1208,14 +1255,16 @@ async function insertImageFromUrl(
     // freshness baseline stale, so only our own insertion may mark the doc
     // seen. Checked right before the write — there is no async gap after.
     const userEditedDuringFetch = editedExternally(editor)
-    insertPictureAtSelection(editor, {
-      dataUrl,
-      base64: fetched.base64,
-      mime,
-      widthPx: w,
-      heightPx: h,
-      label: labels.blockLabel,
-    })
+    withAiScopeEnforced(editor, () =>
+      insertPictureAtSelection(editor, {
+        dataUrl,
+        base64: picture.base64,
+        mime: picture.mime,
+        widthPx: w,
+        heightPx: h,
+        label: labels.blockLabel,
+      }),
+    )
     if (!userEditedDuringFetch) markDocSeen(editor)
     return {
       output: `Inserted the image (${w}×${h}px).`,
@@ -1328,7 +1377,6 @@ async function writeDocument(
         plan,
         title: str(call.input.title),
         context: str(call.input.context),
-        instruction: '',
       },
       (html) => draft.update(html),
       signal,

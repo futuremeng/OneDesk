@@ -58,13 +58,25 @@ import {
   registerWhiteboardIpc,
   requestWhiteboardSave,
   whiteboardFileRenamed,
+  discardWhiteboardRecovery,
+  saveWhiteboardTo,
+  whiteboardPage,
+  legacyVisioMessage,
 } from '../../../whiteboard/src/main/whiteboard-main'
+import type { BoardPicture } from '../../../whiteboard/src/main/board-picture'
+import { LEGACY_VISIO_RE, VISIO_EXTENSIONS } from '../../../whiteboard/src/shared/visio'
+import { OPENABLE_EXTENSIONS, OPENABLE_FAMILIES } from '@onedesk/electron-utils/openable-files'
+import { insertPictureInTab } from '../../../slides/src/main/external-picture'
+import { insertIntoLatestTab, type InsertHost } from './whiteboard-insert'
 import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
-import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@onedesk/i18n'
-import {
+import menuWhiteboardIcon1x from './assets/menu-whiteboard.png?asset'
+import menuWhiteboardIcon2x from './assets/menu-whiteboard@2x.png?asset'
+import { createI18n, htmlLang, isLang, normalizeLang, setUiLang, type Lang } from '@onedesk/i18n'
+
+import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@onedesk/i18n'import {
   EXCLUDED_FOLDERS_KEY,
   isUnderExcludedFolder,
   normalizeExcludedFolders,
@@ -135,7 +147,7 @@ import {
   type RestoreRelease,
 } from './last-session'
 import { startControlServer, type ControlServer } from './control-server'
-import { controlHandler } from './control-handlers'
+import { controlHandler, gotoTabTarget, parseOpenPage } from './control-handlers'
 import { installCliLinkBestEffort } from './cli-link'
 import { createDefaultAppService, execFileRunner } from './default-app'
 import { createFileAssociationsService, type FileAssociationsService } from './file-associations'
@@ -149,18 +161,25 @@ import {
   readCloudProjectsStore,
   syncCloudProjects,
 } from './cloud-projects'
-import { handleDroppedFiles } from './dropped-files'
+import { handleDroppedFiles, unsupportedDropMessage } from './dropped-files'
 import { collectLaunchPaths } from './launch-paths'
+import { MAX_GENERATED_IMAGE_BYTES } from '@onedesk/electron-utils/generated-images'
+import { fetchRemoteImage, readBodyCapped } from '@onedesk/electron-utils/remote-image'
 import {
+  generateImageTool,
   onedeskLogout,
   onedeskLoginInfo,
-  loadOneDeskAuth,
-  setOneDeskLoginSuccessListener,
+  loadGenofficeAuth,
+  setGenofficeLoginSuccessListener,
   setOneDeskProxyUrl,
-  startOneDeskLogin,
-  watchOneDeskCliApiKey,
+  startGenofficeLogin,
+  watchOneDeskApiKey,
 } from '@onedesk/ai-search'
 
+  loadOneDeskAuth,
+  setOneDeskLoginSuccessListener,
+  startOneDeskLogin,
+  watchOneDeskCliApiKey,
 import {
   buildDocsMenu,
   configureDocsRuntime,
@@ -172,6 +191,7 @@ import {
   recordRecentFile,
   removeRecentFiles,
   removeStarredFiles,
+  addStarredFiles,
   replaceRecentFile,
   registerAiIpc,
   registerProjectIpc,
@@ -195,10 +215,18 @@ import {
   uniquePathIn,
   authorizeMcpDocWrite,
 } from '../../../docs/src/main/docs-main'
+import { ProjectStore } from '@onedesk/project-store'
+import {
+  buildConversationExport,
+  buildConversationsZip,
+  safeExportBase,
+  timestampStamp,
+} from './kb-export'
 import { blankXlsxBuffer } from '@onedesk/xlsx-gateway/gateway/csv-import-xlsx'
 import { blankPdfBuffer } from '../../../pdf/src/main/blank-pdf'
 import {
   applyMcpSettings,
+  buildInProcessTools,
   clearMcpLogs,
   configureMcpRuntime,
   getMcpRecentLogs,
@@ -210,11 +238,18 @@ import {
   type McpSettings,
 } from './mcp/app-mcp'
 import { createCliRunner } from './mcp/cli-runner'
+import { installVoiceControl } from './voice/voice-control'
 import { DEFAULT_MCP_PORT } from './mcp/mcp-server'
 import { createDocsControl, installDocsBridge } from './mcp/docs-bridge'
 import { createSlidesControl } from './mcp/slides-bridge'
 import { createSheetsControl, installSheetsBridge } from './mcp/sheets-bridge'
-import { createOpenDocumentsControl, createOpenTargetResolver } from './mcp/open-documents-bridge'
+import {
+  createOpenDocumentsControl,
+  createOpenTargetResolver,
+  type OpenTargetDeps,
+} from './mcp/open-documents-bridge'
+import { createWhiteboardControl, createWhiteboardTargetResolver } from './mcp/whiteboard-bridge'
+import { boardReadout } from './mcp/tools/whiteboard-tools'
 import {
   configureSheetsRuntime,
   exportSheetsPdfHeadless,
@@ -222,6 +257,7 @@ import {
   installSheetsMenu,
   markSheetsShuttingDown,
   resolveSheetsSessionPath,
+  discardSheetsRecovery,
   markSheetsUnsavedNew,
   markSheetsUntitledPath,
   pendingUnsavedNewRecoveries,
@@ -261,6 +297,7 @@ import {
   configurePdfRuntime,
   flushPdfSave,
   markPdfUntitledPath,
+  pdfCarriesOldVersions,
   pdfFileRenamed,
   pdfIsDirty,
   requestPdfSaveAs,
@@ -285,6 +322,7 @@ import {
   markdownSaveToPath,
   requestMarkdownSave,
   sendMarkdownExportRequest,
+  sendMarkdownNameWithAiRequest,
   sendMarkdownPrintRequest,
   setMarkdownDocxExportedHook,
   setMarkdownFileSavedHook,
@@ -299,6 +337,7 @@ import {
   registerPrivilegedSchemes,
   requestHtmlSave,
   sendHtmlExportRequest,
+  sendHtmlNameWithAiRequest,
   sendHtmlPrintRequest,
   setHtmlDocxExportPrepareHook,
   setHtmlDocxExportedHook,
@@ -340,9 +379,13 @@ import {
 } from '@onedesk/ui/measurement'
 import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
+import { parseHoverCardRequest } from '../shared/tab-hover-card'
+import { tabFolderLabels } from '../shared/tab-names'
+import { tabStripHeight } from '../shared/tab-drag-geometry'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
-import { handleRendererGone } from './renderer-gone'
+import { handleRendererGone, isUnexpectedGone } from './renderer-gone'
+import { createTaskLimitProbe, TASK_LIMIT_SAMPLE_MS } from './task-limit'
 import {
   capStatPaths,
   matchesExtFamily,
@@ -398,6 +441,8 @@ import { homeCliContext, runHomeCli, type HomeCliDeps } from './home-cli'
 import { sanitizeFileBase } from './mcp/tools/document-tools'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
 import { tabKeyAction } from './tab-keys'
+import { createTabHoverCard, type TabHoverCard } from './tab-hover-card'
+import { parseCollapsedIds, tabListGroups, type TabListEntry } from './tab-list-menu'
 import { TabManager } from './tab-manager'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
@@ -414,7 +459,9 @@ import {
 import { installShellCloseGuard } from './window-close-guard'
 import {
   activateDetached,
+  closeDetachedForWebContents,
   closeDetachedWithoutPrompt,
+  describeDetachedWebContents,
   createDetachedEditorWindow,
   detachedFileForWebContents,
   detachedFilePaths,
@@ -443,6 +490,7 @@ import {
   takeTornTab,
 } from './detached-windows'
 import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater } from './updater'
+import { holdUpdateWindow } from './update-window'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
 
 /**
@@ -471,14 +519,25 @@ for (const stream of [process.stdout, process.stderr]) {
 // ONEDESK_USER_DATA: test drivers point this at a scratch dir so an
 // automated instance can run alongside the dev instance (separate lock).
 if (!app.isPackaged) {
+  // A development build is a differently signed binary that carries the same
+  // application name as the installed app, so both would share one "Safe
+  // Storage" keychain item: macOS would then ask the user for the keychain
+  // password, and a dev run could leave the installed app prompting for its
+  // own key. Dev and test profiles therefore use Chromium's mock keychain and
+  // never touch the real one. Set here, before anything can use safeStorage.
+  // What such a run encrypts, the installed app cannot decrypt, and the other
+  // way round: a secret kept with safeStorage must have a file of its own for
+  // unpackaged runs (Markdown's image host: DEV_IMAGE_HOST_FILE), because
+  // ONEDESK_USER_DATA below can be any folder, the installed profile included.
+  if (process.platform === 'darwin') app.commandLine.appendSwitch('use-mock-keychain')
+  if (process.env.ONEDESK_USER_DATA) {
+    app.setPath('userData', process.env.ONEDESK_USER_DATA)
+
   // in dev the internal name would read "@onedesk/shell" from this package.json;
   // menu labels and appLabel must match the packaged product name. The OS-level
   // badge (Dock tooltip, app menu) is the bundle name, renamed by
   // tools/fix-electron-dev-name.mjs in the predev hook.
-  app.setName('OneDesk')
-  if (process.env.ONEDESK_USER_DATA) {
-    app.setPath('userData', process.env.ONEDESK_USER_DATA)
-  } else {
+  app.setName('OneDesk')  } else {
     // The dev profile used to live in "OneDesk Dev"; the space breaks
     // unquoted shell expansions, rsync targets and .desktop Exec= lines, and
     // XDG config entries are single tokens (onedesk#1817). "OneDesk-Dev" keeps the
@@ -616,6 +675,7 @@ configureSlidesRuntime({
   rendererFilePath: join(SLIDES_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
   renderObjectPreview: (bytes, ext) => renderObjectPreview(bytes, ext, objectPreviewDeps),
+  createDocument: createAiDocument,
 })
 configurePdfRuntime({
   preloadPath: join(PDF_OUT, 'preload', 'index.js'),
@@ -769,6 +829,13 @@ function currentMcpSettings(): McpSettings {
 
 let cachedTabSleepEnabled: boolean | null = null
 
+/** "Stay on Home when opening a document" (onedesk#2990); off unless turned on */
+let cachedStayOnHome: boolean | null = null
+function stayOnHomeEnabled(): boolean {
+  cachedStayOnHome ??= readAppSettings(APP_SETTINGS_PATH()).stayOnHomeWhenOpening === true
+  return cachedStayOnHome
+}
+
 function tabSleepEnabled(): boolean {
   cachedTabSleepEnabled ??= readAppSettings(APP_SETTINGS_PATH()).tabSleepEnabled !== false
   return cachedTabSleepEnabled
@@ -786,10 +853,89 @@ function currentAiPanelPrefs(): AiPanelPrefs {
     openInNewDocs: saved.aiPanelOpenInNewDocs,
     showAiSidebar: saved.aiPanelShowSidebar,
     showAiAskTrigger: saved.aiPanelShowAskTrigger,
+    replyStyle: saved.aiPanelReplyStyle,
   })
   return cachedAiPanelPrefs
 }
 
+// ---- anonymous usage analytics (see src/main/analytics.ts) ----
+// Stays a no-op until initAnalytics() runs at startup; keyless builds
+// (source/forks) keep the no-op forever, so every track() call is safe.
+
+let analytics: Analytics = { active: false, track: () => {} }
+
+let cachedAnalyticsEnabled: boolean | null = null
+
+function analyticsEnabled(): boolean {
+  cachedAnalyticsEnabled ??= analyticsEnabledFrom(readAppSettings(APP_SETTINGS_PATH()))
+  return cachedAnalyticsEnabled
+}
+
+function resolveAnalyticsKeys(): AnalyticsKeys | null {
+  // Only packaged extraMetadata is authoritative. Source/dev runs never read
+  // runtime credentials and therefore remain a strict no-op.
+  if (!app.isPackaged) return null
+  try {
+    return extractPackagedAnalyticsKeys(
+      JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')),
+      app.isPackaged,
+    )
+  } catch {
+    return null
+  }
+}
+
+function persistAnalyticsPreference(enabled: boolean): boolean {
+  const previous = cachedAnalyticsEnabled
+  // Change the in-memory gate before touching disk. The synchronous atomic
+  // write prevents another event from being handled in between.
+  cachedAnalyticsEnabled = enabled
+  try {
+    writeAppSettings(APP_SETTINGS_PATH(), { [ANALYTICS_ENABLED_KEY]: enabled })
+    return true
+  } catch (error) {
+    cachedAnalyticsEnabled = previous
+    throw error
+  }
+}
+
+function initAnalytics(): void {
+  try {
+    let clientState: ReturnType<typeof ensureAnalyticsClientState> | null = null
+    const getClientState = () => (clientState ??= ensureAnalyticsClientState(APP_SETTINGS_PATH()))
+    analytics = createAnalytics({
+      keys: resolveAnalyticsKeys(),
+      getClientId: () => getClientState().clientId,
+      isEnabled: analyticsEnabled,
+      shouldTrackFirstLaunch: () => getClientState().firstLaunchPending,
+      onFirstLaunchSent: () => markAnalyticsFirstLaunchSent(APP_SETTINGS_PATH()),
+      // Country-only approximation from OS regional settings. This avoids an
+      // IP lookup while populating GA4's built-in Country dimension.
+      getCountryCode: () => app.getLocaleCountryCode(),
+      // evaluated per event: ui_lang follows live language switches
+      baseParams: () => ({
+        app_version: app.getVersion(),
+        platform: process.platform,
+        os_version: process.getSystemVersion(),
+        ui_lang: currentLang(),
+      }),
+    })
+  } catch {
+    // analytics must never block startup
+  }
+}
+
+function voiceControlEnabled(): boolean {
+  return readAppSettings(APP_SETTINGS_PATH()).voiceControlEnabled === true
+}
+
+// ---- first-run onboarding ----
+// The GenTeam community page opened from the onboarding's second slide.
+// Stable short link served by the onedesk.ai site; it 302s to the tokened
+// invite link, which stays out of this repo and rotates server-side.
+const GENTEAM_URL = 'https://onedesk.ai/join'
+
+// OneDesk credit-usage page opened from the account menu's credits row.
 // Kept main-side so the renderer never supplies the URL.
 const CREDIT_USAGE_URL = 'https://onedesk.jiulu.ltd/credit-usage'
 
@@ -834,6 +980,7 @@ const tMain = createI18n({
     menuTabCloseRight: '关闭右侧标签页',
     menuTabCloseAll: '关闭所有标签页',
     menuTabReopen: '重新打开关闭的标签页',
+    menuTabsNotShown: '未显示的标签',
     menuTabPin: '固定标签页（不休眠）',
     menuTabUnpin: '取消固定标签页',
     dlgAddFolderRoot: '添加文件夹到首页',
@@ -843,9 +990,15 @@ const tMain = createI18n({
     watchdogWait: '继续等待',
     watchdogClose: '关闭文档',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多个文档占用资源过高',
+    watchdogSharedBody:
+      '{count} 个文档共用同一个渲染进程，已持续数分钟占用大量内存或 CPU（合计内存 {memory} MB，CPU {cpu}%）。可以继续等待，或关闭其中任意一个（有未保存的改动会先询问是否保存）。诊断信息已记录。', // public-hygiene: allow
+    watchdogCloseNamed: '关闭“{title}”',
     rendererGoneTitle: '文档意外停止',
     rendererGoneBody:
       '“{title}” 意外关闭（{reason}）。很大的文档可能需要比这台电脑剩余更多的内存。可以重新打开再试，或关闭它。诊断信息已记录。', // public-hygiene: allow
+    rendererGoneTaskLimit:
+      '“{title}” 意外关闭（{reason}）。系统拒绝为 OneDesk 启动新线程，因为已达到任务数上限 {limit}。这个上限由系统或启动 OneDesk 的程序设置（cgroup pids.max / systemd TasksMax），并不是内存不足。在调高上限或关闭其他文档之前，重新打开还会失败。诊断信息已记录。', // public-hygiene: allow
     rendererGoneReopen: '重新打开',
     errFolderRootUnusable: '无法读取所选文件夹',
     menuFile: '文件',
@@ -858,6 +1011,7 @@ const tMain = createI18n({
     untitledDeck: '未命名演示文稿',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -887,6 +1041,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 演示文稿',
     filterMarkdown: '文本文件 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文档',
+    filterWhiteboard: '白板文档',
+    filterVisio: 'Visio 绘图',
     filterPdf: 'PDF 文档',
     errBadArgs: '参数无效',
     errBadName: '文件名不合法',
@@ -930,7 +1086,7 @@ const tMain = createI18n({
     pdfDocxLocalEncryptedDetail: '此 PDF 已加密，未提供正确的密码，无法转换。',
     pdfDocxLocalUnsupportedEncDetail: '该文件使用证书加密或不支持的加密方式，无法转换。',
     pdfPwdTitle: '输入密码',
-    pdfPwdPrompt: '此 PDF 已加密，请输入打开密码：',
+    pdfPwdPrompt: '此 PDF 已加密，请输入打开密码。',
     pdfPwdRetryPrompt: '密码不正确，请重试。',
     pdfPwdOk: '确定',
     pdfPwdVerifying: '正在验证密码…',
@@ -962,6 +1118,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Close tabs to the right',
     menuTabCloseAll: 'Close all tabs',
     menuTabReopen: 'Reopen closed tab',
+    menuTabsNotShown: 'Tabs not shown',
     menuTabPin: 'Pin tab (keep loaded)',
     menuTabUnpin: 'Unpin tab',
     dlgAddFolderRoot: 'Add Folder to Home',
@@ -971,9 +1128,15 @@ const tMain = createI18n({
     watchdogWait: 'Keep Waiting',
     watchdogClose: 'Close Document',
     watchdogIgnore: "Don't Remind Again",
+    watchdogSharedTitle: 'Documents are using too many resources',
+    watchdogSharedBody:
+      '{count} open documents share one renderer, which has been using a lot of memory or CPU for several minutes ({memory} MB, {cpu}% CPU in total). You can keep waiting, or close any one of them (you will be asked to save unsaved changes first). Diagnostics have been recorded.',
+    watchdogCloseNamed: 'Close “{title}”',
     rendererGoneTitle: 'A document stopped unexpectedly',
     rendererGoneBody:
       '“{title}” closed unexpectedly ({reason}). A very large document can need more memory than this computer has free. Reopen it to try again, or close it. Diagnostics have been recorded.',
+    rendererGoneTaskLimit:
+      '“{title}” closed unexpectedly ({reason}). The system refused to start new threads for OneDesk because a task limit of {limit} was reached. This limit is set on the system or by the program that launched OneDesk (cgroup pids.max / systemd TasksMax); the computer is not short of memory. Reopening will fail again until the limit is raised or other documents are closed. Diagnostics have been recorded.',
     rendererGoneReopen: 'Reopen',
     errFolderRootUnusable: 'The selected folder cannot be read',
     menuFile: 'File',
@@ -990,6 +1153,7 @@ const tMain = createI18n({
     untitledDeck: 'Untitled Presentation',
     untitledMarkdown: 'Untitled Markdown',
     untitledHtml: 'Untitled HTML',
+    untitledWhiteboard: 'Untitled Whiteboard',
     untitledPdf: 'Untitled PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1015,6 +1179,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Presentations',
     filterMarkdown: 'Text Files (Markdown, TXT, JSON)',
     filterHtml: 'HTML Documents',
+    filterWhiteboard: 'Whiteboard Documents',
+    filterVisio: 'Visio Drawings',
     filterPdf: 'PDF Documents',
     errBadArgs: 'Invalid arguments',
     errBadName: 'Invalid file name',
@@ -1067,7 +1233,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'This PDF uses certificate-based or otherwise unsupported encryption and cannot be converted.',
     pdfPwdTitle: 'Enter Password',
-    pdfPwdPrompt: 'This PDF is encrypted. Enter the password to open it:',
+    pdfPwdPrompt: 'This PDF is encrypted. Enter the password to open it.',
     pdfPwdRetryPrompt: 'Incorrect password. Please try again.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Verifying password…',
@@ -1100,6 +1266,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Đóng các thẻ bên phải',
     menuTabCloseAll: 'Đóng tất cả các thẻ',
     menuTabReopen: 'Mở lại thẻ vừa đóng',
+    menuTabsNotShown: 'Thẻ chưa hiển thị',
     menuTabPin: 'Ghim thẻ (luôn tải)',
     menuTabUnpin: 'Bỏ ghim thẻ',
     dlgAddFolderRoot: 'Thêm thư mục vào Trang chủ',
@@ -1109,9 +1276,15 @@ const tMain = createI18n({
     watchdogWait: 'Tiếp tục chờ',
     watchdogClose: 'Đóng tài liệu',
     watchdogIgnore: 'Không nhắc lại nữa',
+    watchdogSharedTitle: 'Nhiều tài liệu đang dùng quá nhiều tài nguyên',
+    watchdogSharedBody:
+      '{count} tài liệu đang mở dùng chung một trình kết xuất, đã dùng nhiều bộ nhớ hoặc CPU trong vài phút (tổng {memory} MB, {cpu}% CPU). Bạn có thể tiếp tục chờ hoặc đóng bất kỳ tài liệu nào trong số đó (sẽ hỏi lưu các thay đổi chưa lưu trước). Thông tin chẩn đoán đã được ghi lại.',
+    watchdogCloseNamed: 'Đóng "{title}"',
     rendererGoneTitle: 'Tài liệu đã dừng đột ngột',
     rendererGoneBody:
       '“{title}” đã đóng đột ngột ({reason}). Một tài liệu rất lớn có thể cần nhiều bộ nhớ hơn mức máy tính này còn trống. Hãy mở lại để thử lần nữa hoặc đóng nó. Thông tin chẩn đoán đã được ghi lại.',
+    rendererGoneTaskLimit:
+      '“{title}” đã đóng đột ngột ({reason}). Hệ thống từ chối khởi tạo luồng mới cho OneDesk vì đã chạm giới hạn {limit} tác vụ. Giới hạn này do hệ thống hoặc chương trình khởi chạy OneDesk đặt ra (cgroup pids.max / systemd TasksMax); máy tính không thiếu bộ nhớ. Mở lại sẽ tiếp tục thất bại cho đến khi nâng giới hạn hoặc đóng các tài liệu khác. Thông tin chẩn đoán đã được ghi lại.',
     rendererGoneReopen: 'Mở lại',
     errFolderRootUnusable: 'Không thể đọc thư mục đã chọn',
     menuFile: 'Tệp',
@@ -1124,6 +1297,7 @@ const tMain = createI18n({
     untitledDeck: 'Bản trình bày chưa có tiêu đề',
     untitledMarkdown: 'Markdown chưa có tiêu đề',
     untitledHtml: 'HTML chưa có tiêu đề',
+    untitledWhiteboard: 'Bảng trắng chưa có tiêu đề',
     untitledPdf: 'PDF chưa có tiêu đề',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1153,6 +1327,8 @@ const tMain = createI18n({
     filterPpt: 'Bản trình bày PowerPoint',
     filterMarkdown: 'Tệp văn bản (Markdown, TXT, JSON)',
     filterHtml: 'Tài liệu HTML',
+    filterWhiteboard: 'Tài liệu bảng trắng',
+    filterVisio: 'Bản vẽ Visio',
     filterPdf: 'Tài liệu PDF',
     errBadArgs: 'Đối số không hợp lệ',
     errBadName: 'Tên tệp không hợp lệ',
@@ -1205,7 +1381,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Tệp PDF này sử dụng mã hóa dựa trên chứng thư số hoặc mã hóa không được hỗ trợ khác và không thể chuyển đổi.',
     pdfPwdTitle: 'Nhập mật khẩu',
-    pdfPwdPrompt: 'Tệp PDF này đã được mã hóa. Nhập mật khẩu để mở:',
+    pdfPwdPrompt: 'Tệp PDF này đã được mã hóa. Nhập mật khẩu để mở.',
     pdfPwdRetryPrompt: 'Mật khẩu không chính xác. Vui lòng thử lại.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Đang xác minh mật khẩu…',
@@ -1238,6 +1414,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Sağdaki sekmeleri kapat',
     menuTabCloseAll: 'Tüm sekmeleri kapat',
     menuTabReopen: 'Kapatılan sekmeyi yeniden aç',
+    menuTabsNotShown: 'Gösterilmeyen sekmeler',
     menuTabPin: 'Sekmeyi sabitle (yüklü tut)',
     menuTabUnpin: 'Sekme sabitlemesini kaldır',
     dlgAddFolderRoot: 'Ana Sayfaya Klasör Ekle',
@@ -1247,9 +1424,15 @@ const tMain = createI18n({
     watchdogWait: 'Beklemeye Devam Et',
     watchdogClose: 'Belgeyi Kapat',
     watchdogIgnore: 'Bir Daha Hatırlatma',
+    watchdogSharedTitle: 'Belgeler çok fazla kaynak kullanıyor',
+    watchdogSharedBody:
+      'Açık {count} belge aynı işleyiciyi paylaşıyor ve birkaç dakikadır çok fazla bellek veya CPU kullanıyor (toplam {memory} MB, %{cpu} CPU). Beklemeye devam edebilir ya da bunlardan herhangi birini kapatabilirsiniz (önce kaydedilmemiş değişiklikleri kaydetmeniz istenecek). Tanılama bilgileri kaydedildi.',
+    watchdogCloseNamed: '"{title}" belgesini kapat',
     rendererGoneTitle: 'Bir belge beklenmedik şekilde durdu',
     rendererGoneBody:
       '“{title}” beklenmedik şekilde kapandı ({reason}). Çok büyük bir belge, bu bilgisayarın boş belleğinden fazlasına ihtiyaç duyabilir. Yeniden denemek için tekrar açın veya kapatın. Tanılama bilgileri kaydedildi.',
+    rendererGoneTaskLimit:
+      '“{title}” beklenmedik şekilde kapandı ({reason}). {limit} görevlik sınıra ulaşıldığı için sistem OneDesk için yeni iş parçacığı başlatmayı reddetti. Bu sınırı sistem veya OneDesk’i başlatan program belirler (cgroup pids.max / systemd TasksMax); bilgisayarın belleği yetersiz değil. Sınır yükseltilene veya başka belgeler kapatılana kadar yeniden açmak yine başarısız olur. Tanılama bilgileri kaydedildi.',
     rendererGoneReopen: 'Yeniden Aç',
     errFolderRootUnusable: 'Seçilen klasör okunamıyor',
     menuFile: 'Dosya',
@@ -1266,6 +1449,7 @@ const tMain = createI18n({
     untitledDeck: 'Adsız Sunu',
     untitledMarkdown: 'Adsız Markdown',
     untitledHtml: 'Adsız HTML',
+    untitledWhiteboard: 'Adsız Beyaz Tahta',
     untitledPdf: 'Adsız PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1291,6 +1475,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Sunuları',
     filterMarkdown: 'Metin Dosyaları (Markdown, TXT, JSON)',
     filterHtml: 'HTML Belgeleri',
+    filterWhiteboard: 'Beyaz Tahta Belgeleri',
+    filterVisio: 'Visio Çizimleri',
     filterPdf: 'PDF Belgeleri',
     errBadArgs: 'Geçersiz bağımsız değişkenler',
     errBadName: 'Geçersiz dosya adı',
@@ -1342,7 +1528,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Bu PDF sertifika tabanlı veya desteklenmeyen başka bir şifreleme kullanıyor ve dönüştürülemez.',
     pdfPwdTitle: 'Parola Girin',
-    pdfPwdPrompt: 'Bu PDF şifreli. Açmak için parolayı girin:',
+    pdfPwdPrompt: 'Bu PDF şifreli. Açmak için parolayı girin.',
     pdfPwdRetryPrompt: 'Parola yanlış. Lütfen yeniden deneyin.',
     pdfPwdOk: 'Tamam',
     pdfPwdVerifying: 'Parola doğrulanıyor…',
@@ -1376,6 +1562,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Jobbra lévő lapok bezárása',
     menuTabCloseAll: 'Az összes lap bezárása',
     menuTabReopen: 'Bezárt lap újranyitása',
+    menuTabsNotShown: 'Nem látható lapok',
     menuTabPin: 'Lap rögzítése (betöltve marad)',
     menuTabUnpin: 'Lap rögzítésének feloldása',
     dlgAddFolderRoot: 'Mappa hozzáadása a kezdőképernyőhöz',
@@ -1385,9 +1572,15 @@ const tMain = createI18n({
     watchdogWait: 'Várakozás folytatása',
     watchdogClose: 'Dokumentum bezárása',
     watchdogIgnore: 'Ne emlékeztessen többé',
+    watchdogSharedTitle: 'A dokumentumok túl sok erőforrást használnak',
+    watchdogSharedBody:
+      '{count} megnyitott dokumentum ugyanazt a renderelőt használja, amely már több perce jelentős memória- vagy CPU-használatot mutat (összesen {memory} MB, {cpu}% CPU). Várhatsz tovább, vagy bezárhatod bármelyiket (a bezárás előtt megkérdezzük az elmentetlen módosítások mentését). A diagnosztikai adatok rögzítésre kerültek.',
+    watchdogCloseNamed: '„{title}” bezárása',
     rendererGoneTitle: 'Egy dokumentum váratlanul leállt',
     rendererGoneBody:
       '„{title}” váratlanul bezárult ({reason}). Egy nagyon nagy dokumentumnak több memória kellhet, mint amennyi ezen a gépen szabad. Nyissa meg újra, vagy zárja be. A diagnosztikai adatok rögzítve.',
+    rendererGoneTaskLimit:
+      '„{title}” váratlanul bezárult ({reason}). A rendszer nem engedett új szálakat indítani a OneDesk számára, mert elérte a {limit} feladatos korlátot. Ezt a korlátot a rendszer vagy a OneDesk-t indító program állítja be (cgroup pids.max / systemd TasksMax); a gépen nem a memória fogyott el. Az újranyitás mindaddig sikertelen lesz, amíg a korlátot meg nem emelik, vagy más dokumentumokat be nem zárnak. A diagnosztikai adatok rögzítve.',
     rendererGoneReopen: 'Újranyitás',
     errFolderRootUnusable: 'A kijelölt mappa nem olvasható',
     menuFile: 'Fájl',
@@ -1404,6 +1597,7 @@ const tMain = createI18n({
     untitledDeck: 'Névtelen bemutató',
     untitledMarkdown: 'Névtelen Markdown',
     untitledHtml: 'Névtelen HTML',
+    untitledWhiteboard: 'Névtelen rajztábla',
     untitledPdf: 'Névtelen PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1429,6 +1623,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-bemutatók',
     filterMarkdown: 'Szöveges fájlok (Markdown, TXT, JSON)',
     filterHtml: 'HTML-dokumentumok',
+    filterWhiteboard: 'Rajztábla-dokumentumok',
+    filterVisio: 'Visio-rajzok',
     filterPdf: 'PDF-dokumentumok',
     errBadArgs: 'Érvénytelen argumentumok',
     errBadName: 'Érvénytelen fájlnév',
@@ -1481,7 +1677,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Ez a PDF tanúsítványalapú vagy más módon nem támogatott titkosítást használ, ezért nem alakítható át.',
     pdfPwdTitle: 'Jelszó megadása',
-    pdfPwdPrompt: 'Ez a PDF titkosított. A megnyitáshoz add meg a jelszót:',
+    pdfPwdPrompt: 'Ez a PDF titkosított. A megnyitáshoz add meg a jelszót.',
     pdfPwdRetryPrompt: 'Hibás jelszó. Próbáld újra.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Jelszó ellenőrzése…',
@@ -1515,6 +1711,7 @@ const tMain = createI18n({
     menuTabCloseRight: '右側のタブを閉じる',
     menuTabCloseAll: 'すべてのタブを閉じる',
     menuTabReopen: '閉じたタブを再度開く',
+    menuTabsNotShown: '表示されていないタブ',
     menuTabPin: 'タブをピン留め（スリープしない）',
     menuTabUnpin: 'タブのピン留めを解除',
     dlgAddFolderRoot: 'フォルダーをホームに追加',
@@ -1524,9 +1721,15 @@ const tMain = createI18n({
     watchdogWait: '待つ',
     watchdogClose: 'ドキュメントを閉じる',
     watchdogIgnore: '今回は再通知しない',
+    watchdogSharedTitle: '複数のドキュメントのリソース使用量が過大です',
+    watchdogSharedBody:
+      '開いている {count} 個のドキュメントが同じレンダラーを共有しており、数分間にわたり大量のメモリまたは CPU を使用しています（合計メモリ {memory} MB、CPU {cpu}%）。そのまま待つか、いずれかを閉じることができます（未保存の変更がある場合は保存を確認します）。診断情報を記録しました。',
+    watchdogCloseNamed: '「{title}」を閉じる',
     rendererGoneTitle: 'ドキュメントが予期せず停止しました',
     rendererGoneBody:
       '「{title}」が予期せず閉じました（{reason}）。非常に大きなドキュメントは、このコンピューターの空きメモリより多くを必要とする場合があります。もう一度開くか、閉じてください。診断情報を記録しました。',
+    rendererGoneTaskLimit:
+      '「{title}」が予期せず閉じました（{reason}）。タスク数の上限 {limit} に達したため、システムが OneDesk の新しいスレッドの開始を拒否しました。この上限はシステムまたは OneDesk を起動したプログラムが設定したもので（cgroup pids.max / systemd TasksMax）、メモリ不足ではありません。上限を引き上げるか他のドキュメントを閉じるまで、開き直しても再び失敗します。診断情報を記録しました。',
     rendererGoneReopen: 'もう一度開く',
     errFolderRootUnusable: '選択したフォルダーを読み取れません',
     menuFile: 'ファイル',
@@ -1539,6 +1742,7 @@ const tMain = createI18n({
     untitledDeck: '無題のプレゼンテーション',
     untitledMarkdown: '無題の Markdown',
     untitledHtml: '無題の HTML',
+    untitledWhiteboard: '無題のホワイトボード',
     untitledPdf: '無題の PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1568,6 +1772,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint プレゼンテーション',
     filterMarkdown: 'テキストファイル (Markdown, TXT, JSON)',
     filterHtml: 'HTML ドキュメント',
+    filterWhiteboard: 'ホワイトボード ドキュメント',
+    filterVisio: 'Visio 図面',
     filterPdf: 'PDF ドキュメント',
     errBadArgs: '引数が無効です',
     errBadName: 'ファイル名が無効です',
@@ -1620,7 +1826,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'このPDFは証明書ベースまたは未対応の暗号化方式を使用しているため、変換できません。',
     pdfPwdTitle: 'パスワードを入力',
-    pdfPwdPrompt: 'このPDFは暗号化されています。開くためのパスワードを入力してください：',
+    pdfPwdPrompt: 'このPDFは暗号化されています。開くためのパスワードを入力してください。',
     pdfPwdRetryPrompt: 'パスワードが正しくありません。もう一度お試しください。',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'パスワードを確認しています…',
@@ -1654,6 +1860,7 @@ const tMain = createI18n({
     menuTabCloseRight: '오른쪽 탭 닫기',
     menuTabCloseAll: '모든 탭 닫기',
     menuTabReopen: '닫힌 탭 다시 열기',
+    menuTabsNotShown: '표시되지 않은 탭',
     menuTabPin: '탭 고정(절전 안 함)',
     menuTabUnpin: '탭 고정 해제',
     dlgAddFolderRoot: '홈에 폴더 추가',
@@ -1663,9 +1870,15 @@ const tMain = createI18n({
     watchdogWait: '계속 기다리기',
     watchdogClose: '문서 닫기',
     watchdogIgnore: '다시 알리지 않음',
+    watchdogSharedTitle: '여러 문서가 리소스를 과도하게 사용하고 있습니다',
+    watchdogSharedBody:
+      '열려 있는 문서 {count}개가 하나의 렌더러를 공유하며 몇 분 동안 많은 메모리 또는 CPU를 사용하고 있습니다(총 메모리 {memory} MB, CPU {cpu}%). 계속 기다리거나 원하는 문서를 닫을 수 있습니다(저장되지 않은 변경 사항이 있으면 먼저 저장 여부를 묻습니다). 진단 정보가 기록되었습니다.',
+    watchdogCloseNamed: '"{title}" 닫기',
     rendererGoneTitle: '문서가 예기치 않게 중지됨',
     rendererGoneBody:
       '“{title}” 문서가 예기치 않게 닫혔습니다({reason}). 매우 큰 문서는 이 컴퓨터의 여유 메모리보다 많은 메모리가 필요할 수 있습니다. 다시 열어 시도하거나 닫으세요. 진단 정보가 기록되었습니다.',
+    rendererGoneTaskLimit:
+      '“{title}” 문서가 예기치 않게 닫혔습니다({reason}). 작업 수 제한 {limit}에 도달하여 시스템이 OneDesk의 새 스레드 시작을 거부했습니다. 이 제한은 시스템 또는 OneDesk를 실행한 프로그램이 설정한 것이며(cgroup pids.max / systemd TasksMax), 메모리가 부족한 것이 아닙니다. 제한을 높이거나 다른 문서를 닫기 전에는 다시 열어도 또 실패합니다. 진단 정보가 기록되었습니다.',
     rendererGoneReopen: '다시 열기',
     errFolderRootUnusable: '선택한 폴더를 읽을 수 없습니다',
     menuFile: '파일',
@@ -1678,6 +1891,7 @@ const tMain = createI18n({
     untitledDeck: '제목 없는 프레젠테이션',
     untitledMarkdown: '제목 없는 Markdown',
     untitledHtml: '제목 없는 HTML',
+    untitledWhiteboard: '제목 없는 화이트보드',
     untitledPdf: '제목 없는 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1707,6 +1921,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 프레젠테이션',
     filterMarkdown: '텍스트 파일 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 문서',
+    filterWhiteboard: '화이트보드 문서',
+    filterVisio: 'Visio 드로잉',
     filterPdf: 'PDF 문서',
     errBadArgs: '잘못된 인수입니다',
     errBadName: '파일 이름이 잘못되었습니다',
@@ -1759,7 +1975,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       '이 PDF는 인증서 기반이거나 지원되지 않는 암호화 방식을 사용하므로 변환할 수 없습니다.',
     pdfPwdTitle: '비밀번호 입력',
-    pdfPwdPrompt: '이 PDF는 암호화되어 있습니다. 열기 위한 비밀번호를 입력하세요:',
+    pdfPwdPrompt: '이 PDF는 암호화되어 있습니다. 열기 위한 비밀번호를 입력하세요.',
     pdfPwdRetryPrompt: '비밀번호가 올바르지 않습니다. 다시 시도하세요.',
     pdfPwdOk: '확인',
     pdfPwdVerifying: '비밀번호 확인 중…',
@@ -1791,6 +2007,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Fermer les onglets à droite',
     menuTabCloseAll: 'Fermer tous les onglets',
     menuTabReopen: "Rouvrir l'onglet fermé",
+    menuTabsNotShown: 'Onglets non affichés',
     menuTabPin: 'Épingler l’onglet (garder chargé)',
     menuTabUnpin: 'Désépingler l’onglet',
     dlgAddFolderRoot: "Ajouter un dossier à l'accueil",
@@ -1800,9 +2017,15 @@ const tMain = createI18n({
     watchdogWait: 'Continuer d’attendre',
     watchdogClose: 'Fermer le document',
     watchdogIgnore: 'Ne plus rappeler',
+    watchdogSharedTitle: 'Les documents consomment trop de ressources',
+    watchdogSharedBody:
+      '{count} documents ouverts partagent un même moteur de rendu, qui utilise beaucoup de mémoire ou de processeur depuis plusieurs minutes ({memory} Mo, {cpu} % CPU au total). Vous pouvez continuer à attendre ou fermer l’un d’eux (il vous sera d’abord demandé d’enregistrer les modifications non sauvegardées). Les diagnostics ont été enregistrés.',
+    watchdogCloseNamed: 'Fermer « {title} »',
     rendererGoneTitle: 'Un document s’est arrêté de façon inattendue',
     rendererGoneBody:
       '« {title} » s’est fermé de façon inattendue ({reason}). Un très gros document peut demander plus de mémoire que cet ordinateur n’en a de libre. Rouvrez-le pour réessayer, ou fermez-le. Les diagnostics ont été enregistrés.',
+    rendererGoneTaskLimit:
+      '« {title} » s’est fermé de façon inattendue ({reason}). Le système a refusé de démarrer de nouveaux threads pour OneDesk, car la limite de {limit} tâches a été atteinte. Cette limite est fixée par le système ou par le programme qui a lancé OneDesk (cgroup pids.max / systemd TasksMax) ; l’ordinateur ne manque pas de mémoire. La réouverture échouera de nouveau tant que la limite n’aura pas été relevée ou que d’autres documents n’auront pas été fermés. Les diagnostics ont été enregistrés.',
     rendererGoneReopen: 'Rouvrir',
     errFolderRootUnusable: 'Le dossier sélectionné ne peut pas être lu',
     menuFile: 'Fichier',
@@ -1815,6 +2038,7 @@ const tMain = createI18n({
     untitledDeck: 'Présentation sans titre',
     untitledMarkdown: 'Markdown sans titre',
     untitledHtml: 'HTML sans titre',
+    untitledWhiteboard: 'Tableau blanc sans titre',
     untitledPdf: 'PDF sans titre',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1844,6 +2068,8 @@ const tMain = createI18n({
     filterPpt: 'Présentations PowerPoint',
     filterMarkdown: 'Fichiers texte (Markdown, TXT, JSON)',
     filterHtml: 'Documents HTML',
+    filterWhiteboard: 'Documents de tableau blanc',
+    filterVisio: 'Dessins Visio',
     filterPdf: 'Documents PDF',
     errBadArgs: 'Arguments non valides',
     errBadName: 'Nom de fichier non valide',
@@ -1896,7 +2122,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Ce PDF utilise un chiffrement par certificat ou un chiffrement non pris en charge et ne peut pas être converti.',
     pdfPwdTitle: 'Saisir le mot de passe',
-    pdfPwdPrompt: "Ce PDF est chiffré. Saisissez le mot de passe pour l'ouvrir :",
+    pdfPwdPrompt: "Ce PDF est chiffré. Saisissez le mot de passe pour l'ouvrir.",
     pdfPwdRetryPrompt: 'Mot de passe incorrect. Veuillez réessayer.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Vérification du mot de passe…',
@@ -1931,6 +2157,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Rechts liegende Tabs schließen',
     menuTabCloseAll: 'Alle Tabs schließen',
     menuTabReopen: 'Geschlossenen Tab wieder öffnen',
+    menuTabsNotShown: 'Nicht angezeigte Tabs',
     menuTabPin: 'Tab anheften (geladen lassen)',
     menuTabUnpin: 'Tab lösen',
     dlgAddFolderRoot: 'Ordner zur Startseite hinzufügen',
@@ -1940,9 +2167,15 @@ const tMain = createI18n({
     watchdogWait: 'Weiter warten',
     watchdogClose: 'Dokument schließen',
     watchdogIgnore: 'Nicht mehr erinnern',
+    watchdogSharedTitle: 'Dokumente beanspruchen zu viele Ressourcen',
+    watchdogSharedBody:
+      '{count} geöffnete Dokumente teilen sich einen Renderer, der seit mehreren Minuten viel Arbeitsspeicher oder CPU belegt ({memory} MB, {cpu} % CPU insgesamt). Sie können weiter warten oder eines davon schließen (bei ungespeicherten Änderungen werden Sie zuerst zum Speichern gefragt). Diagnosedaten wurden aufgezeichnet.',
+    watchdogCloseNamed: '„{title}“ schließen',
     rendererGoneTitle: 'Ein Dokument wurde unerwartet beendet',
     rendererGoneBody:
       '„{title}“ wurde unerwartet geschlossen ({reason}). Ein sehr großes Dokument kann mehr Speicher brauchen, als dieser Computer frei hat. Öffnen Sie es erneut oder schließen Sie es. Diagnosedaten wurden gespeichert.',
+    rendererGoneTaskLimit:
+      '„{title}“ wurde unerwartet geschlossen ({reason}). Das System hat OneDesk keine neuen Threads mehr starten lassen, weil das Limit von {limit} Tasks erreicht war. Dieses Limit wird vom System oder von dem Programm gesetzt, das OneDesk gestartet hat (cgroup pids.max / systemd TasksMax); dem Computer fehlt kein Speicher. Erneutes Öffnen schlägt wieder fehl, bis das Limit angehoben wird oder andere Dokumente geschlossen werden. Diagnosedaten wurden gespeichert.',
     rendererGoneReopen: 'Erneut öffnen',
     errFolderRootUnusable: 'Der ausgewählte Ordner kann nicht gelesen werden',
     menuFile: 'Datei',
@@ -1955,6 +2188,7 @@ const tMain = createI18n({
     untitledDeck: 'Unbenannte Präsentation',
     untitledMarkdown: 'Unbenanntes Markdown',
     untitledHtml: 'Unbenanntes HTML',
+    untitledWhiteboard: 'Unbenanntes Whiteboard',
     untitledPdf: 'Unbenanntes PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1984,6 +2218,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-Präsentationen',
     filterMarkdown: 'Textdateien (Markdown, TXT, JSON)',
     filterHtml: 'HTML-Dokumente',
+    filterWhiteboard: 'Whiteboard-Dokumente',
+    filterVisio: 'Visio-Zeichnungen',
     filterPdf: 'PDF-Dokumente',
     errBadArgs: 'Ungültige Argumente',
     errBadName: 'Ungültiger Dateiname',
@@ -2037,7 +2273,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Diese PDF verwendet eine zertifikatsbasierte oder nicht unterstützte Verschlüsselung und kann nicht konvertiert werden.',
     pdfPwdTitle: 'Passwort eingeben',
-    pdfPwdPrompt: 'Diese PDF ist verschlüsselt. Geben Sie das Passwort zum Öffnen ein:',
+    pdfPwdPrompt: 'Diese PDF ist verschlüsselt. Geben Sie das Passwort zum Öffnen ein.',
     pdfPwdRetryPrompt: 'Falsches Passwort. Bitte versuchen Sie es erneut.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Passwort wird überprüft…',
@@ -2072,6 +2308,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Cerrar pestañas a la derecha',
     menuTabCloseAll: 'Cerrar todas las pestañas',
     menuTabReopen: 'Reabrir pestaña cerrada',
+    menuTabsNotShown: 'Pestañas sin mostrar',
     menuTabPin: 'Fijar pestaña (mantener cargada)',
     menuTabUnpin: 'Desfijar pestaña',
     dlgAddFolderRoot: 'Añadir carpeta al inicio',
@@ -2081,9 +2318,15 @@ const tMain = createI18n({
     watchdogWait: 'Seguir esperando',
     watchdogClose: 'Cerrar documento',
     watchdogIgnore: 'No recordar de nuevo',
+    watchdogSharedTitle: 'Los documentos consumen demasiados recursos',
+    watchdogSharedBody:
+      '{count} documentos abiertos comparten un mismo renderizador, que lleva varios minutos usando mucha memoria o CPU ({memory} MB, {cpu} % de CPU en total). Puedes seguir esperando o cerrar cualquiera de ellos (antes se te pedirá guardar los cambios sin guardar). Se ha registrado el diagnóstico.',
+    watchdogCloseNamed: 'Cerrar «{title}»',
     rendererGoneTitle: 'Un documento se detuvo inesperadamente',
     rendererGoneBody:
       '«{title}» se cerró inesperadamente ({reason}). Un documento muy grande puede necesitar más memoria de la que este equipo tiene libre. Vuelve a abrirlo para intentarlo de nuevo o ciérralo. Se registraron los diagnósticos.',
+    rendererGoneTaskLimit:
+      '«{title}» se cerró inesperadamente ({reason}). El sistema se negó a iniciar nuevos hilos para OneDesk porque se alcanzó el límite de {limit} tareas. Este límite lo fija el sistema o el programa que inició OneDesk (cgroup pids.max / systemd TasksMax); al equipo no le falta memoria. Volver a abrirlo fallará de nuevo hasta que se suba el límite o se cierren otros documentos. Se registraron los diagnósticos.',
     rendererGoneReopen: 'Volver a abrir',
     errFolderRootUnusable: 'No se puede leer la carpeta seleccionada',
     menuFile: 'Archivo',
@@ -2096,6 +2339,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentación sin título',
     untitledMarkdown: 'Markdown sin título',
     untitledHtml: 'HTML sin título',
+    untitledWhiteboard: 'Pizarra sin título',
     untitledPdf: 'PDF sin título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2125,6 +2369,8 @@ const tMain = createI18n({
     filterPpt: 'Presentaciones de PowerPoint',
     filterMarkdown: 'Archivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de pizarra',
+    filterVisio: 'Dibujos de Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos no válidos',
     errBadName: 'Nombre de archivo no válido',
@@ -2177,7 +2423,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Este PDF usa cifrado basado en certificados u otro cifrado no compatible y no se puede convertir.',
     pdfPwdTitle: 'Introducir contraseña',
-    pdfPwdPrompt: 'Este PDF está cifrado. Introduzca la contraseña para abrirlo:',
+    pdfPwdPrompt: 'Este PDF está cifrado. Introduzca la contraseña para abrirlo.',
     pdfPwdRetryPrompt: 'Contraseña incorrecta. Inténtelo de nuevo.',
     pdfPwdOk: 'Aceptar',
     pdfPwdVerifying: 'Verificando la contraseña…',
@@ -2212,6 +2458,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'ปิดแท็บทางขวา',
     menuTabCloseAll: 'ปิดแท็บทั้งหมด',
     menuTabReopen: 'เปิดแท็บที่ปิดไปอีกครั้ง',
+    menuTabsNotShown: 'แท็บที่ไม่แสดง',
     menuTabPin: 'ปักหมุดแท็บ (ไม่พักการทำงาน)',
     menuTabUnpin: 'เลิกปักหมุดแท็บ',
     dlgAddFolderRoot: 'เพิ่มโฟลเดอร์ไปยังหน้าแรก',
@@ -2221,9 +2468,15 @@ const tMain = createI18n({
     watchdogWait: 'รอต่อไป',
     watchdogClose: 'ปิดเอกสาร',
     watchdogIgnore: 'ไม่ต้องเตือนอีก',
+    watchdogSharedTitle: 'เอกสารหลายฉบับใช้ทรัพยากรมากเกินไป',
+    watchdogSharedBody:
+      'เอกสาร {count} ฉบับที่เปิดอยู่ใช้ตัวเรนเดอร์เดียวกัน ซึ่งใช้หน่วยความจำหรือ CPU จำนวนมากติดต่อกันหลายนาที (รวมหน่วยความจำ {memory} MB, CPU {cpu}%) คุณสามารถรอต่อไปหรือปิดฉบับใดฉบับหนึ่งได้ (หากมีการเปลี่ยนแปลงที่ยังไม่บันทึกจะถามให้บันทึกก่อน) บันทึกข้อมูลวินิจฉัยแล้ว',
+    watchdogCloseNamed: 'ปิด "{title}"',
     rendererGoneTitle: 'เอกสารหยุดทำงานโดยไม่คาดคิด',
     rendererGoneBody:
       '“{title}” ปิดลงโดยไม่คาดคิด ({reason}) เอกสารที่ใหญ่มากอาจต้องใช้หน่วยความจำมากกว่าที่คอมพิวเตอร์เครื่องนี้มีว่าง เปิดใหม่เพื่อลองอีกครั้ง หรือปิดเอกสาร บันทึกข้อมูลวินิจฉัยไว้แล้ว',
+    rendererGoneTaskLimit:
+      '“{title}” ปิดลงโดยไม่คาดคิด ({reason}) ระบบปฏิเสธการเริ่มเธรดใหม่ให้ OneDesk เพราะถึงขีดจำกัดจำนวนงาน {limit} แล้ว ขีดจำกัดนี้กำหนดโดยระบบหรือโปรแกรมที่เปิด OneDesk (cgroup pids.max / systemd TasksMax) ไม่ใช่เพราะหน่วยความจำไม่พอ การเปิดใหม่จะล้มเหลวอีกจนกว่าจะเพิ่มขีดจำกัดหรือปิดเอกสารอื่น บันทึกข้อมูลวินิจฉัยไว้แล้ว',
     rendererGoneReopen: 'เปิดใหม่',
     errFolderRootUnusable: 'ไม่สามารถอ่านโฟลเดอร์ที่เลือกได้',
     menuFile: 'ไฟล์',
@@ -2236,6 +2489,7 @@ const tMain = createI18n({
     untitledDeck: 'งานนำเสนอไม่มีชื่อ',
     untitledMarkdown: 'Markdown ไม่มีชื่อ',
     untitledHtml: 'HTML ไม่มีชื่อ',
+    untitledWhiteboard: 'ไวท์บอร์ดไม่มีชื่อ',
     untitledPdf: 'PDF ไม่มีชื่อ',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2265,6 +2519,8 @@ const tMain = createI18n({
     filterPpt: 'งานนำเสนอ PowerPoint',
     filterMarkdown: 'ไฟล์ข้อความ (Markdown, TXT, JSON)',
     filterHtml: 'เอกสาร HTML',
+    filterWhiteboard: 'เอกสารไวท์บอร์ด',
+    filterVisio: 'ภาพวาด Visio',
     filterPdf: 'เอกสาร PDF',
     errBadArgs: 'อาร์กิวเมนต์ไม่ถูกต้อง',
     errBadName: 'ชื่อไฟล์ไม่ถูกต้อง',
@@ -2315,7 +2571,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'PDF นี้ใช้การเข้ารหัสแบบใบรับรองหรือการเข้ารหัสที่ไม่รองรับ จึงไม่สามารถแปลงได้',
     pdfPwdTitle: 'ป้อนรหัสผ่าน',
-    pdfPwdPrompt: 'PDF นี้ถูกเข้ารหัส โปรดป้อนรหัสผ่านเพื่อเปิด:',
+    pdfPwdPrompt: 'PDF นี้ถูกเข้ารหัส โปรดป้อนรหัสผ่านเพื่อเปิด',
     pdfPwdRetryPrompt: 'รหัสผ่านไม่ถูกต้อง โปรดลองอีกครั้ง',
     pdfPwdOk: 'ตกลง',
     pdfPwdVerifying: 'กำลังตรวจสอบรหัสผ่าน…',
@@ -2348,6 +2604,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Tutup tab di kanan',
     menuTabCloseAll: 'Tutup semua tab',
     menuTabReopen: 'Buka kembali tab tertutup',
+    menuTabsNotShown: 'Tab yang tidak ditampilkan',
     menuTabPin: 'Sematkan tab (tetap dimuat)',
     menuTabUnpin: 'Lepas sematan tab',
     dlgAddFolderRoot: 'Tambahkan Folder ke Beranda',
@@ -2357,9 +2614,15 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Beberapa dokumen menggunakan terlalu banyak sumber daya',
+    watchdogSharedBody:
+      '{count} dokumen yang terbuka berbagi satu perender, yang telah menggunakan banyak memori atau CPU selama beberapa menit (total {memory} MB, CPU {cpu}%). Anda dapat terus menunggu atau menutup salah satunya (perubahan yang belum disimpan akan ditanyakan lebih dulu). Diagnostik telah dicatat.',
+    watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tiba-tiba',
     rendererGoneBody:
       '“{title}” tertutup tiba-tiba ({reason}). Dokumen yang sangat besar bisa membutuhkan memori lebih banyak daripada yang masih kosong di komputer ini. Buka ulang untuk mencoba lagi, atau tutup. Diagnostik sudah dicatat.',
+    rendererGoneTaskLimit:
+      '“{title}” tertutup tiba-tiba ({reason}). Sistem menolak memulai thread baru untuk OneDesk karena batas {limit} tugas sudah tercapai. Batas ini ditetapkan oleh sistem atau oleh program yang menjalankan OneDesk (cgroup pids.max / systemd TasksMax); komputer tidak kekurangan memori. Membuka ulang akan gagal lagi sampai batas dinaikkan atau dokumen lain ditutup. Diagnostik sudah dicatat.',
     rendererGoneReopen: 'Buka Ulang',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'File',
@@ -2372,6 +2635,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentasi tanpa judul',
     untitledMarkdown: 'Markdown tanpa judul',
     untitledHtml: 'HTML tanpa judul',
+    untitledWhiteboard: 'Papan tulis tanpa judul',
     untitledPdf: 'PDF tanpa judul',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2401,6 +2665,8 @@ const tMain = createI18n({
     filterPpt: 'Presentasi PowerPoint',
     filterMarkdown: 'File teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan tulis',
+    filterVisio: 'Gambar Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak valid',
     errBadName: 'Nama file tidak valid',
@@ -2453,7 +2719,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'PDF ini menggunakan enkripsi berbasis sertifikat atau enkripsi yang tidak didukung dan tidak dapat dikonversi.',
     pdfPwdTitle: 'Masukkan Kata Sandi',
-    pdfPwdPrompt: 'PDF ini terenkripsi. Masukkan kata sandi untuk membukanya:',
+    pdfPwdPrompt: 'PDF ini terenkripsi. Masukkan kata sandi untuk membukanya.',
     pdfPwdRetryPrompt: 'Kata sandi salah. Silakan coba lagi.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Memverifikasi kata sandi…',
@@ -2488,6 +2754,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Закрыть вкладки справа',
     menuTabCloseAll: 'Закрыть все вкладки',
     menuTabReopen: 'Открыть закрытую вкладку',
+    menuTabsNotShown: 'Не показанные вкладки',
     menuTabPin: 'Закрепить вкладку (не усыплять)',
     menuTabUnpin: 'Открепить вкладку',
     dlgAddFolderRoot: 'Добавить папку на главную',
@@ -2497,9 +2764,15 @@ const tMain = createI18n({
     watchdogWait: 'Подождать',
     watchdogClose: 'Закрыть документ',
     watchdogIgnore: 'Больше не напоминать',
+    watchdogSharedTitle: 'Документы потребляют слишком много ресурсов',
+    watchdogSharedBody:
+      'Открытые документы ({count}) используют общий процесс рендеринга, который уже несколько минут потребляет много памяти или процессора (всего {memory} МБ, {cpu}% CPU). Можно подождать ещё или закрыть любой из них (при несохранённых изменениях сначала будет предложено сохранить). Диагностика записана.',
+    watchdogCloseNamed: 'Закрыть «{title}»',
     rendererGoneTitle: 'Документ неожиданно остановлен',
     rendererGoneBody:
       '«{title}» неожиданно закрылся ({reason}). Очень большому документу может требоваться больше памяти, чем свободно на этом компьютере. Откройте его снова или закройте. Диагностика записана.',
+    rendererGoneTaskLimit:
+      '«{title}» неожиданно закрылся ({reason}). Система отказалась запускать новые потоки для OneDesk, потому что достигнут лимит в {limit} задач. Этот лимит задан системой или программой, запустившей OneDesk (cgroup pids.max / systemd TasksMax); памяти на компьютере достаточно. Повторное открытие снова завершится ошибкой, пока лимит не будет увеличен или не будут закрыты другие документы. Диагностика записана.',
     rendererGoneReopen: 'Открыть снова',
     errFolderRootUnusable: 'Не удалось прочитать выбранную папку',
     menuFile: 'Файл',
@@ -2512,6 +2785,7 @@ const tMain = createI18n({
     untitledDeck: 'Презентация без названия',
     untitledMarkdown: 'Markdown без названия',
     untitledHtml: 'HTML без названия',
+    untitledWhiteboard: 'Доска без названия',
     untitledPdf: 'PDF без названия',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2541,6 +2815,8 @@ const tMain = createI18n({
     filterPpt: 'Презентации PowerPoint',
     filterMarkdown: 'Текстовые файлы (Markdown, TXT, JSON)',
     filterHtml: 'Документы HTML',
+    filterWhiteboard: 'Документы доски',
+    filterVisio: 'Документы Visio',
     filterPdf: 'Документы PDF',
     errBadArgs: 'Недопустимые аргументы',
     errBadName: 'Недопустимое имя файла',
@@ -2593,7 +2869,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Этот PDF использует шифрование на основе сертификата или другое неподдерживаемое шифрование и не может быть преобразован.',
     pdfPwdTitle: 'Введите пароль',
-    pdfPwdPrompt: 'Этот PDF зашифрован. Введите пароль, чтобы открыть его:',
+    pdfPwdPrompt: 'Этот PDF зашифрован. Введите пароль, чтобы открыть его.',
     pdfPwdRetryPrompt: 'Неверный пароль. Попробуйте ещё раз.',
     pdfPwdOk: 'ОК',
     pdfPwdVerifying: 'Проверка пароля…',
@@ -2628,6 +2904,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'إغلاق علامات التبويب على اليمين',
     menuTabCloseAll: 'إغلاق جميع علامات التبويب',
     menuTabReopen: 'إعادة فتح علامة التبويب المغلقة',
+    menuTabsNotShown: 'علامات التبويب غير المعروضة',
     menuTabPin: 'تثبيت علامة التبويب (إبقاؤها محمّلة)',
     menuTabUnpin: 'إلغاء تثبيت علامة التبويب',
     dlgAddFolderRoot: 'إضافة مجلد إلى الصفحة الرئيسية',
@@ -2637,9 +2914,15 @@ const tMain = createI18n({
     watchdogWait: 'مواصلة الانتظار',
     watchdogClose: 'إغلاق المستند',
     watchdogIgnore: 'عدم التذكير مجددًا',
+    watchdogSharedTitle: 'المستندات تستهلك موارد كثيرة جدًا',
+    watchdogSharedBody:
+      'تتشارك {count} مستندات مفتوحة في محرك عرض واحد، يستهلك قدرًا كبيرًا من الذاكرة أو المعالج منذ عدة دقائق (الإجمالي {memory} م.ب، المعالج {cpu}%). يمكنك مواصلة الانتظار أو إغلاق أي منها (سيُطلب حفظ التغييرات غير المحفوظة أولًا). تم تسجيل بيانات التشخيص.',
+    watchdogCloseNamed: 'إغلاق "{title}"',
     rendererGoneTitle: 'توقف مستند بشكل غير متوقع',
     rendererGoneBody:
       'أُغلق «{title}» بشكل غير متوقع ({reason}). قد يحتاج المستند الكبير جدًا إلى ذاكرة أكثر مما هو متاح على هذا الكمبيوتر. أعد فتحه للمحاولة مجددًا أو أغلقه. تم تسجيل معلومات التشخيص.',
+    rendererGoneTaskLimit:
+      'أُغلق «{title}» بشكل غير متوقع ({reason}). رفض النظام بدء خيوط جديدة لـ OneDesk لأن حد المهام البالغ {limit} قد بُلغ. هذا الحد يضبطه النظام أو البرنامج الذي شغّل OneDesk (cgroup pids.max / systemd TasksMax)، وليس السبب نقصًا في الذاكرة. ستفشل إعادة الفتح مجددًا إلى أن يُرفع الحد أو تُغلق مستندات أخرى. تم تسجيل معلومات التشخيص.',
     rendererGoneReopen: 'إعادة الفتح',
     errFolderRootUnusable: 'لا يمكن قراءة المجلد المحدد',
     menuFile: 'ملف',
@@ -2652,6 +2935,7 @@ const tMain = createI18n({
     untitledDeck: 'عرض تقديمي بدون عنوان',
     untitledMarkdown: 'Markdown بدون عنوان',
     untitledHtml: 'HTML بدون عنوان',
+    untitledWhiteboard: 'لوحة بيضاء بدون عنوان',
     untitledPdf: 'PDF بدون عنوان',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2681,6 +2965,8 @@ const tMain = createI18n({
     filterPpt: 'عروض PowerPoint التقديمية',
     filterMarkdown: 'ملفات نصية (Markdown, TXT, JSON)',
     filterHtml: 'مستندات HTML',
+    filterWhiteboard: 'مستندات اللوحة البيضاء',
+    filterVisio: 'رسومات Visio',
     filterPdf: 'مستندات PDF',
     errBadArgs: 'وسيطات غير صالحة',
     errBadName: 'اسم ملف غير صالح',
@@ -2731,7 +3017,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'يستخدم ملف PDF هذا تشفيرًا قائمًا على الشهادات أو تشفيرًا غير مدعوم ولا يمكن تحويله.',
     pdfPwdTitle: 'إدخال كلمة المرور',
-    pdfPwdPrompt: 'هذا الملف PDF مشفّر. أدخل كلمة المرور لفتحه:',
+    pdfPwdPrompt: 'هذا الملف PDF مشفّر. أدخل كلمة المرور لفتحه.',
     pdfPwdRetryPrompt: 'كلمة المرور غير صحيحة. حاول مرة أخرى.',
     pdfPwdOk: 'موافق',
     pdfPwdVerifying: 'جارٍ التحقق من كلمة المرور…',
@@ -2764,6 +3050,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Fechar abas à direita',
     menuTabCloseAll: 'Fechar todas as abas',
     menuTabReopen: 'Reabrir aba fechada',
+    menuTabsNotShown: 'Abas não exibidas',
     menuTabPin: 'Fixar guia (manter carregado)',
     menuTabUnpin: 'Desafixar guia',
     dlgAddFolderRoot: 'Adicionar pasta à página inicial',
@@ -2773,9 +3060,15 @@ const tMain = createI18n({
     watchdogWait: 'Continuar aguardando',
     watchdogClose: 'Fechar documento',
     watchdogIgnore: 'Não lembrar novamente',
+    watchdogSharedTitle: 'Os documentos estão consumindo muitos recursos',
+    watchdogSharedBody:
+      '{count} documentos abertos compartilham um único renderizador, que está usando muita memória ou CPU há vários minutos ({memory} MB, {cpu}% de CPU no total). Você pode aguardar ou fechar qualquer um deles (será solicitado que salve as alterações pendentes primeiro). O diagnóstico foi registrado.',
+    watchdogCloseNamed: 'Fechar "{title}"',
     rendererGoneTitle: 'Um documento parou inesperadamente',
     rendererGoneBody:
       '“{title}” fechou inesperadamente ({reason}). Um documento muito grande pode precisar de mais memória do que este computador tem livre. Reabra-o para tentar de novo ou feche-o. Os diagnósticos foram registrados.',
+    rendererGoneTaskLimit:
+      '“{title}” fechou inesperadamente ({reason}). O sistema se recusou a iniciar novas threads para o OneDesk porque o limite de {limit} tarefas foi atingido. Esse limite é definido pelo sistema ou pelo programa que iniciou o OneDesk (cgroup pids.max / systemd TasksMax); não falta memória no computador. Reabrir vai falhar de novo até que o limite seja aumentado ou outros documentos sejam fechados. Os diagnósticos foram registrados.',
     rendererGoneReopen: 'Reabrir',
     errFolderRootUnusable: 'Não é possível ler a pasta selecionada',
     menuFile: 'Arquivo',
@@ -2788,6 +3081,7 @@ const tMain = createI18n({
     untitledDeck: 'Apresentação sem título',
     untitledMarkdown: 'Markdown sem título',
     untitledHtml: 'HTML sem título',
+    untitledWhiteboard: 'Quadro branco sem título',
     untitledPdf: 'PDF sem título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2817,6 +3111,8 @@ const tMain = createI18n({
     filterPpt: 'Apresentações do PowerPoint',
     filterMarkdown: 'Arquivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de quadro branco',
+    filterVisio: 'Desenhos do Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos inválidos',
     errBadName: 'Nome de arquivo inválido',
@@ -2869,7 +3165,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Este PDF usa criptografia baseada em certificado ou outra criptografia sem suporte e não pode ser convertido.',
     pdfPwdTitle: 'Digitar senha',
-    pdfPwdPrompt: 'Este PDF está criptografado. Digite a senha para abri-lo:',
+    pdfPwdPrompt: 'Este PDF está criptografado. Digite a senha para abri-lo.',
     pdfPwdRetryPrompt: 'Senha incorreta. Tente novamente.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Verificando a senha…',
@@ -2904,6 +3200,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Chiudi schede a destra',
     menuTabCloseAll: 'Chiudi tutte le schede',
     menuTabReopen: 'Riapri scheda chiusa',
+    menuTabsNotShown: 'Schede non visibili',
     menuTabPin: 'Fissa scheda (mantieni caricata)',
     menuTabUnpin: 'Sblocca scheda',
     dlgAddFolderRoot: 'Aggiungi cartella alla Home',
@@ -2913,9 +3210,15 @@ const tMain = createI18n({
     watchdogWait: 'Continua ad attendere',
     watchdogClose: 'Chiudi documento',
     watchdogIgnore: 'Non ricordare più',
+    watchdogSharedTitle: 'I documenti stanno usando troppe risorse',
+    watchdogSharedBody:
+      '{count} documenti aperti condividono un unico renderer, che sta usando molta memoria o CPU da diversi minuti ({memory} MB, {cpu}% CPU in totale). Puoi continuare ad attendere o chiudere uno di essi (ti verrà chiesto prima di salvare le modifiche non salvate). La diagnostica è stata registrata.',
+    watchdogCloseNamed: 'Chiudi "{title}"',
     rendererGoneTitle: 'Un documento si è interrotto inaspettatamente',
     rendererGoneBody:
       '«{title}» si è chiuso inaspettatamente ({reason}). Un documento molto grande può richiedere più memoria di quella libera su questo computer. Riaprilo per riprovare oppure chiudilo. La diagnostica è stata registrata.',
+    rendererGoneTaskLimit:
+      '«{title}» si è chiuso inaspettatamente ({reason}). Il sistema ha rifiutato di avviare nuovi thread per OneDesk perché è stato raggiunto il limite di {limit} attività. Questo limite è impostato dal sistema o dal programma che ha avviato OneDesk (cgroup pids.max / systemd TasksMax); al computer non manca memoria. La riapertura fallirà di nuovo finché il limite non viene alzato o non vengono chiusi altri documenti. La diagnostica è stata registrata.',
     rendererGoneReopen: 'Riapri',
     errFolderRootUnusable: 'Impossibile leggere la cartella selezionata',
     menuFile: 'File',
@@ -2928,6 +3231,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentazione senza titolo',
     untitledMarkdown: 'Markdown senza titolo',
     untitledHtml: 'HTML senza titolo',
+    untitledWhiteboard: 'Lavagna senza titolo',
     untitledPdf: 'PDF senza titolo',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2957,6 +3261,8 @@ const tMain = createI18n({
     filterPpt: 'Presentazioni PowerPoint',
     filterMarkdown: 'File di testo (Markdown, TXT, JSON)',
     filterHtml: 'Documenti HTML',
+    filterWhiteboard: 'Documenti lavagna',
+    filterVisio: 'Disegni di Visio',
     filterPdf: 'Documenti PDF',
     errBadArgs: 'Argomenti non validi',
     errBadName: 'Nome file non valido',
@@ -3009,7 +3315,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Questo PDF usa una crittografia basata su certificati o comunque non supportata e non può essere convertito.',
     pdfPwdTitle: 'Inserisci password',
-    pdfPwdPrompt: 'Questo PDF è crittografato. Inserisci la password per aprirlo:',
+    pdfPwdPrompt: 'Questo PDF è crittografato. Inserisci la password per aprirlo.',
     pdfPwdRetryPrompt: 'Password errata. Riprova.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Verifica della password…',
@@ -3044,6 +3350,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Zamknij karty po prawej',
     menuTabCloseAll: 'Zamknij wszystkie karty',
     menuTabReopen: 'Otwórz ponownie zamkniętą kartę',
+    menuTabsNotShown: 'Niewidoczne karty',
     menuTabPin: 'Przypnij kartę (nie usypiaj)',
     menuTabUnpin: 'Odepnij kartę',
     dlgAddFolderRoot: 'Dodaj folder do strony głównej',
@@ -3053,9 +3360,15 @@ const tMain = createI18n({
     watchdogWait: 'Czekaj dalej',
     watchdogClose: 'Zamknij dokument',
     watchdogIgnore: 'Nie przypominaj ponownie',
+    watchdogSharedTitle: 'Dokumenty zużywają zbyt dużo zasobów',
+    watchdogSharedBody:
+      'Otwarte dokumenty ({count}) współdzielą jeden proces renderowania, który od kilku minut zużywa dużo pamięci lub procesora (łącznie {memory} MB, {cpu}% CPU). Możesz dalej czekać albo zamknąć dowolny z nich (najpierw pojawi się pytanie o zapisanie niezapisanych zmian). Dane diagnostyczne zostały zapisane.',
+    watchdogCloseNamed: 'Zamknij „{title}”',
     rendererGoneTitle: 'Dokument nieoczekiwanie przestał działać',
     rendererGoneBody:
       '„{title}” zamknął się nieoczekiwanie ({reason}). Bardzo duży dokument może potrzebować więcej pamięci, niż ten komputer ma wolnej. Otwórz go ponownie albo zamknij. Diagnostyka została zapisana.',
+    rendererGoneTaskLimit:
+      '„{title}” zamknął się nieoczekiwanie ({reason}). System odmówił uruchomienia nowych wątków dla OneDesk, ponieważ osiągnięto limit {limit} zadań. Ten limit ustawia system albo program, który uruchomił OneDesk (cgroup pids.max / systemd TasksMax); komputerowi nie brakuje pamięci. Ponowne otwarcie znów się nie powiedzie, dopóki limit nie zostanie podniesiony lub inne dokumenty nie zostaną zamknięte. Diagnostyka została zapisana.',
     rendererGoneReopen: 'Otwórz ponownie',
     errFolderRootUnusable: 'Nie można odczytać wybranego folderu',
     menuFile: 'Plik',
@@ -3068,6 +3381,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentacja bez tytułu',
     untitledMarkdown: 'Markdown bez tytułu',
     untitledHtml: 'HTML bez tytułu',
+    untitledWhiteboard: 'Tablica bez tytułu',
     untitledPdf: 'PDF bez tytułu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3097,6 +3411,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentacje programu PowerPoint',
     filterMarkdown: 'Pliki tekstowe (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tablicy',
+    filterVisio: 'Rysunki programu Visio',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Nieprawidłowe argumenty',
     errBadName: 'Nieprawidłowa nazwa pliku',
@@ -3149,7 +3465,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Ten PDF używa szyfrowania opartego na certyfikatach lub innego nieobsługiwanego szyfrowania i nie można go przekonwertować.',
     pdfPwdTitle: 'Wprowadź hasło',
-    pdfPwdPrompt: 'Ten PDF jest zaszyfrowany. Wprowadź hasło, aby go otworzyć:',
+    pdfPwdPrompt: 'Ten PDF jest zaszyfrowany. Wprowadź hasło, aby go otworzyć.',
     pdfPwdRetryPrompt: 'Nieprawidłowe hasło. Spróbuj ponownie.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Weryfikowanie hasła…',
@@ -3184,6 +3500,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Zavřít karty vpravo',
     menuTabCloseAll: 'Zavřít všechny karty',
     menuTabReopen: 'Znovu otevřít zavřenou kartu',
+    menuTabsNotShown: 'Nezobrazené karty',
     menuTabPin: 'Připnout kartu (neuspávat)',
     menuTabUnpin: 'Odepnout kartu',
     dlgAddFolderRoot: 'Přidat složku na domovskou stránku',
@@ -3193,9 +3510,15 @@ const tMain = createI18n({
     watchdogWait: 'Dál čekat',
     watchdogClose: 'Zavřít dokument',
     watchdogIgnore: 'Znovu nepřipomínat',
+    watchdogSharedTitle: 'Dokumenty spotřebovávají příliš mnoho prostředků',
+    watchdogSharedBody:
+      'Otevřené dokumenty ({count}) sdílejí jeden renderer, který už několik minut využívá hodně paměti nebo procesoru (celkem {memory} MB, {cpu} % CPU). Můžete dál čekat, nebo zavřít kterýkoli z nich (u neuložených změn se nejdřív zeptáme na uložení). Diagnostika byla zaznamenána.',
+    watchdogCloseNamed: 'Zavřít „{title}“',
     rendererGoneTitle: 'Dokument se neočekávaně zastavil',
     rendererGoneBody:
       '„{title}“ se neočekávaně zavřel ({reason}). Velmi velký dokument může potřebovat víc paměti, než má tento počítač volné. Otevřete ho znovu, nebo ho zavřete. Diagnostika byla zaznamenána.',
+    rendererGoneTaskLimit:
+      '„{title}“ se neočekávaně zavřel ({reason}). Systém odmítl spustit nová vlákna pro OneDesk, protože byl dosažen limit {limit} úloh. Tento limit nastavuje systém nebo program, který OneDesk spustil (cgroup pids.max / systemd TasksMax); počítači nechybí paměť. Opětovné otevření znovu selže, dokud se limit nezvýší nebo se nezavřou jiné dokumenty. Diagnostika byla zaznamenána.',
     rendererGoneReopen: 'Otevřít znovu',
     errFolderRootUnusable: 'Vybranou složku nelze načíst',
     menuFile: 'Soubor',
@@ -3208,6 +3531,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentace bez názvu',
     untitledMarkdown: 'Markdown bez názvu',
     untitledHtml: 'HTML bez názvu',
+    untitledWhiteboard: 'Tabule bez názvu',
     untitledPdf: 'PDF bez názvu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3237,6 +3561,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentace PowerPoint',
     filterMarkdown: 'Textové soubory (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tabule',
+    filterVisio: 'Výkresy Visia',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Neplatné argumenty',
     errBadName: 'Neplatný název souboru',
@@ -3288,7 +3614,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Toto PDF používá šifrování založené na certifikátu nebo jiné nepodporované šifrování a nelze ho převést.',
     pdfPwdTitle: 'Zadejte heslo',
-    pdfPwdPrompt: 'Toto PDF je šifrované. Pro otevření zadejte heslo:',
+    pdfPwdPrompt: 'Toto PDF je šifrované. Pro otevření zadejte heslo.',
     pdfPwdRetryPrompt: 'Nesprávné heslo. Zkuste to znovu.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Ověřování hesla…',
@@ -3322,6 +3648,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Tabbladen rechts sluiten',
     menuTabCloseAll: 'Alle tabbladen sluiten',
     menuTabReopen: 'Gesloten tabblad opnieuw openen',
+    menuTabsNotShown: 'Niet-zichtbare tabbladen',
     menuTabPin: 'Tabblad vastmaken (geladen houden)',
     menuTabUnpin: 'Tabblad losmaken',
     dlgAddFolderRoot: 'Map toevoegen aan startpagina',
@@ -3331,9 +3658,15 @@ const tMain = createI18n({
     watchdogWait: 'Blijven wachten',
     watchdogClose: 'Document sluiten',
     watchdogIgnore: 'Niet opnieuw herinneren',
+    watchdogSharedTitle: 'Documenten gebruiken te veel systeembronnen',
+    watchdogSharedBody:
+      '{count} geopende documenten delen één renderer, die al enkele minuten veel geheugen of CPU gebruikt (samen {memory} MB, {cpu}% CPU). U kunt blijven wachten of een van de documenten sluiten (bij niet-opgeslagen wijzigingen wordt eerst gevraagd of u wilt opslaan). Diagnostische gegevens zijn vastgelegd.',
+    watchdogCloseNamed: '"{title}" sluiten',
     rendererGoneTitle: 'Een document is onverwacht gestopt',
     rendererGoneBody:
       '‘{title}’ is onverwacht gesloten ({reason}). Een heel groot document kan meer geheugen nodig hebben dan deze computer vrij heeft. Open het opnieuw of sluit het. De diagnose is vastgelegd.',
+    rendererGoneTaskLimit:
+      '‘{title}’ is onverwacht gesloten ({reason}). Het systeem weigerde nieuwe threads voor OneDesk te starten omdat de limiet van {limit} taken was bereikt. Deze limiet is ingesteld door het systeem of door het programma dat OneDesk heeft gestart (cgroup pids.max / systemd TasksMax); de computer heeft geen geheugentekort. Opnieuw openen mislukt weer totdat de limiet is verhoogd of andere documenten zijn gesloten. De diagnose is vastgelegd.',
     rendererGoneReopen: 'Opnieuw openen',
     errFolderRootUnusable: 'De geselecteerde map kan niet worden gelezen',
     menuFile: 'Bestand',
@@ -3346,6 +3679,7 @@ const tMain = createI18n({
     untitledDeck: 'Naamloze presentatie',
     untitledMarkdown: 'Naamloos Markdown',
     untitledHtml: 'Naamloos HTML',
+    untitledWhiteboard: 'Naamloos whiteboard',
     untitledPdf: 'Naamloze PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3375,6 +3709,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-presentaties',
     filterMarkdown: 'Tekstbestanden (Markdown, TXT, JSON)',
     filterHtml: 'HTML-documenten',
+    filterWhiteboard: 'Whiteboard-documenten',
+    filterVisio: 'Visio-tekeningen',
     filterPdf: 'PDF-documenten',
     errBadArgs: 'Ongeldige argumenten',
     errBadName: 'Ongeldige bestandsnaam',
@@ -3427,7 +3763,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Deze PDF gebruikt certificaatgebaseerde of anderszins niet-ondersteunde versleuteling en kan niet worden geconverteerd.',
     pdfPwdTitle: 'Wachtwoord invoeren',
-    pdfPwdPrompt: 'Deze PDF is versleuteld. Voer het wachtwoord in om te openen:',
+    pdfPwdPrompt: 'Deze PDF is versleuteld. Voer het wachtwoord in om te openen.',
     pdfPwdRetryPrompt: 'Onjuist wachtwoord. Probeer het opnieuw.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Wachtwoord controleren…',
@@ -3462,6 +3798,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Tutup tab di sebelah kanan',
     menuTabCloseAll: 'Tutup semua tab',
     menuTabReopen: 'Buka semula tab yang ditutup',
+    menuTabsNotShown: 'Tab yang tidak dipaparkan',
     menuTabPin: 'Semat tab (kekal dimuat)',
     menuTabUnpin: 'Nyahsemat tab',
     dlgAddFolderRoot: 'Tambah Folder ke Laman Utama',
@@ -3471,9 +3808,15 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Dokumen menggunakan terlalu banyak sumber',
+    watchdogSharedBody:
+      '{count} dokumen yang terbuka berkongsi satu penyampai, yang telah menggunakan banyak memori atau CPU selama beberapa minit (jumlah {memory} MB, CPU {cpu}%). Anda boleh terus menunggu atau menutup mana-mana satu daripadanya (perubahan yang belum disimpan akan ditanya dahulu). Diagnostik telah direkodkan.',
+    watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tanpa diduga',
     rendererGoneBody:
       '“{title}” tertutup tanpa diduga ({reason}). Dokumen yang sangat besar mungkin memerlukan lebih banyak memori daripada yang kosong pada komputer ini. Buka semula untuk mencuba lagi, atau tutupnya. Diagnostik telah direkodkan.',
+    rendererGoneTaskLimit:
+      '“{title}” tertutup tanpa diduga ({reason}). Sistem enggan memulakan bebenang baharu untuk OneDesk kerana had {limit} tugas telah dicapai. Had ini ditetapkan oleh sistem atau oleh atur cara yang melancarkan OneDesk (cgroup pids.max / systemd TasksMax); komputer tidak kekurangan memori. Membuka semula akan gagal lagi sehingga had dinaikkan atau dokumen lain ditutup. Diagnostik telah direkodkan.',
     rendererGoneReopen: 'Buka Semula',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'Fail',
@@ -3486,6 +3829,7 @@ const tMain = createI18n({
     untitledDeck: 'Persembahan tanpa tajuk',
     untitledMarkdown: 'Markdown tanpa tajuk',
     untitledHtml: 'HTML tanpa tajuk',
+    untitledWhiteboard: 'Papan putih tanpa tajuk',
     untitledPdf: 'PDF tanpa tajuk',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3515,6 +3859,8 @@ const tMain = createI18n({
     filterPpt: 'Persembahan PowerPoint',
     filterMarkdown: 'Fail teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan putih',
+    filterVisio: 'Lukisan Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak sah',
     errBadName: 'Nama fail tidak sah',
@@ -3567,7 +3913,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'PDF ini menggunakan penyulitan berasaskan sijil atau penyulitan yang tidak disokong dan tidak boleh ditukar.',
     pdfPwdTitle: 'Masukkan Kata Laluan',
-    pdfPwdPrompt: 'PDF ini disulitkan. Masukkan kata laluan untuk membukanya:',
+    pdfPwdPrompt: 'PDF ini disulitkan. Masukkan kata laluan untuk membukanya.',
     pdfPwdRetryPrompt: 'Kata laluan salah. Sila cuba lagi.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Mengesahkan kata laluan…',
@@ -3601,6 +3947,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'סגירת הכרטיסיות מימין',
     menuTabCloseAll: 'סגירת כל הכרטיסיות',
     menuTabReopen: 'פתיחה מחדש של הכרטיסייה שנסגרה',
+    menuTabsNotShown: 'כרטיסיות שאינן מוצגות',
     menuTabPin: 'הצמד כרטיסייה (השאר טעונה)',
     menuTabUnpin: 'בטל הצמדת כרטיסייה',
     dlgAddFolderRoot: 'הוספת תיקייה לדף הבית',
@@ -3610,9 +3957,15 @@ const tMain = createI18n({
     watchdogWait: 'להמשיך לחכות',
     watchdogClose: 'סגירת המסמך',
     watchdogIgnore: 'לא להזכיר שוב',
+    watchdogSharedTitle: 'מסמכים צורכים יותר מדי משאבים',
+    watchdogSharedBody:
+      '{count} מסמכים פתוחים חולקים אותו מרנדר, שמשתמש בהרבה זיכרון או מעבד כבר כמה דקות (בסך הכול {memory} MB, מעבד {cpu}%). אפשר להמשיך לחכות או לסגור כל אחד מהם (אם יש שינויים שלא נשמרו, תתבקשו לשמור קודם). נתוני האבחון נרשמו.',
+    watchdogCloseNamed: 'סגירת "{title}"',
     rendererGoneTitle: 'מסמך נעצר באופן בלתי צפוי',
     rendererGoneBody:
       '‏„{title}” נסגר באופן בלתי צפוי ({reason}). מסמך גדול מאוד עשוי לדרוש יותר זיכרון ממה שפנוי במחשב זה. פתחו אותו מחדש כדי לנסות שוב, או סגרו אותו. פרטי האבחון נרשמו.',
+    rendererGoneTaskLimit:
+      '‏„{title}” נסגר באופן בלתי צפוי ({reason}). המערכת סירבה להפעיל תהליכונים חדשים עבור OneDesk מפני שהושגה מגבלת המשימות של {limit}. את המגבלה הזו קובעת המערכת או התוכנית שהפעילה את OneDesk (cgroup pids.max / systemd TasksMax); לא חסר זיכרון במחשב. פתיחה מחדש תיכשל שוב עד שהמגבלה תועלה או שמסמכים אחרים ייסגרו. פרטי האבחון נרשמו.',
     rendererGoneReopen: 'פתיחה מחדש',
     errFolderRootUnusable: 'לא ניתן לקרוא את התיקייה שנבחרה',
     menuFile: 'קובץ',
@@ -3625,6 +3978,7 @@ const tMain = createI18n({
     untitledDeck: 'מצגת ללא שם',
     untitledMarkdown: 'Markdown ללא שם',
     untitledHtml: 'HTML ללא שם',
+    untitledWhiteboard: 'לוח ללא שם',
     untitledPdf: 'PDF ללא שם',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3654,6 +4008,8 @@ const tMain = createI18n({
     filterPpt: 'מצגות PowerPoint',
     filterMarkdown: 'קובצי טקסט (Markdown, TXT, JSON)',
     filterHtml: 'מסמכי HTML',
+    filterWhiteboard: 'מסמכי לוח',
+    filterVisio: 'שרטוטי Visio',
     filterPdf: 'מסמכי PDF',
     errBadArgs: 'ארגומנטים לא חוקיים',
     errBadName: 'שם קובץ לא חוקי',
@@ -3703,7 +4059,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'קובץ PDF זה משתמש בהצפנה מבוססת אישורים או בהצפנה שאינה נתמכת ולא ניתן להמירו.',
     pdfPwdTitle: 'הזנת סיסמה',
-    pdfPwdPrompt: 'קובץ PDF זה מוצפן. הזינו את הסיסמה כדי לפתוח אותו:',
+    pdfPwdPrompt: 'קובץ PDF זה מוצפן. הזינו את הסיסמה כדי לפתוח אותו.',
     pdfPwdRetryPrompt: 'סיסמה שגויה. נסו שוב.',
     pdfPwdOk: 'אישור',
     pdfPwdVerifying: 'מאמת את הסיסמה…',
@@ -3736,6 +4092,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'दाईं ओर के टैब बंद करें',
     menuTabCloseAll: 'सभी टैब बंद करें',
     menuTabReopen: 'बंद किया गया टैब फिर से खोलें',
+    menuTabsNotShown: 'जो टैब नहीं दिख रहे',
     menuTabPin: 'टैब पिन करें (लोड रखें)',
     menuTabUnpin: 'टैब अनपिन करें',
     dlgAddFolderRoot: 'होम में फ़ोल्डर जोड़ें',
@@ -3745,9 +4102,15 @@ const tMain = createI18n({
     watchdogWait: 'इंतज़ार जारी रखें',
     watchdogClose: 'दस्तावेज़ बंद करें',
     watchdogIgnore: 'दोबारा याद न दिलाएँ',
+    watchdogSharedTitle: 'कई दस्तावेज़ बहुत अधिक संसाधन ले रहे हैं',
+    watchdogSharedBody:
+      'खुले हुए {count} दस्तावेज़ एक ही रेंडरर साझा करते हैं, जो कई मिनटों से बहुत अधिक मेमोरी या CPU इस्तेमाल कर रहा है (कुल मेमोरी {memory} MB, CPU {cpu}%)। आप इंतज़ार जारी रख सकते हैं या इनमें से कोई भी दस्तावेज़ बंद कर सकते हैं (बिना सहेजे बदलाव होने पर पहले सहेजने के लिए पूछा जाएगा)। निदान जानकारी दर्ज कर ली गई है।',
+    watchdogCloseNamed: '"{title}" बंद करें',
     rendererGoneTitle: 'दस्तावेज़ अचानक रुक गया',
     rendererGoneBody:
       '“{title}” अचानक बंद हो गया ({reason})। बहुत बड़े दस्तावेज़ को इस कंप्यूटर में खाली मेमोरी से अधिक मेमोरी चाहिए हो सकती है। फिर से कोशिश करने के लिए इसे दोबारा खोलें, या बंद करें। निदान जानकारी दर्ज कर ली गई है।',
+    rendererGoneTaskLimit:
+      '“{title}” अचानक बंद हो गया ({reason})। सिस्टम ने OneDesk के लिए नए थ्रेड शुरू करने से मना कर दिया, क्योंकि {limit} कार्यों की सीमा पूरी हो गई थी। यह सीमा सिस्टम या OneDesk को शुरू करने वाले प्रोग्राम ने तय की है (cgroup pids.max / systemd TasksMax); कंप्यूटर में मेमोरी की कमी नहीं है। जब तक सीमा बढ़ाई नहीं जाती या दूसरे दस्तावेज़ बंद नहीं किए जाते, दोबारा खोलना फिर विफल होगा। निदान जानकारी दर्ज कर ली गई है।',
     rendererGoneReopen: 'फिर से खोलें',
     errFolderRootUnusable: 'चयनित फ़ोल्डर पढ़ा नहीं जा सका',
     menuFile: 'फ़ाइल',
@@ -3760,6 +4123,7 @@ const tMain = createI18n({
     untitledDeck: 'बिना शीर्षक प्रस्तुति',
     untitledMarkdown: 'अनाम Markdown',
     untitledHtml: 'अनाम HTML',
+    untitledWhiteboard: 'अनाम व्हाइटबोर्ड',
     untitledPdf: 'अनाम PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3789,6 +4153,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint प्रस्तुतियाँ',
     filterMarkdown: 'पाठ फ़ाइलें (Markdown, TXT, JSON)',
     filterHtml: 'HTML दस्तावेज़',
+    filterWhiteboard: 'व्हाइटबोर्ड दस्तावेज़',
+    filterVisio: 'Visio ड्रॉइंग',
     filterPdf: 'PDF दस्तावेज़',
     errBadArgs: 'अमान्य आर्ग्युमेंट',
     errBadName: 'अमान्य फ़ाइल नाम',
@@ -3841,7 +4207,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'यह PDF प्रमाणपत्र-आधारित या असमर्थित एन्क्रिप्शन का उपयोग करता है और इसे परिवर्तित नहीं किया जा सकता।',
     pdfPwdTitle: 'पासवर्ड दर्ज करें',
-    pdfPwdPrompt: 'यह PDF एन्क्रिप्टेड है। खोलने के लिए पासवर्ड दर्ज करें:',
+    pdfPwdPrompt: 'यह PDF एन्क्रिप्टेड है। खोलने के लिए पासवर्ड दर्ज करें।',
     pdfPwdRetryPrompt: 'पासवर्ड गलत है। कृपया फिर से प्रयास करें।',
     pdfPwdOk: 'ठीक है',
     pdfPwdVerifying: 'पासवर्ड सत्यापित किया जा रहा है…',
@@ -3876,6 +4242,7 @@ const tMain = createI18n({
     menuTabCloseRight: '關閉右側分頁',
     menuTabCloseAll: '關閉所有分頁',
     menuTabReopen: '重新開啟已關閉的分頁',
+    menuTabsNotShown: '未顯示的分頁',
     menuTabPin: '釘選標籤頁（不休眠）',
     menuTabUnpin: '取消釘選標籤頁',
     dlgAddFolderRoot: '將資料夾加入首頁',
@@ -3885,9 +4252,15 @@ const tMain = createI18n({
     watchdogWait: '繼續等待',
     watchdogClose: '關閉文件',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多個文件佔用資源過高',
+    watchdogSharedBody:
+      '{count} 個文件共用同一個渲染程序，已持續數分鐘佔用大量記憶體或 CPU（合計記憶體 {memory} MB，CPU {cpu}%）。可以繼續等待，或關閉其中任意一個（有未儲存的變更會先詢問是否儲存）。診斷資訊已記錄。', // public-hygiene: allow
+    watchdogCloseNamed: '關閉「{title}」',
     rendererGoneTitle: '文件意外停止',
     rendererGoneBody:
       '「{title}」意外關閉（{reason}）。非常大的文件可能需要比這台電腦剩餘更多的記憶體。可以重新開啟再試，或關閉它。診斷資訊已記錄。', // public-hygiene: allow
+    rendererGoneTaskLimit:
+      '「{title}」意外關閉（{reason}）。系統拒絕為 OneDesk 啟動新的執行緒，因為已達到工作數上限 {limit}。這個上限由系統或啟動 OneDesk 的程式設定（cgroup pids.max / systemd TasksMax），並不是記憶體不足。在調高上限或關閉其他文件之前，重新開啟仍會失敗。診斷資訊已記錄。', // public-hygiene: allow
     rendererGoneReopen: '重新開啟',
     errFolderRootUnusable: '無法讀取所選資料夾',
     menuFile: '檔案',
@@ -3900,6 +4273,7 @@ const tMain = createI18n({
     untitledDeck: '未命名簡報',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3929,6 +4303,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 簡報',
     filterMarkdown: '文字檔 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文件',
+    filterWhiteboard: '白板文件',
+    filterVisio: 'Visio 繪圖',
     filterPdf: 'PDF 文件',
     errBadArgs: '參數無效',
     errBadName: '檔案名稱不合法',
@@ -3972,7 +4348,7 @@ const tMain = createI18n({
     pdfDocxLocalEncryptedDetail: '此 PDF 已加密，未提供正確的密碼，無法轉換。',
     pdfDocxLocalUnsupportedEncDetail: '該檔案使用憑證加密或不支援的加密方式，無法轉換。',
     pdfPwdTitle: '輸入密碼',
-    pdfPwdPrompt: '此 PDF 已加密，請輸入開啟密碼：',
+    pdfPwdPrompt: '此 PDF 已加密，請輸入開啟密碼。',
     pdfPwdRetryPrompt: '密碼不正確，請重試。',
     pdfPwdOk: '確定',
     pdfPwdVerifying: '正在驗證密碼…',
@@ -3998,6 +4374,9 @@ let shellWindow: BrowserWindow | null = null
 /** Explorer "Open with" opt-in; created by registerHomeIpc, prompted at first run */
 let fileAssociationsService: FileAssociationsService | null = null
 let tabManager: TabManager | null = null
+/** the shell window's tab hover card (a click-through window of its own) */
+let tabHoverCard: TabHoverCard | null = null
+let boardInsertHost: InsertHost<BoardPicture> | undefined
 
 /**
  * New file from a folder view: the click remembers the folder per kind, the
@@ -4211,13 +4590,7 @@ function ensureFileIndexer(): FileIndexer | null {
   return fileIndexer
 }
 
-const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
-  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
-  xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-  pptx: ['pptx', 'ppt', 'odp', 'otp'],
-  md: ['md', 'markdown', 'txt', 'json'],
-  html: ['html', 'htm'],
-}
+const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = OPENABLE_FAMILIES
 
 /** one recursive watcher per tree root; follows the save-folder setting and the added folders */
 function ensureFolderWatchers(): void {
@@ -4545,7 +4918,7 @@ function createShellWindow(): void {
     // real filename (the localized untitled default + .docx etc.) once the first save lands
     (kind) =>
       kind === 'whiteboard'
-        ? WHITEBOARD_NAME
+        ? tm('untitledWhiteboard')
         : kind === 'help'
           ? tm('menuUserGuide')
           : kind === 'docs'
@@ -4561,6 +4934,14 @@ function createShellWindow(): void {
     () => currentUiScale,
   )
   tabManager = manager
+  // A Docs renderer reports its first painted frame; reveal the new tab only
+  // then so an OS file drop never flashes a blank white WebContentsView (#3457).
+  ipcMain.on('app:tab-ready', (event) => manager.revealReadyTab(event.sender.id))
+  const hoverCard = createTabHoverCard(win, () => tabStripHeight(currentUiScale))
+  tabHoverCard = hoverCard
+  win.once('closed', () => {
+    if (tabHoverCard === hoverCard) tabHoverCard = null
+  })
   manager.setClosedListener((closed) => recentlyClosed.push(closed))
   // dirty-dot refresh: every family's main module notifies on a mirror flip
   onTabDirtyChanged(refreshTabStrip)
@@ -4785,10 +5166,14 @@ function createShellWindow(): void {
       pendingRestoreRelease?.flush()
       // the close guard has already settled every unsaved tab, so the tabs left are the session
       if (restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH()))) {
+        // A new spreadsheet is in the import root until its first save. That file goes
+        // with the tab, and the next launch offers the recovery copy instead.
+        const importRoot = join(app.getPath('temp'), 'onedesk-imports')
+        const leftOut = [...excludedFolderPaths(), importRoot]
         try {
           writeAppSettings(APP_SETTINGS_PATH(), {
             [LAST_SESSION_DOCUMENTS_KEY]: [...new Set(manager.openFilePaths())].filter(
-              (p) => !isUnderExcludedFolder(p, excludedFolderPaths()),
+              (p) => !isUnderExcludedFolder(p, leftOut),
             ),
           })
         } catch (err) {
@@ -4814,33 +5199,7 @@ function createShellWindow(): void {
  * Single source of truth for the open-dialog filter. .doc/.dot and .ppt route
  * into the docs/slides import filters (converted copies).
  */
-const OPEN_DIALOG_EXTENSIONS = [
-  'docx',
-  'doc',
-  'dot',
-  'xlsx',
-  'xlsm',
-  'xls',
-  'csv',
-  'tsv',
-  'ods',
-  'ots',
-  'pptx',
-  'ppt',
-  'odt',
-  'hwpx',
-  'hwp',
-  'odp',
-  'otp',
-  'pdf',
-  'md',
-  'markdown',
-  'txt',
-  'json',
-  'html',
-  'htm',
-  'whiteboard',
-]
+const OPEN_DIALOG_EXTENSIONS = [...OPENABLE_EXTENSIONS]
 
 function notifyUnsupportedFile(filePath: string): void {
   const ext = extname(filePath).slice(1).toLowerCase() || basename(filePath)
@@ -4865,10 +5224,13 @@ function showAppWarning(message: string): void {
  * can host the drop target, so the shell must reveal itself after opening.
  */
 const droppedFilesDeps = (placement?: DocsDropPlacement) => ({
-  openDocumentPath: (path: string) => openDocumentPath(path, placement),
+  openDocumentPath: (path: string) => openDocumentPath(path, placement, false, true),
   revealShellWindow,
   showWarning: showAppWarning,
-  unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
+  unsupportedMessage: (exts: string[]) =>
+    unsupportedDropMessage(exts, legacyVisioMessage, (rest) =>
+      tm('errUnsupportedExt', { ext: rest.join(', ') }),
+    ),
 })
 
 function registerDroppedFilesIpc(): void {
@@ -4891,9 +5253,21 @@ function registerDroppedFilesIpc(): void {
 }
 
 /** the single router: extension decides which module owns the file; false = nothing opened */
+function openDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  background = false,
+  deferReveal = false,
+): boolean {
+  const opened = routeDocumentPath(filePath, placement, background, deferReveal)
+  if (opened) {
+    recordStarPromptDocOpen()
+    // extension only — never the file name or path
+    analytics.track('file_open', { ext: extname(filePath).slice(1).toLowerCase() })
+  }
+
 function openDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
-  const opened = routeDocumentPath(filePath, placement)
-  return opened
+  const opened = routeDocumentPath(filePath, placement)  return opened
 }
 
 /**
@@ -4921,17 +5295,31 @@ interface DocsDropPlacement {
   afterTabId: string
 }
 
-function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
+function routeDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  /** add the tab without showing it; an already open one stays where it is (onedesk#2990) */
+  background = false,
+  /** defer revealing a new Docs view until its renderer paints (OS drops, #3457) */
+  deferReveal = false,
+): boolean {
   if (!existsSync(filePath)) return false
-  // a detached editor window already shows this file — focus it, never a second copy
-  if (focusDetachedByPath(filePath)) return true
+  // a detached editor window already shows this file — focus it, never a second
+  // copy; a background open leaves that window where it is
+  if (background ? findDetachedTabByPath(filePath) !== undefined : focusDetachedByPath(filePath))
+    return true
   if (!tabManager) return false
   if (DOCX_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findDocsTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('docs', filePath)
     else {
-      const newTabId = tabManager.openDocsTab(filePath, placement)
+      const newTabId = tabManager.openDocsTab(filePath, {
+        ...placement,
+        deferReveal,
+      })
       // Advance only for new tabs so existing files keep their positions.
       if (placement) placement.afterTabId = newTabId
     }
@@ -4941,7 +5329,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSheetsTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('sheets', filePath)
     } else {
       tabManager.openSheetsTab(filePath)
       startQueuedWorkbookNudge()
@@ -4952,7 +5342,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSlidesTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('slides', filePath)
     } else {
       // For a new tab the path goes through the pending queue; the renderer consumes it after mounting
       tabManager.openSlidesTab(filePath)
@@ -4962,30 +5354,42 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
   if (PDF_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findPdfTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('pdf', filePath)
     else tabManager.openPdfTab(filePath)
     return true
   }
   if (TEXT_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findMarkdownTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('markdown', filePath)
     else tabManager.openMarkdownTab(filePath)
     return true
   }
   if (HTML_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findHtmlTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('html', filePath)
     else tabManager.openHtmlTab(filePath)
     return true
   }
   if (WHITEBOARD_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findWhiteboardTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('whiteboard', filePath)
     else tabManager.openWhiteboardTab(filePath)
     return true
+  }
+  if (LEGACY_VISIO_RE.test(filePath)) {
+    showAppWarning(legacyVisioMessage())
+    return false
   }
   notifyUnsupportedFile(filePath)
   return false
@@ -5394,6 +5798,89 @@ function registerHomeIpc(): void {
     )
   })
 
+  // Export the knowledge-base Ask conversations: one JSON, or every thread as
+  // a DeepSeek-style ZIP. Read directly from project-store so the full transcript
+  // is exported, not just the 200 messages the panel loads for display.
+  let kbExportStore: ProjectStore | null = null
+  ipcMain.handle(
+    'kb:export-chats',
+    async (event, raw: unknown): Promise<{ path: string; name: string } | null> => {
+      const req = (raw && typeof raw === 'object' ? raw : {}) as {
+        mode?: unknown
+        chatId?: unknown
+      }
+      const all = req.mode === 'all'
+      const chatId = typeof req.chatId === 'string' && req.chatId ? req.chatId : 'kb-ask'
+      kbExportStore ??= new ProjectStore(app.getPath('userData'))
+      const store = kbExportStore
+      store.ensureDefaultProject()
+      const metas = store
+        .listChats('default')
+        .filter((m) => m.chatId === 'kb-ask' || m.chatId.startsWith('kb-ask-'))
+      if (!metas.length) return null
+      const parent = BrowserWindow.fromWebContents(event.sender) ?? shellWindow
+      const exportedAt = new Date().toISOString()
+      const labelOf = (id: string, first?: string): string =>
+        (first ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || id
+
+      if (all) {
+        const conversations = metas.map((meta) => ({
+          chatId: meta.chatId,
+          title: labelOf(meta.chatId, meta.firstQuestion),
+          updatedAt: meta.updatedAt,
+          messages: store.loadChat('default', meta.chatId, 10_000),
+        }))
+        const picked = await showSaveDialogWithMemory(
+          dialog,
+          parent,
+          {
+            defaultPath: join(
+              defaultSaveDir(),
+              `onedesk-kb-conversations-${timestampStamp(exportedAt)}.zip`,
+            ),
+            filters: [{ name: 'ZIP', extensions: ['zip'] }],
+          },
+          defaultSaveDir,
+        )
+        if (picked.canceled || !picked.filePath) return null
+        const buffer = await buildConversationsZip({
+          projectId: 'default',
+          conversations,
+          exportedAt,
+        })
+        await atomicWriteFile(picked.filePath, buffer)
+        return { path: picked.filePath, name: basename(picked.filePath) }
+      }
+
+      const meta = metas.find((m) => m.chatId === chatId)
+      if (!meta) return null
+      const title = labelOf(meta.chatId, meta.firstQuestion)
+      const picked = await showSaveDialogWithMemory(
+        dialog,
+        parent,
+        {
+          defaultPath: join(defaultSaveDir(), `${safeExportBase(title, meta.chatId)}.json`),
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        },
+        defaultSaveDir,
+      )
+      if (picked.canceled || !picked.filePath) return null
+      const payload = buildConversationExport({
+        projectId: 'default',
+        chatId: meta.chatId,
+        title,
+        updatedAt: meta.updatedAt,
+        messages: store.loadChat('default', meta.chatId, 10_000),
+        exportedAt,
+      })
+      await atomicWriteFile(
+        picked.filePath,
+        Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, 'utf8'),
+      )
+      return { path: picked.filePath, name: basename(picked.filePath) }
+    },
+  )
+
   // Ask AI building files: the bundled CLI, confined to the conversation's
   // work directory, the save folder and the starred files' folders (home-cli.ts)
   const homeCliDeps: HomeCliDeps = {
@@ -5496,7 +5983,7 @@ function registerHomeIpc(): void {
     if (typeof path === 'string') toggleStarredFile(path)
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown, opts?: unknown) => {
     if (typeof path !== 'string' || !path || path.length > 4096) return 'refused'
     // Renderer-facing open channel: the path must be one the home UI can
     // legitimately show (folder tree, recents, starred, save folder), one
@@ -5513,12 +6000,29 @@ function registerHomeIpc(): void {
       !sharedPathGrants().has(event.sender.id, path)
     )
       return 'refused'
+    const requestedPage = parseOpenPage(opts)
     // no grant here: opening is its own authority, and a grant to the calling
     // view would let any view read anything beside a folder root or a recent
     // through files:read without ever opening it
-    const opened = openDocumentPath(path)
+    // "Stay on Home when opening a document" (onedesk#2990): a document opened from the
+    // Home page while Home is on screen is added as a tab without switching to it; an
+    // explicit deep-link page target overrides background mode so the PDF opens at that page.
+    const background =
+      requestedPage === undefined &&
+      stayOnHomeEnabled() &&
+      event.sender === shellWindow?.webContents &&
+      tabManager?.homeIsActive() === true
+    const opened = openDocumentPath(path, undefined, background)
     fileIndexer?.refresh()
-    if (opened) return undefined
+    if (opened) {
+      if (requestedPage !== undefined && PDF_RE.test(path)) {
+        const tab = tabManager?.findTabByPath(path) ?? findDetachedTabByPath(path)
+        if (tab && tab.kind === 'pdf') {
+          void gotoTabTarget(tab.webContents, { kind: 'page', page: requestedPage })
+        }
+      }
+      return undefined
+    }
     // only a path the view may open is told apart as missing
     return existsSync(path) ? 'refused' : 'missing'
   })
@@ -5530,16 +6034,14 @@ function registerHomeIpc(): void {
       title: tm('dlgOpenTitle'),
       filters: [
         { name: tm('filterSupported'), extensions: OPEN_DIALOG_EXTENSIONS },
-        { name: tm('filterWord'), extensions: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'] },
-        {
-          name: tm('filterExcel'),
-          extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-        },
-        { name: tm('filterPpt'), extensions: ['pptx', 'ppt', 'odp', 'otp'] },
-        { name: tm('filterPdf'), extensions: ['pdf'] },
-        { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
-        { name: tm('filterHtml'), extensions: ['html', 'htm'] },
-        { name: WHITEBOARD_NAME, extensions: ['whiteboard'] },
+        { name: tm('filterWord'), extensions: [...OPENABLE_FAMILIES.docx] },
+        { name: tm('filterExcel'), extensions: [...OPENABLE_FAMILIES.xlsx] },
+        { name: tm('filterPpt'), extensions: [...OPENABLE_FAMILIES.pptx] },
+        { name: tm('filterPdf'), extensions: [...OPENABLE_FAMILIES.pdf] },
+        { name: tm('filterMarkdown'), extensions: [...OPENABLE_FAMILIES.md] },
+        { name: tm('filterHtml'), extensions: [...OPENABLE_FAMILIES.html] },
+        { name: tm('filterWhiteboard'), extensions: ['board', 'whiteboard'] },
+        { name: tm('filterVisio'), extensions: [...VISIO_EXTENSIONS] },
       ],
       properties: ['openFile', 'multiSelections'],
     })
@@ -5598,6 +6100,13 @@ function registerHomeIpc(): void {
   // selection action is "unstar", not "remove from recents" — removeRecent
   // keeps existing files' stars on purpose, which made the Starred view's
   // bulk removal a no-op for anything still on disk
+  // "Star all files in this folder" (onedesk#3167): the documents the folder's table
+  // lists (its own files, not its subfolders'), so Ask AI can answer from them
+  ipcMain.handle(HOME_CHANNELS.starFolderFiles, (_event, dir: unknown): number => {
+    if (!insideRoot(dir)) return 0
+    return addStarredFiles(listFolder(dir, new Set()).files.map((file) => file.path))
+  })
+
   ipcMain.handle(HOME_CHANNELS.unstarPaths, (_event, paths: unknown) => {
     removeStarredFiles(stringPaths(paths))
   })
@@ -5726,6 +6235,11 @@ function registerHomeIpc(): void {
     }
   })
 
+  // the update card waits while the first-run guide is on screen
+  ipcMain.handle(HOME_CHANNELS.setOnboardingOnScreen, (_event, onScreen: unknown): void => {
+    holdUpdateWindow(onScreen === true)
+  })
+
   ipcMain.handle(HOME_CHANNELS.getTheme, (): UiTheme => currentTheme())
   // editor tabs ask via the app-wide channel (symmetric with app:get-language)
   ipcMain.handle('app:get-theme', (): UiTheme => currentTheme())
@@ -5841,6 +6355,13 @@ function registerHomeIpc(): void {
     writeAppSettings(APP_SETTINGS_PATH(), { tabSleepEnabled: on })
   })
 
+  ipcMain.handle(HOME_CHANNELS.getStayOnHome, () => stayOnHomeEnabled())
+  ipcMain.handle(HOME_CHANNELS.setStayOnHome, (_event, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    cachedStayOnHome = on
+    writeAppSettings(APP_SETTINGS_PATH(), { stayOnHomeWhenOpening: on })
+  })
+
   ipcMain.handle(HOME_CHANNELS.getRestoreLastSession, () =>
     restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH())),
   )
@@ -5949,6 +6470,7 @@ function registerHomeIpc(): void {
       openInNewDocs: 'openInNewDocs' in raw ? raw.openInNewDocs : prev.openInNewDocs,
       showAiSidebar: 'showAiSidebar' in raw ? raw.showAiSidebar : prev.showAiSidebar,
       showAiAskTrigger: 'showAiAskTrigger' in raw ? raw.showAiAskTrigger : prev.showAiAskTrigger,
+      replyStyle: 'replyStyle' in raw ? raw.replyStyle : prev.replyStyle,
     })
     if (sameAiPanelPrefs(next, prev)) return prev
     cachedAiPanelPrefs = next
@@ -5960,6 +6482,7 @@ function registerHomeIpc(): void {
       aiPanelOpenInNewDocs: next.openInNewDocs,
       aiPanelShowSidebar: next.showAiSidebar,
       aiPanelShowAskTrigger: next.showAiAskTrigger,
+      aiPanelReplyStyle: next.replyStyle,
     })
     for (const wc of webContents.getAllWebContents()) wc.send('app:ai-panel-prefs-changed', next)
     return next
@@ -6249,6 +6772,7 @@ interface MenuIconSet {
   pdf: NativeImage
   md: NativeImage
   html: NativeImage
+  whiteboard: NativeImage
   home: NativeImage
 }
 let menuIconCache: MenuIconSet | null = null
@@ -6260,6 +6784,7 @@ function menuIcons(): MenuIconSet {
     pdf: loadMenuIcon(menuPdfIcon1x, menuPdfIcon2x),
     md: loadMenuIcon(menuMdIcon1x, menuMdIcon2x),
     html: loadMenuIcon(menuHtmlIcon1x, menuHtmlIcon2x),
+    whiteboard: loadMenuIcon(menuWhiteboardIcon1x, menuWhiteboardIcon2x),
     home: loadMenuIcon(menuHomeIcon1x, menuHomeIcon2x),
   }
   return menuIconCache
@@ -6273,7 +6798,7 @@ const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   pdf: 'pdf',
   markdown: 'md',
   html: 'html',
-  whiteboard: 'home',
+  whiteboard: 'whiteboard',
   help: 'home',
 }
 
@@ -6521,25 +7046,57 @@ function registerTabsIpc(): void {
       ...(typeof x === 'number' && typeof y === 'number'
         ? { x: Math.round(x), y: Math.round(y) }
         : {}),
+      // the button that opened it took focus into the tab strip
+      callback: () => tabManager?.focusActiveView(),
     })
   })
-  ipcMain.handle(TABS_CHANNELS.showMenu, (_event, x: unknown, y: unknown) => {
+  ipcMain.handle(TABS_CHANNELS.showMenu, (_event, x: unknown, y: unknown, ids: unknown) => {
     if (!tabManager || !shellWindow) return
-    const menu = Menu.buildFromTemplate(
-      tabManager.list().map((tab) => ({
-        label: tab.title,
-        type: 'checkbox' as const,
-        checked: tab.active,
-        icon: menuIcons()[TAB_MENU_ICON[tab.kind]],
-        click: () => tabManager?.activateTab(tab.id),
-      })),
-    )
+    // the tabs the strip has collapsed come first, then the ones still on it
+    const groups = tabListGroups(tabManager.list(), parseCollapsedIds(ids))
+    const item = (entry: TabListEntry): MenuItemConstructorOptions => ({
+      label: entry.label,
+      type: 'checkbox',
+      checked: entry.checked,
+      icon: menuIcons()[TAB_MENU_ICON[entry.kind]],
+      click: () => tabManager?.activateTab(entry.id),
+    })
+    const menu = Menu.buildFromTemplate([
+      // a heading says what the first group is; enabled:false so pre-Sonoma
+      // macOS / Windows (no 'header' support) degrade to an inert label
+      ...(groups.collapsed.length > 0
+        ? [{ label: tm('menuTabsNotShown'), type: 'header' as const, enabled: false }]
+        : []),
+      ...groups.collapsed.map(item),
+      ...(groups.collapsed.length > 0 ? [{ type: 'separator' as const }] : []),
+      ...groups.shown.map(item),
+    ])
     menu.popup({
       window: shellWindow,
       ...(typeof x === 'number' && typeof y === 'number'
         ? { x: Math.round(x), y: Math.round(y) }
         : {}),
     })
+  })
+  // a tab's hover card; null (or anything that is not a request) takes it down
+  ipcMain.on(TABS_CHANNELS.hoverCard, (event, payload: unknown) => {
+    if (!shellWindow || shellWindow.isDestroyed() || event.sender !== shellWindow.webContents)
+      return
+    const request = parseHoverCardRequest(payload)
+    const tab = request && tabManager?.list().find((entry) => entry.id === request.id)
+    if (!request || !tab) {
+      tabHoverCard?.hide()
+      return
+    }
+    tabHoverCard?.show(
+      {
+        title: tab.title,
+        // only where another open tab has the same name
+        folder: tabFolderLabels(tabManager?.list() ?? []).get(tab.id),
+        lang: htmlLang(currentLang()),
+      },
+      request,
+    )
   })
   ipcMain.handle(TABS_CHANNELS.detach, (_event, id: unknown) => {
     if (typeof id !== 'string' || !tabManager?.canDetachTab(id)) return
@@ -6617,7 +7174,11 @@ function registerTabsIpc(): void {
         icon: menuIcons().html,
         click: () => newHtmlTab(),
       },
-      { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
+      {
+        label: WHITEBOARD_NAME,
+        icon: menuIcons().whiteboard,
+        click: () => newWhiteboardTab(),
+      },
       {
         label: tm('menuNewPdf'),
         icon: menuIcons().pdf,
@@ -6706,7 +7267,13 @@ function buildHomeMenu(whiteboard = false): void {
               },
             ]
           : []),
-        { role: 'close', label: tm('menuClose') },
+        whiteboard
+          ? {
+              label: tm('menuClose'),
+              accelerator: 'CmdOrCtrl+W',
+              click: () => closeFocusedEditor(),
+            }
+          : { role: 'close', label: tm('menuClose') },
         { type: 'separator' },
         settingsMenuItem(labels),
       ],
@@ -6864,6 +7431,13 @@ function buildMarkdownMenu(): void {
             if (tab) void requestMarkdownSave(tab.webContents, 'saveAs')
           },
         },
+        {
+          label: labels.nameWithAi,
+          click: () => {
+            const tab = activeMarkdownTarget()
+            if (tab) sendMarkdownNameWithAiRequest(tab.webContents)
+          },
+        },
         { type: 'separator' },
         {
           label: tm('menuExportDocx'),
@@ -6971,6 +7545,13 @@ function buildHtmlMenu(): void {
             if (tab) void requestHtmlSave(tab.webContents, 'saveAs')
           },
         },
+        {
+          label: labels.nameWithAi,
+          click: () => {
+            const tab = activeHtmlTarget()
+            if (tab) sendHtmlNameWithAiRequest(tab.webContents)
+          },
+        },
         { type: 'separator' },
         {
           label: tm('menuExportDocx'),
@@ -7052,9 +7633,10 @@ async function savePdfAs(tab = activePdfTarget()): Promise<void> {
     })
     const target = pdfSaveAsTarget(picked, tab.filePath)
     if (!target) return
-    if (pdfIsDirty(tab.webContents.id)) {
+    if (pdfIsDirty(tab.webContents.id) || pdfCarriesOldVersions(tab.filePath)) {
       // Renderer applies its pending edits onto the source bytes; the pdf main
-      // process writes the result to the picked path only
+      // process writes the result to the picked path only, without the versions
+      // that earlier saves replaced
       if (!(await requestPdfSaveAs(tab.webContents, target))) return
     } else {
       // No pending edits → a byte-identical copy
@@ -7733,12 +8315,26 @@ app.whenReady().then(async () => {
   ensureConfigMirrorSeeded(app.getPath('userData'))
   configureWhiteboard({
     preloadPath: join(WHITEBOARD_OUT, 'preload', 'index.js'),
-    rendererFile: join(WHITEBOARD_OUT, 'renderer', 'index.html'),
     rendererUrl: process.env.WHITEBOARD_RENDERER_URL,
     language: currentLang,
     theme: currentTheme,
     aiModelSettings: true,
+    generatePicture: async (prompt, aspect) => {
+      const made = await generateImageTool(join(app.getPath('userData'), 'ai-settings.json'), {
+        prompt,
+        aspectRatio: aspect,
+      })
+      const image = made.url ? await fetchRemoteImage(made.url) : null
+      if (!image?.ok) throw new Error(made.error ?? 'The generated image could not be fetched.')
+      return readBodyCapped(image, MAX_GENERATED_IMAGE_BYTES)
+    },
+    insertPicture: async (wc, target, picture) => {
+      if (!boardInsertHost) throw new Error('OneDesk is not ready')
+      await insertIntoLatestTab(boardInsertHost, target, picture)
+      if (detachedWindowForWebContents(wc.id)) revealShellWindow()
+    },
     defaultDir: defaultSaveDir,
+    recoveryDir: () => join(app.getPath('userData'), 'whiteboard-autosave'),
     saved: (wc, path) => {
       tabManager?.setTabFileFor(wc.id, path)
       detachedSetFileFor(wc.id, path)
@@ -7770,6 +8366,7 @@ app.whenReady().then(async () => {
     pdf: join(PDF_OUT, 'renderer'),
     markdown: join(MARKDOWN_OUT, 'renderer'),
     html: join(HTML_OUT, 'renderer'),
+    whiteboard: join(WHITEBOARD_OUT, 'renderer'),
     // the manual shares the shell's own renderer bundle (help mode)
     help: join(__dirname, '../renderer'),
   })
@@ -7846,7 +8443,6 @@ app.whenReady().then(async () => {
   }
 
   proxyBootstrap = installMainProcessProxy()
-  app.setAccessibilitySupportEnabled(true)
   // Settle the shared uiLang from saved settings BEFORE any tab renderer can
   // ask 'app:get-language': the editor handlers return the i18n module's
   // mutable lang, whose 'zh' default otherwise wins the race for whichever
@@ -7863,6 +8459,8 @@ app.whenReady().then(async () => {
       process.env,
     ),
   )
+  analytics.track('app_launch')
+  if (voiceControlEnabled()) analytics.track('voice_control_on')
   startSheetsCaptureServer()
   // Register the docs renderer bridge listeners before the MCP server can take
   // a visible-editing request.
@@ -7885,11 +8483,49 @@ app.whenReady().then(async () => {
       if (tabManager) abandonBlankTabForMcp(tabManager.slidesTabs(), wcId)
     },
   })
+  const insertTabs = (kind: 'docs' | 'slides') =>
+    (kind === 'docs' ? tabManager?.docsTabs() : tabManager?.slidesTabs()) ?? []
+  boardInsertHost = {
+    latestTab: (kind) => tabManager?.latestLiveTab(kind)?.webContents.id,
+    openBlankTab: (kind) =>
+      kind === 'docs' ? mcpDocsControl.openBlankTab() : mcpSlidesControl.openBlankTab(),
+    abandonBlankTab: (kind, wcId) => void abandonBlankTabForMcp(insertTabs(kind), wcId),
+    insert: async (kind, wcId, picture) => {
+      if (kind === 'slides') {
+        const { base64, width, height } = picture
+        return insertPictureInTab(wcId, { base64, width, height })
+      }
+      await mcpDocsControl.runCommand(wcId, 'insert_picture_at_selection', {
+        dataUrl: picture.dataUrl,
+      })
+    },
+    reveal: (kind, wcId) => {
+      const tab = insertTabs(kind).find((t) => t.webContents.id === wcId)
+      if (tab) tabManager?.activateTab(tab.id)
+    },
+  }
   const mcpSheetsControl = createSheetsControl({
     openBlankTab: () => openBlankSheetsTabForMcp(),
     authorizeSave: authorizeMcpSheetWrite,
     abandonBlankTab: (wcId) => abandonBlankSheetsTabForMcp(wcId),
   })
+  const mcpWhiteboardControl = createWhiteboardControl()
+  const mcpOpenTargets: OpenTargetDeps = {
+    list: async () => {
+      const tabs = tabManager ? await tabManager.openDocuments() : []
+      return [...tabs, ...(await detachedOpenDocuments())]
+    },
+    webContentsFor: (tabId) =>
+      tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
+    // an agent editing a background tab would otherwise work where nobody can
+    // see it: switch to that tab and bring its window forward first
+    activate: (tabId) => {
+      if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
+    },
+    revealWindow: (tabId) => {
+      if (!isDetachedTabId(tabId)) revealShellWindow()
+    },
+  }
   configureMcpRuntime({
     version: app.getVersion(),
     defaultSaveDir: () => defaultSaveDir(),
@@ -7913,6 +8549,7 @@ app.whenReady().then(async () => {
       sheets: mcpSheetsControl,
       slides: mcpSlidesControl,
       slidesDiscard: discardSlidesRecovery,
+      sheetsDiscard: discardSheetsRecovery,
       markdown: {
         read: markdownReadText,
         save: markdownSaveToPath,
@@ -7923,6 +8560,11 @@ app.whenReady().then(async () => {
         save: htmlSaveToPath,
         discard: htmlDiscardPendingAssets,
       },
+      whiteboard: {
+        read: async (contents) => boardReadout(await whiteboardPage(contents)),
+        save: saveWhiteboardTo,
+        discard: discardWhiteboardRecovery,
+      },
     }),
     // the headless create_*/read_* tools delegate to the bundled onedesk CLI
     // (the same engines, no second implementation); it runs on the app's own
@@ -7930,22 +8572,9 @@ app.whenReady().then(async () => {
     cliRunner: bundledCliRunner(),
     // lets the content tools take a `document` argument (tab id or path) and edit
     // a tab the *user* has open, with no create_session involved
-    resolveTarget: createOpenTargetResolver({
-      list: async () => {
-        const tabs = tabManager ? await tabManager.openDocuments() : []
-        return [...tabs, ...(await detachedOpenDocuments())]
-      },
-      webContentsFor: (tabId) =>
-        tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
-      // an agent editing a background tab would otherwise work where nobody can
-      // see it: switch to that tab and bring its window forward first
-      activate: (tabId) => {
-        if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
-      },
-      revealWindow: (tabId) => {
-        if (!isDetachedTabId(tabId)) revealShellWindow()
-      },
-    }),
+    resolveTarget: createOpenTargetResolver(mcpOpenTargets),
+    whiteboardControl: mcpWhiteboardControl,
+    resolveWhiteboardTarget: createWhiteboardTargetResolver(mcpOpenTargets),
     logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
   })
   void startMcpFromSettings(currentMcpSettings()).catch((error) => {
@@ -7955,6 +8584,48 @@ app.whenReady().then(async () => {
   installUiScale()
   installTabKeys()
   createShellWindow()
+  installVoiceControl({
+    tools: buildInProcessTools,
+    documents: async () => (tabManager ? await tabManager.openDocuments() : []),
+    cli: {
+      executable: process.execPath,
+      entry: app.isPackaged
+        ? join(process.resourcesPath, 'cli', 'onedesk.cjs')
+        : join(APPS_ROOT, '..', 'packages', 'cli', 'dist', 'onedesk.cjs'),
+    },
+    parentWindow: () => shellWindow,
+    tabContents: (id) => tabManager?.webContentsForTab(id),
+    activeTab: () => {
+      const tab = tabManager?.list().find((entry) => entry.active)
+      return tab && tab.kind !== 'home' && tab.kind !== 'help' ? tab : null
+    },
+    showTab: (id) => tabManager?.activateTab(id),
+    showHome: () => tabManager?.openHomeTab(),
+    closeTabs: async (ids) => {
+      if (tabManager) await closeTabsInOrder(tabManager, ids)
+    },
+    reopenClosed: () => recentlyClosed.reopenNext(openDocumentPath, existsSync),
+    showWindow: () => {
+      if (!shellWindow || shellWindow.isDestroyed()) return
+      if (shellWindow.isMinimized()) shellWindow.restore()
+      shellWindow.show()
+      shellWindow.moveTop()
+      app.focus({ steal: true })
+    },
+    newTab: (kind) =>
+      ({
+        pdf: newPdfTab,
+        markdown: newMarkdownTab,
+        html: newHtmlTab,
+        whiteboard: newWhiteboardTab,
+      })[kind](),
+    enabled: voiceControlEnabled,
+    setEnabled: (on) => {
+      const turnedOn = on && !voiceControlEnabled()
+      writeAppSetting(APP_SETTINGS_PATH(), 'voiceControlEnabled', on)
+      if (turnedOn) analytics.track('voice_control_on')
+    },
+  })
   // deferred to ready: labels need currentLang(), which reads app.getLocale()
   installBackToHomeItems()
   installDockMenu()
@@ -7966,6 +8637,16 @@ app.whenReady().then(async () => {
     currentUpdateChannel(),
     autoUpdateCheckEnabled,
     silentInstallUpdateEnabled,
+    {
+      read: () => {
+        const saved = readAppSettings(APP_SETTINGS_PATH()).dismissedUpdate as
+          { version?: unknown; at?: unknown } | undefined
+        return typeof saved?.version === 'string' && typeof saved.at === 'number'
+          ? { version: saved.version, at: saved.at }
+          : null
+      },
+      write: (dismissedUpdate) => writeAppSettings(APP_SETTINGS_PATH(), { dismissedUpdate }),
+    },
   )
   // resource watchdog: a renderer that stays hot for minutes gets diagnostics
   // recorded and the user an offer to close the document (headless exports
@@ -7983,13 +8664,43 @@ app.whenReady().then(async () => {
     })
     // a document renderer that dies leaves a blank tab: say so, record what is
     // known, and offer to reopen the file or close the tab
+    const taskLimitProbe = createTaskLimitProbe({
+      platform: process.platform,
+      readFile: (path) => readFileSync(path, 'utf8'),
+      childPids: () =>
+        app
+          .getAppMetrics()
+          .map((m) => m.pid)
+          .filter((pid) => pid !== process.pid),
+    })
+    const taskLimit = (): ReturnType<typeof taskLimitProbe.check> => {
+      const hit = taskLimitProbe.check()
+      if (hit?.fresh)
+        console.warn(
+          `[shell] task limit reached: pids.max ${hit.limit}, pids.current ${hit.current}, ` +
+            `${hit.refused} refused, in ${hit.cgroup}. The system refuses new threads and ` +
+            'processes for the app until the limit is raised (cgroup pids.max / systemd TasksMax).',
+        )
+      return hit
+    }
+    // The refusal counters only tell anything against a recent reading: one taken
+    // long ago would blame this loss for a refusal from any time since, of this
+    // app or of a neighbour under the same limit.
+    taskLimitProbe.sample()
+    if (process.platform === 'linux')
+      setInterval(() => taskLimitProbe.sample(), TASK_LIMIT_SAMPLE_MS).unref()
+    app.on('child-process-gone', (_event, details) => {
+      if (isUnexpectedGone(details.reason)) taskLimit()
+    })
     app.on('render-process-gone', (_event, wc, details) => {
       void handleRendererGone(wc.id, details, {
-        describe: (id) => tabManager?.describeWebContents(id) ?? null,
+        taskLimit,
+        describe: (id) => tabManager?.describeWebContents(id) ?? describeDetachedWebContents(id),
         record: (name, data) =>
           writeFile(join(app.getPath('userData'), name), JSON.stringify(data, null, 2)),
         ask: async (options) => {
-          const parent = shellWindow && !shellWindow.isDestroyed() ? shellWindow : null
+          const host = detachedWindowForWebContents(wc.id) ?? shellWindow
+          const parent = host && !host.isDestroyed() ? host : null
           const box = { type: 'warning' as const, ...options }
           const { response } = parent
             ? await dialog.showMessageBox(parent, box)
@@ -7999,7 +8710,8 @@ app.whenReady().then(async () => {
         // the renderer is gone: there is nothing left to ask about unsaved changes
         closeTab: (id) => {
           const tabId = tabManager?.tabIdForWebContents(id)
-          if (tabId) tabManager?.closeTabWithoutPrompt(tabId)
+          if (tabId) tabManager?.closeDeadTab(tabId)
+          else closeDetachedForWebContents(id)
         },
         reopen: (filePath) => {
           openDocumentPath(filePath)

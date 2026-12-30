@@ -4,51 +4,36 @@ import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import {
   Dropdown,
+  RibbonAiButton,
   RibbonCollapseButton,
+  RibbonEdgeScroll,
   RibbonExpandButton,
   useDismissablePopover,
   useRibbonCollapse,
 } from '@onedesk/ui'
+import { RibbonGroup } from '@onedesk/ui/ribbon-group'
+import { RIBBON_GROUP_LABELS } from '@onedesk/ui/ribbon-group-labels'
 import { useI18n } from '../i18n/locale'
-import { MARKDOWN_THEME_IDS, type MarkdownTheme } from '../../shared/markdown-theme'
+import {
+  MARKDOWN_THEME_IDS,
+  type BuiltinMarkdownTheme,
+  type MarkdownTheme,
+  type UserMarkdownThemeInfo,
+} from '../../shared/markdown-theme'
 import type { MarkdownPageSize } from '../../shared/markdown-page'
 import type { StringKey } from '../i18n/locale'
 import { OneDeskMark } from '../ai/AiPanel'
 import { uiOp, type BlockType, type ListKind, type StylableMark } from '../editor/ops'
-import {
-  IconBullets,
-  IconHr,
-  IconInlineCode,
-  IconLink,
-  IconNumbered,
-  IconOutlineView,
-  IconPicture,
-  IconCloudUpload,
-  IconProperties,
-  IconRedo,
-  IconSave,
-  IconSearch,
-  IconEyeOff,
-  IconSourceCode,
-  IconBacklinks,
-  IconBlockLink,
-  IconTag,
-  IconGraph,
-  IconSpellcheck,
-  IconTable,
-  IconTaskList,
-  IconUndo,
-  IconPalette,
-} from './icons'
+import { installRibbonFit } from './ribbon-fit'
+import { IconCaret, IconCheck, IconRedo, IconSave, IconUndo } from './icons'
+import { DocsIcon, FL_STACK, MdFluentIcon, MdIcon } from './md-ribbon-icons'
+import { shortcutTip, MD_KEYS } from './md-shortcuts'
 
 interface Props {
   editor: Editor | null
   disabled: boolean
   dirty: boolean
   onSave: () => void
-  onSaveAs: () => void
-  /** Ask the model for a name, then open Save As with it prefilled */
-  onNameWithAi: () => void
   onFind: () => void
   autoSave: boolean
   onToggleAutoSave: (on: boolean) => void
@@ -75,6 +60,9 @@ interface Props {
   onToggleSpellcheck: () => void
   mdTheme: MarkdownTheme
   onMarkdownTheme: (theme: MarkdownTheme) => void
+  /** themes from CSS files in the themes folder (onedesk#3170) */
+  userThemes?: UserMarkdownThemeInfo[]
+  onOpenThemesFolder?: () => void
   mdPageSize: MarkdownPageSize
   onMarkdownPageSize: (size: MarkdownPageSize) => void
   aiOpen: boolean
@@ -124,11 +112,16 @@ const toggleStyle = (editor: Editor | null, style: StylableMark) =>
 const toggleList = (editor: Editor | null, list: ListKind) =>
   editor && uiOp(editor, { op: 'toggleList', target: 'selection', list })
 
-/** doc + sparkle / pen + sparkle / lines + sparkle, same glyphs as the docs ribbon */
+/** the swatch Docs' Highlight glyph carries: Word's default yellow (a document colour) */
+const HIGHLIGHT_SWATCH = '#ffff00'
+
+/** doc + sparkle / pen + sparkle / lines + sparkle / map: the Docs AI menu's own glyphs */
 function AiFeatureIcon({ kind }: { kind: 'summarize' | 'polish' | 'tidy' | 'mindmap' }) {
   return (
     <svg
       viewBox="0 0 24 24"
+      width="16"
+      height="16"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
@@ -138,7 +131,7 @@ function AiFeatureIcon({ kind }: { kind: 'summarize' | 'polish' | 'tidy' | 'mind
     >
       {kind === 'summarize' && (
         <>
-          <path d="M13.875 21H6.5C5.39543 21 4.5 20.1046 4.5 19V5C4.5 3.89543 5.39543 3 6.5 3H17.5C18.6046 3 19.5 3.89543 19.5 5V13" />
+          <path d="M13.88 21H12H6A1.5 1.5 0 0 1 4.5 19.5V4.5A1.5 1.5 0 0 1 6 3H18A1.5 1.5 0 0 1 19.5 4.5V9V12V13" />
           <path d="M8 7H16" />
           <path d="M8 10.2H14" />
           <path d="M8 13.4H12" />
@@ -167,14 +160,27 @@ function AiFeatureIcon({ kind }: { kind: 'summarize' | 'polish' | 'tidy' | 'mind
           <path d="M8.5 12h3.5M12 12V6.5h3.5M12 12v5.5h3.5" />
         </>
       )}
-      {kind !== 'polish' && (
+      {kind !== 'polish' && kind !== 'mindmap' && (
         <path d="M17 14L17.2579 14.697C17.5961 15.611 17.7652 16.068 18.0986 16.4014C18.432 16.7348 18.889 16.9039 19.803 17.2421L20.5 17.5L19.803 17.7579C18.889 18.0961 18.432 18.2652 18.0986 18.5986C17.7652 18.932 17.5961 19.389 17.2579 20.303L17 21L16.7421 20.303C16.4039 19.389 16.2348 18.932 15.9014 18.5986C15.568 18.2652 15.111 18.0961 14.197 17.7579L13.5 17.5L14.197 17.2421C15.111 16.9039 15.568 16.7348 15.9014 16.4014C16.2348 16.068 16.4039 15.611 16.7421 14.697L17 14Z" />
       )}
     </svg>
   )
 }
 
-const MARKDOWN_THEME_LABELS: Record<Exclude<MarkdownTheme, 'default'>, string> = {
+/**
+ * The current item's check in a ribbon menu: Docs' menu check (its icon
+ * library's IconCheck) standing in the leading slot, where Docs' font name and
+ * size menus put theirs, so the labels stay aligned whichever item is checked.
+ */
+function MenuCheck() {
+  return (
+    <span className="md-theme-check" aria-hidden="true">
+      <IconCheck size={14} />
+    </span>
+  )
+}
+
+const MARKDOWN_THEME_LABELS: Record<Exclude<BuiltinMarkdownTheme, 'default'>, string> = {
   'notion-light': 'Notion Light',
   'notion-dark': 'Notion Dark',
   'drake-dark': 'Drake Dark',
@@ -190,10 +196,14 @@ function ThemePicker({
   mdTheme,
   disabled,
   onPick,
+  userThemes = [],
+  onOpenFolder,
 }: {
   mdTheme: MarkdownTheme
   disabled?: boolean
   onPick: (theme: MarkdownTheme) => void
+  userThemes?: UserMarkdownThemeInfo[]
+  onOpenFolder?: () => void
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -202,19 +212,24 @@ function ThemePicker({
     inside: () => [wrapRef.current],
   })
   return (
-    <div className="md-theme-wrap" ref={wrapRef}>
-      <IconBtn
+    <div className="md-theme-wrap" data-fit-row ref={wrapRef}>
+      <BigBtn
         title={t('mdThemeTitle')}
+        label={t('mdThemeTitle')}
         active={open}
         disabled={disabled}
+        menu
         onClick={() => setOpen((v) => !v)}
       >
-        <IconPalette size={18} />
-      </IconBtn>
+        <DocsIcon name="designThemes" />
+      </BigBtn>
       {open && (
         <div className="md-theme-menu" role="menu" aria-label={t('mdThemeTitle')}>
           {(
-            ['default', ...MARKDOWN_THEME_IDS.filter((id) => id !== 'default')] as MarkdownTheme[]
+            [
+              'default',
+              ...MARKDOWN_THEME_IDS.filter((id) => id !== 'default'),
+            ] as BuiltinMarkdownTheme[]
           ).map((id) => (
             <button
               key={id}
@@ -227,10 +242,47 @@ function ThemePicker({
                 if (id !== mdTheme) onPick(id)
               }}
             >
+              {mdTheme === id && <MenuCheck />}
               {id === 'default' ? t('mdThemeDefault') : MARKDOWN_THEME_LABELS[id]}
-              {mdTheme === id && <span className="md-theme-check">✓</span>}
             </button>
           ))}
+          {userThemes.length > 0 && (
+            <div className="md-theme-section" role="presentation">
+              {t('mdThemeUserSection')}
+            </div>
+          )}
+          {userThemes.map((theme) => (
+            <button
+              key={theme.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={mdTheme === theme.id}
+              className={`md-theme-item${mdTheme === theme.id ? ' on' : ''}`}
+              onClick={() => {
+                setOpen(false)
+                if (theme.id !== mdTheme) onPick(theme.id)
+              }}
+            >
+              {mdTheme === theme.id && <MenuCheck />}
+              {theme.name}
+            </button>
+          ))}
+          {onOpenFolder && (
+            <>
+              <div className="md-theme-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="md-theme-action"
+                onClick={() => {
+                  setOpen(false)
+                  onOpenFolder()
+                }}
+              >
+                {t('mdThemeOpenFolder')}
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -262,15 +314,17 @@ function PageSizePicker({
     { id: 'letter-landscape', label: `Letter · ${t('mdPageSizeLandscape')}` },
   ]
   return (
-    <div className="md-theme-wrap" ref={wrapRef}>
-      <IconBtn
+    <div className="md-theme-wrap" data-fit-row ref={wrapRef}>
+      <BigBtn
         title={t('mdPageSizeTitle')}
+        label={t('mdPageSizeTitle')}
         active={open}
         disabled={disabled}
+        menu
         onClick={() => setOpen((v) => !v)}
       >
-        <IconProperties size={18} />
-      </IconBtn>
+        <DocsIcon name="layoutSize" />
+      </BigBtn>
       {open && (
         <div className="md-theme-menu" role="menu" aria-label={t('mdPageSizeTitle')}>
           {items.map(({ id, label }) => (
@@ -285,8 +339,8 @@ function PageSizePicker({
                 if (id !== mdPageSize) onPick(id)
               }}
             >
+              {mdPageSize === id && <MenuCheck />}
               {label}
-              {mdPageSize === id && <span className="md-theme-check">✓</span>}
             </button>
           ))}
         </div>
@@ -295,14 +349,21 @@ function PageSizePicker({
   )
 }
 
+/**
+ * A small icon button on the two format rows: Docs' `.rb-icon` form, a 24 x 22
+ * plate round an 18-20px glyph. `aria-label` stays the bare name (tests and
+ * screen readers look it up), the hover tip adds the shortcut, as in Word.
+ */
 function IconBtn({
   title,
+  tip,
   active,
   disabled,
   onClick,
   children,
 }: {
   title: string
+  tip?: string
   active?: boolean
   disabled?: boolean
   onClick: () => void
@@ -311,9 +372,10 @@ function IconBtn({
   return (
     <button
       type="button"
-      className={`rb-btn${active ? ' active' : ''}`}
-      data-tip={title}
+      className={`rb-btn rb-icon${active ? ' active' : ''}`}
+      data-tip={tip ?? title}
       aria-label={title}
+      aria-pressed={active}
       disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
@@ -323,13 +385,188 @@ function IconBtn({
   )
 }
 
+/**
+ * A big button: the 32px glyph on its plate, the caption under it, on the
+ * suite's two lines. `menu` marks one that opens a menu: Word's ⌄ stands
+ * beside the glyph, on the same plate, and the button says it has a popup.
+ */
+function BigBtn({
+  title,
+  tip,
+  label,
+  active,
+  disabled,
+  menu,
+  row,
+  onClick,
+  children,
+}: {
+  title: string
+  /** the hover tip when it says more than the name (the name with its key) */
+  tip?: string
+  label: string
+  active?: boolean
+  disabled?: boolean
+  menu?: boolean
+  /** becomes a small row when the band runs short of room */
+  row?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      data-fit-row={row ? '' : undefined}
+      className={`rb-big${active ? ' active' : ''}`}
+      data-tip={tip ?? title}
+      aria-label={title}
+      aria-haspopup={menu ? 'menu' : undefined}
+      aria-expanded={menu ? !!active : undefined}
+      aria-pressed={!menu && active !== undefined ? active : undefined}
+      disabled={disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+    >
+      <span className="rb-big-icon">
+        {children}
+        {menu && <IconCaret />}
+      </span>
+      <span>{label}</span>
+    </button>
+  )
+}
+
+/**
+ * A small button with its name beside the 16px glyph, stacked two or three to
+ * a column: the form the Docs, Sheets and Slides ribbons give secondary
+ * commands. A switch (`active` given) is Word's grey pressed plate when on.
+ */
+function SmallBtn({
+  title,
+  tip,
+  label,
+  active,
+  disabled,
+  onClick,
+  children,
+}: {
+  title: string
+  /** the hover tip when it says more than the name (the name with its key) */
+  tip?: string
+  label: string
+  active?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      className={`rb-small${active ? ' active' : ''}`}
+      data-tip={tip ?? title}
+      aria-label={title}
+      aria-pressed={active}
+      disabled={disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+    >
+      {children}
+      <span className="rb-small-label">{label}</span>
+    </button>
+  )
+}
+
+/**
+ * OneDesk AI as one split button, as on the Docs ribbon (Home ▸ OneDesk AI):
+ * the glyph half opens and closes the panel, the ⌄ lists the one-click AI
+ * actions. Those need text to work on, so they stay greyed out on an empty
+ * document and wherever the block editor is not the one being edited.
+ */
+function AiSplit({
+  aiOpen,
+  disabled,
+  presetsOff,
+  onToggleAi,
+  presets,
+}: {
+  aiOpen: boolean
+  disabled: boolean
+  presetsOff: boolean
+  onToggleAi: () => void
+  presets: ReadonlyArray<{
+    kind: 'summarize' | 'polish' | 'tidy' | 'mindmap'
+    label: string
+    run: () => void
+  }>
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  useDismissablePopover(open, () => setOpen(false), {
+    inside: () => [wrapRef.current],
+  })
+  return (
+    <div className="rb-split-wrap rb-big-split rb-ai-split" ref={wrapRef}>
+      <button
+        type="button"
+        className={`rb-big ai-entry${aiOpen ? ' active' : ''}`}
+        data-tip={t('aiOpenAssistant')}
+        disabled={disabled}
+        onMouseDown={(e) => e.preventDefault()}
+        // inside the menu's own wrapper, where a click does not dismiss the
+        // menu: close it here, or it stays open over the panel
+        onClick={() => {
+          setOpen(false)
+          onToggleAi()
+        }}
+      >
+        <span className="rb-big-icon">
+          <OneDeskMark size={26} />
+        </span>
+        <span>OneDesk</span>
+      </button>
+      <button
+        type="button"
+        className={`rb-big-split-caret${open ? ' active' : ''}`}
+        aria-label="OneDesk"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <IconCaret />
+      </button>
+      {open && (
+        <div className="rb-drop-menu md-ai-menu" role="menu" aria-label="OneDesk">
+          {presets.map((p) => (
+            <button
+              key={p.kind}
+              type="button"
+              role="menuitem"
+              className="md-ai-menu-item"
+              disabled={presetsOff}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setOpen(false)
+                p.run()
+              }}
+            >
+              <AiFeatureIcon kind={p.kind} />
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function Ribbon({
   editor,
   disabled,
   dirty,
   onSave,
-  onSaveAs,
-  onNameWithAi,
   onFind,
   autoSave,
   onToggleAutoSave,
@@ -353,6 +590,8 @@ export function Ribbon({
   onToggleSpellcheck,
   mdTheme,
   onMarkdownTheme,
+  userThemes,
+  onOpenThemesFolder,
   mdPageSize,
   onMarkdownPageSize,
   aiOpen,
@@ -363,11 +602,22 @@ export function Ribbon({
   redactEnabled,
   onToggleRedact,
 }: Props) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const groupLabel = RIBBON_GROUP_LABELS[lang]
   const collapse = useRibbonCollapse('mdapp.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
+    // ⌥⌘K / Ctrl+Alt+K: the icon-only middle density, as on the Docs ribbon
+    compact: t('ribbonCompact'),
+    expandFull: t('ribbonExpand'),
   })
+  // a narrow window takes spacing, then shrinks and folds the groups, before the band scrolls
+  const ribbonRoot = collapse.rootRef
+  useEffect(() => {
+    const root = ribbonRoot.current
+    return root ? installRibbonFit(root) : undefined
+  }, [ribbonRoot])
+
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
   const linkInputRef = useRef<HTMLInputElement>(null)
@@ -427,32 +677,53 @@ export function Ribbon({
     setLinkOpen(false)
   }
 
-  // 20px inline-row rendering, same as the docs toolbar these icons come from
-  // (pinned stroke paints 1.5px at this size per the suite-wide icon rules)
-  const ICON = 20
-
   // polish/tidy act on the selection when one exists (read at click time; the
-  // mousedown preventDefault below keeps the selection alive); summarize stays whole-doc
+  // mousedown preventDefault keeps the selection alive); summarize stays whole-doc
   const hasSelection = () => !(editor?.state.selection.empty ?? true)
   const aiPresets = [
-    { kind: 'summarize', btn: 'aiSummarizeBtn', prompt: () => t('aiSummarizePrompt') },
     {
-      kind: 'polish',
-      btn: 'aiPolishBtn',
-      prompt: () => t(hasSelection() ? 'aiPolishSelectionPrompt' : 'aiPolishPrompt'),
+      kind: 'summarize' as const,
+      label: t('aiSummarizeBtn'),
+      run: () => onAiPreset(t('aiSummarizePrompt')),
     },
     {
-      kind: 'tidy',
-      btn: 'aiTidyBtn',
-      prompt: () => t(hasSelection() ? 'aiTidySelectionPrompt' : 'aiTidyPrompt'),
+      kind: 'polish' as const,
+      label: t('aiPolishBtn'),
+      run: () => onAiPreset(t(hasSelection() ? 'aiPolishSelectionPrompt' : 'aiPolishPrompt')),
     },
-    { kind: 'mindmap', btn: 'aiMindMapBtn', prompt: () => t('aiMindMapPrompt') },
-  ] as const
+    {
+      kind: 'tidy' as const,
+      label: t('aiTidyBtn'),
+      run: () => onAiPreset(t(hasSelection() ? 'aiTidySelectionPrompt' : 'aiTidyPrompt')),
+    },
+    {
+      kind: 'mindmap' as const,
+      label: t('aiMindMapBtn'),
+      run: () => onAiPreset(t('aiMindMapPrompt')),
+    },
+  ]
 
   return (
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
-      {/* quick-access row above the toolbar (save / undo / redo / autosave), same as the docs QAT row */}
+      {/* quick-access row above the toolbar: AutoSave / save / undo / redo / find, in Office order */}
       <div className="ribbon-tabs">
+        <RibbonAiButton
+          state={collapse}
+          open={aiOpen}
+          tip={t('aiOpenAssistant')}
+          disabled={disabled}
+          onToggle={onToggleAi}
+        />
+        <label className={`autosave-toggle${autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
+          <span className="autosave-text">{t('autoSave')}</span>
+          <span className="autosave-knob" />
+          <input
+            type="checkbox"
+            aria-label={t('autoSave')}
+            checked={autoSave}
+            onChange={(e) => onToggleAutoSave(e.target.checked)}
+          />
+        </label>
         <button
           type="button"
           className="qa-btn"
@@ -466,30 +737,8 @@ export function Ribbon({
         </button>
         <button
           type="button"
-          className="qa-btn qa-save-as"
-          data-tip={t('saveAs')}
-          aria-label={t('saveAs')}
-          disabled={disabled}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={onSaveAs}
-        >
-          {t('saveAs')}
-        </button>
-        <button
-          type="button"
-          className="qa-btn qa-name-with-ai"
-          data-tip={t('aiNameFile')}
-          aria-label={t('aiNameFile')}
-          disabled={off}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={onNameWithAi}
-        >
-          {t('aiNameFile')}
-        </button>
-        <button
-          type="button"
           className="qa-btn"
-          data-tip={t('undo')}
+          data-tip={shortcutTip(t('undo'), MD_KEYS.undo)}
           aria-label={t('undo')}
           disabled={sourceHistory ? !sourceHistory.canUndo : off || !state?.canUndo}
           onMouseDown={(e) => e.preventDefault()}
@@ -502,7 +751,7 @@ export function Ribbon({
         <button
           type="button"
           className="qa-btn"
-          data-tip={t('redo')}
+          data-tip={shortcutTip(t('redo'), MD_KEYS.redo)}
           aria-label={t('redo')}
           disabled={sourceHistory ? !sourceHistory.canRedo : off || !state?.canRedo}
           onMouseDown={(e) => e.preventDefault()}
@@ -521,62 +770,39 @@ export function Ribbon({
           onMouseDown={(e) => e.preventDefault()}
           onClick={onFind}
         >
-          <IconSearch size={16} />
+          <MdFluentIcon name="search" size={FL_STACK} />
         </button>
-        <label className={`autosave-toggle${autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
-          <span className="autosave-knob" />
-          <span className="autosave-text">{t('autoSave')}</span>
-          <input
-            type="checkbox"
-            checked={autoSave}
-            onChange={(e) => onToggleAutoSave(e.target.checked)}
-          />
-        </label>
+        <span className="ribbon-tabs-spacer" />
         <RibbonExpandButton state={collapse} label={t('ribbonExpand')} />
       </div>
 
-      <div className="ribbon-body" data-ribbon-body="">
-        <div className="ribbon-group">
+      {/* OneDesk AI: one split, as Home ▸ OneDesk AI on the Docs ribbon */}
+      <div className="ribbon-body ribbon-ai-card">
+        <div className="ribbon-group rb-ai-group">
           <div className="ribbon-group-items">
-            <button
-              type="button"
-              className={`rb-big ai-entry${aiOpen ? ' active' : ''}`}
-              data-tip={t('aiOpenAssistant')}
+            <AiSplit
+              aiOpen={aiOpen}
               disabled={disabled}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onToggleAi}
-            >
-              <span className="rb-big-icon">
-                <OneDeskMark size={26} />
-              </span>
-              <span>OneDesk AI</span>
-            </button>
-            {aiPresets.map(({ kind, btn, prompt }) => (
-              <button
-                key={kind}
-                type="button"
-                className="rb-big ai-entry"
-                data-tip={t(btn)}
-                disabled={off || state?.empty}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onAiPreset(prompt())}
-              >
-                <span className="rb-big-icon">
-                  <span className="ai-feature-icon" aria-hidden="true">
-                    <AiFeatureIcon kind={kind} />
-                  </span>
-                </span>
-                <span>{t(btn)}</span>
-              </button>
-            ))}
+              presetsOff={off || !!state?.empty}
+              onToggleAi={onToggleAi}
+              presets={aiPresets}
+            />
           </div>
         </div>
-
-        <div className="rb-sep" />
-
+      </div>
+      <div className="ribbon-body" data-ribbon-body="">
+        {/* text format: Word's Font / Paragraph rows. Block level on top (the
+            style field, as Word's font-name field, and the three lists, as
+            Word's Paragraph row), inline marks under it in Word's order
+            (B I S, highlight), then the Markdown-only code mark and the link */}
         {!sourceMode && (
-          <div className="ribbon-group">
-            <div className="ribbon-group-items">
+          <RibbonGroup
+            id="font"
+            label={groupLabel.font}
+            icon={<DocsIcon name="bold" />}
+            itemsClassName="rb-font-group"
+          >
+            <div className="rb-row">
               <Dropdown
                 className="rb-style"
                 value={state?.style ?? 'paragraph'}
@@ -587,58 +813,89 @@ export function Ribbon({
                 }))}
                 onPick={(s) => editor && applyBlockStyle(editor, s)}
               />
+              <IconBtn
+                title={t('bulletList')}
+                tip={shortcutTip(t('bulletList'), MD_KEYS.bulletList)}
+                active={state?.bullet}
+                disabled={off}
+                onClick={() => toggleList(editor, 'bullet')}
+              >
+                <DocsIcon name="bullets" />
+              </IconBtn>
+              <IconBtn
+                title={t('orderedList')}
+                tip={shortcutTip(t('orderedList'), MD_KEYS.orderedList)}
+                active={state?.ordered}
+                disabled={off}
+                onClick={() => toggleList(editor, 'ordered')}
+              >
+                <DocsIcon name="numbering" />
+              </IconBtn>
+              <IconBtn
+                title={t('taskList')}
+                tip={shortcutTip(t('taskList'), MD_KEYS.taskList)}
+                active={state?.task}
+                disabled={off}
+                onClick={() => toggleList(editor, 'task')}
+              >
+                <MdIcon name="taskList" />
+              </IconBtn>
             </div>
-          </div>
-        )}
-
-        {!sourceMode && <div className="rb-sep" />}
-
-        {!sourceMode && (
-          <div className="ribbon-group">
-            <div className="ribbon-group-items">
+            <div className="rb-row">
               <IconBtn
                 title={t('bold')}
+                tip={shortcutTip(t('bold'), MD_KEYS.bold)}
                 active={state?.bold}
                 disabled={off}
                 onClick={() => toggleStyle(editor, 'bold')}
               >
-                <b>B</b>
+                <DocsIcon name="bold" />
               </IconBtn>
               <IconBtn
                 title={t('italic')}
+                tip={shortcutTip(t('italic'), MD_KEYS.italic)}
                 active={state?.italic}
                 disabled={off}
                 onClick={() => toggleStyle(editor, 'italic')}
               >
-                <i>I</i>
+                <DocsIcon name="italic" />
               </IconBtn>
               <IconBtn
                 title={t('strike')}
+                tip={shortcutTip(t('strike'), MD_KEYS.strike)}
                 active={state?.strike}
                 disabled={off}
                 onClick={() => toggleStyle(editor, 'strike')}
               >
-                <s>ab</s>
+                <DocsIcon name="strike" />
               </IconBtn>
               <IconBtn
                 title={t('highlight')}
+                tip={shortcutTip(t('highlight'), MD_KEYS.highlight)}
                 active={state?.highlight}
                 disabled={off}
                 onClick={() => toggleStyle(editor, 'highlight')}
               >
-                <mark>ab</mark>
+                <DocsIcon name="highlight" accent={HIGHLIGHT_SWATCH} />
               </IconBtn>
               <IconBtn
                 title={t('inlineCode')}
+                tip={shortcutTip(t('inlineCode'), MD_KEYS.inlineCode)}
                 active={state?.code}
                 disabled={off}
                 onClick={() => toggleStyle(editor, 'code')}
               >
-                <IconInlineCode size={ICON} />
+                <MdIcon name="inlineCode" />
               </IconBtn>
-              <span className="rb-link-anchor" ref={linkAnchorRef}>
-                <IconBtn title={t('link')} active={state?.link} disabled={off} onClick={openLink}>
-                  <IconLink size={ICON} />
+              <span className="rb-link-anchor" data-group-stay ref={linkAnchorRef}>
+                <IconBtn
+                  title={t('link')}
+                  tip={shortcutTip(t('link'), MD_KEYS.link)}
+                  active={state?.link}
+                  disabled={off}
+                  onClick={openLink}
+                >
+                  <DocsIcon name="link" />
                 </IconBtn>
                 {linkOpen && (
                   <span className="rb-link-pop" onMouseDown={(e) => e.stopPropagation()}>
@@ -658,171 +915,191 @@ export function Ribbon({
                   </span>
                 )}
               </span>
-              <IconBtn title={t('blockLink')} disabled={off} onClick={onCopyBlockLink}>
-                <IconBlockLink size={ICON} />
-              </IconBtn>
             </div>
-          </div>
+          </RibbonGroup>
         )}
 
         {!sourceMode && <div className="rb-sep" />}
 
+        {/* insert: Word's Insert order (Table, Pictures), then the divider */}
         {!sourceMode && (
-          <div className="ribbon-group">
-            <div className="ribbon-group-items">
-              <IconBtn
-                title={t('bulletList')}
-                active={state?.bullet}
-                disabled={off}
-                onClick={() => toggleList(editor, 'bullet')}
-              >
-                <IconBullets size={ICON} />
-              </IconBtn>
-              <IconBtn
-                title={t('orderedList')}
-                active={state?.ordered}
-                disabled={off}
-                onClick={() => toggleList(editor, 'ordered')}
-              >
-                <IconNumbered size={ICON} />
-              </IconBtn>
-              <IconBtn
-                title={t('taskList')}
-                active={state?.task}
-                disabled={off}
-                onClick={() => toggleList(editor, 'task')}
-              >
-                <IconTaskList size={ICON} />
-              </IconBtn>
-            </div>
-          </div>
+          <RibbonGroup id="insert" label={groupLabel.insert}>
+            <BigBtn
+              title={t('insertTable')}
+              label={t('capTable')}
+              disabled={off}
+              onClick={() => editor && uiOp(editor, { op: 'insertTable', after: 'selection' })}
+            >
+              <DocsIcon name="table" />
+            </BigBtn>
+            <BigBtn
+              row
+              title={t('insertImage')}
+              label={t('capImage')}
+              disabled={off || !imageEnabled}
+              onClick={onInsertImage}
+            >
+              <DocsIcon name="picture" />
+            </BigBtn>
+            <BigBtn
+              row
+              title={t('insertHr')}
+              label={t('insertHr')}
+              disabled={off}
+              onClick={() =>
+                editor && uiOp(editor, { op: 'insertHorizontalRule', after: 'selection' })
+              }
+            >
+              <MdIcon name="divider" />
+            </BigBtn>
+          </RibbonGroup>
         )}
 
         {!sourceMode && <div className="rb-sep" />}
 
+        {/* view: the source view is a mode of the whole pane (a big switch, as
+            Word's View ▸ Views); the outline and the properties are panes shown
+            beside the page (a small pair, as Word's navigation pane) */}
         {!sourceMode && (
-          <div className="ribbon-group">
-            <div className="ribbon-group-items">
-              <IconBtn
-                title={t('insertTable')}
-                disabled={off}
-                onClick={() => editor && uiOp(editor, { op: 'insertTable', after: 'selection' })}
-              >
-                <IconTable size={ICON} />
-              </IconBtn>
-              <IconBtn
-                title={t('insertImage')}
-                disabled={off || !imageEnabled}
-                onClick={onInsertImage}
-              >
-                <IconPicture size={ICON} />
-              </IconBtn>
-              <IconBtn title={t('imageHostTitle')} onClick={onImageHost}>
-                <IconCloudUpload size={ICON} />
-              </IconBtn>
-              <IconBtn
-                title={t('insertHr')}
-                disabled={off}
-                onClick={() =>
-                  editor && uiOp(editor, { op: 'insertHorizontalRule', after: 'selection' })
-                }
-              >
-                <IconHr size={ICON} />
-              </IconBtn>
-            </div>
-          </div>
-        )}
-
-        <div className="rb-spacer" />
-
-        <div className="ribbon-group">
-          <div className="ribbon-group-items">
-            {!sourceMode && (
-              <IconBtn
-                title={t('sourceView')}
-                active={sourceViewOpen}
-                disabled={disabled}
-                onClick={onToggleSource}
-              >
-                <IconSourceCode size={ICON} />
-              </IconBtn>
-            )}
-            {!sourceMode && (
-              <IconBtn
-                title={t('fmProperties')}
-                active={frontmatterOpen}
-                disabled={disabled}
-                onClick={onToggleFrontmatter}
-              >
-                <IconProperties size={ICON} />
-              </IconBtn>
-            )}
-            {!sourceMode && (
-              <IconBtn
+          <RibbonGroup id="view" label={groupLabel.view}>
+            <BigBtn
+              title={t('sourceView')}
+              tip={shortcutTip(t('sourceView'), MD_KEYS.sourceView)}
+              label={t('sourceView')}
+              active={sourceViewOpen}
+              disabled={disabled}
+              onClick={onToggleSource}
+            >
+              <MdIcon name="sourceView" />
+            </BigBtn>
+            <div className="rb-col rb-pair">
+              <SmallBtn
                 title={t('outline')}
+                label={t('outline')}
                 active={outlineOpen}
                 disabled={disabled || (!hasOutline && !outlineOpen)}
                 onClick={onToggleOutline}
               >
-                <IconOutlineView size={ICON} />
-              </IconBtn>
-            )}
-            <ThemePicker
-              mdTheme={mdTheme}
-              disabled={disabled || sourceMode || sourceViewOpen}
-              onPick={onMarkdownTheme}
-            />
-            <PageSizePicker
-              mdPageSize={mdPageSize}
-              disabled={disabled || sourceMode || sourceViewOpen}
-              onPick={onMarkdownPageSize}
-            />
-            {!sourceMode && (
-              <IconBtn
+                <DocsIcon name="viewNavPane" />
+              </SmallBtn>
+              <SmallBtn
+                title={t('fmProperties')}
+                label={t('fmProperties')}
+                active={frontmatterOpen}
+                disabled={disabled}
+                onClick={onToggleFrontmatter}
+              >
+                <MdIcon name="properties" />
+              </SmallBtn>
+            </div>
+          </RibbonGroup>
+        )}
+
+        {!sourceMode && <div className="rb-sep" />}
+
+        {/* notes: what links this note to the others */}
+        {!sourceMode && (
+          <RibbonGroup id="organize" label={groupLabel.organize}>
+            <div className="rb-col rb-pair">
+              <SmallBtn
                 title={t('backlinks')}
+                label={t('backlinks')}
                 active={backlinksOpen}
                 disabled={disabled}
                 onClick={onToggleBacklinks}
               >
-                <IconBacklinks size={ICON} />
-              </IconBtn>
-            )}
-            {!sourceMode && (
-              <IconBtn
+                <MdIcon name="backlinks" />
+              </SmallBtn>
+              <SmallBtn
                 title={t('tags')}
+                label={t('tags')}
                 active={tagsOpen}
                 disabled={disabled}
                 onClick={onToggleTags}
               >
-                <IconTag size={ICON} />
-              </IconBtn>
-            )}
-            {!sourceMode && (
-              <IconBtn title={t('graph')} disabled={disabled} onClick={onOpenGraph}>
-                <IconGraph size={ICON} />
-              </IconBtn>
-            )}
-            <IconBtn
+                <MdIcon name="tags" />
+              </SmallBtn>
+            </div>
+            <div className="rb-col rb-pair">
+              <SmallBtn
+                title={t('graph')}
+                label={t('graph')}
+                disabled={disabled}
+                onClick={onOpenGraph}
+              >
+                <MdIcon name="graph" />
+              </SmallBtn>
+              <SmallBtn
+                title={t('blockLink')}
+                tip={shortcutTip(t('blockLink'), MD_KEYS.blockLink)}
+                label={t('blockLink')}
+                disabled={off}
+                onClick={onCopyBlockLink}
+              >
+                <MdIcon name="blockLink" />
+              </SmallBtn>
+            </div>
+          </RibbonGroup>
+        )}
+
+        {!sourceMode && <div className="rb-sep" />}
+
+        {/* options: switches and one settings dialog, three small rows. Not the
+            band's last group: its bottom row would stand in the corner the collapse
+            chevron owns, where a big button's caption ends above it. */}
+        <RibbonGroup id="tools" label={groupLabel.tools}>
+          <div className="rb-col">
+            <SmallBtn
               title={t('spellcheck')}
+              label={t('spellcheck')}
               active={spellcheck}
               disabled={disabled}
               onClick={onToggleSpellcheck}
             >
-              <IconSpellcheck size={ICON} />
-            </IconBtn>
+              <DocsIcon name="reviewSpelling" />
+            </SmallBtn>
             {!sourceMode && (
-              <IconBtn
+              <SmallBtn
                 title={t('redactEnable')}
+                label={t('capRedact')}
                 active={redactEnabled}
                 disabled={disabled}
                 onClick={() => onToggleRedact(!redactEnabled)}
               >
-                <IconEyeOff size={ICON} />
-              </IconBtn>
+                <MdFluentIcon name="hideFromAi" size={FL_STACK} />
+              </SmallBtn>
+            )}
+            {!sourceMode && (
+              <SmallBtn
+                title={t('imageHostTitle')}
+                label={t('imageHostTitle')}
+                onClick={onImageHost}
+              >
+                <MdIcon name="imageHost" />
+              </SmallBtn>
             )}
           </div>
-        </div>
+        </RibbonGroup>
+
+        <div className="rb-sep" />
+
+        {/* page: captioned drop-downs, as Design ▸ Themes and Layout ▸ Size in Word */}
+        <RibbonGroup id="document" label={groupLabel.document}>
+          <ThemePicker
+            mdTheme={mdTheme}
+            disabled={disabled || sourceMode || sourceViewOpen}
+            onPick={onMarkdownTheme}
+            userThemes={userThemes}
+            onOpenFolder={onOpenThemesFolder}
+          />
+          <PageSizePicker
+            mdPageSize={mdPageSize}
+            disabled={disabled || sourceMode || sourceViewOpen}
+            onPick={onMarkdownPageSize}
+          />
+        </RibbonGroup>
       </div>
+      <RibbonEdgeScroll />
       <RibbonCollapseButton state={collapse} label={t('ribbonCollapse')} />
     </div>
   )

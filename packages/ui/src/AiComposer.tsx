@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react'
-import { IconEnter, IconSend, IconStop } from './icons'
+import type { Lang } from '@onedesk/i18n'
+import { IconComposerEnter, IconComposerStop, IconSend, IconStop } from './icons'
 import { useAiPanelPrefs } from './ai-panel-prefs-store'
+import { ReplyStylePicker } from './reply-style'
 import { useImeEnterGuard } from './ime-enter'
 
 // Keep in sync with the CSS `max-height` on `.ai-input-box textarea` (7 lines à 24px)
@@ -26,6 +28,7 @@ export function AiComposer({
   header,
   queueStrip,
   footerStart,
+  replyStyleLang,
   iconOnly = false,
   sendIconEnabled,
   sendIconDisabled,
@@ -54,12 +57,14 @@ export function AiComposer({
   readonly queueStrip?: React.ReactNode
   /** extra controls at the left of the footer (attach button, toggles, …) */
   readonly footerStart?: React.ReactNode
+  /** when given, shows the compact reply-style picker in the footer */
+  readonly replyStyleLang?: Lang | undefined
   /** compact variant: no hint text, icon-only enter/stop button (OneDesk composer style) */
   readonly iconOnly?: boolean | undefined
-  /** custom art for the icon-only send button (e.g. brand-supplied PNGs); falls back to IconEnter */
+  /** custom art for the icon-only send button; left out, the button draws the shared ↵ glyph in theme colors */
   readonly sendIconEnabled?: React.ReactNode
   readonly sendIconDisabled?: React.ReactNode
-  /** custom art for the icon-only stop button while busy; falls back to IconStop */
+  /** custom art for the icon-only stop button while busy; left out, the button draws the shared stop glyph */
   readonly stopIcon?: React.ReactNode
   /** pass a ref to focus the textarea from outside */
   readonly textareaRef?: React.RefObject<HTMLTextAreaElement | null> | undefined
@@ -133,6 +138,7 @@ export function AiComposer({
         }}
       />
       <div className="ai-input-footer">
+        {replyStyleLang && <ReplyStylePicker lang={replyStyleLang} />}
         {footerStart}
         {!iconOnly && (
           <span className="ai-input-hint" title={busy ? undefined : hintIdleTitle}>
@@ -146,7 +152,7 @@ export function AiComposer({
             title={stopLabel}
             aria-label={stopLabel}
           >
-            {iconOnly ? (stopIcon ?? <IconStop size={16} />) : <IconStop size={16} />}
+            {iconOnly ? (stopIcon ?? <IconComposerStop />) : <IconStop size={16} />}
             {!iconOnly && stopLabel}
           </button>
         ) : (
@@ -159,7 +165,7 @@ export function AiComposer({
           >
             {iconOnly ? (
               ((canSend ? sendIconEnabled : (sendIconDisabled ?? sendIconEnabled)) ?? (
-                <IconEnter size={16} />
+                <IconComposerEnter />
               ))
             ) : (
               <IconSend size={16} />

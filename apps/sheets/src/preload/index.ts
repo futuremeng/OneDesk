@@ -6,9 +6,10 @@ import type {
   AiChatResponse,
   AiSettings,
   AiStreamChunk,
-  OneDeskAccountStatus,
+  GenSparkAccountStatus,
 } from '@onedesk/ai-provider'
 import type { ProjectApi } from '@onedesk/project-store'
+import { ENCRYPTED_OPEN_FAILURES } from '../shared/encrypted-open'
 import type {
   AttachmentAddResult,
   AttachmentImageResult,
@@ -35,6 +36,8 @@ import type {
   WorkbookRowOutlineResult,
   WorkbookMediaRequest,
   WorkbookMediaResult,
+  WorkbookOpenObjectRequest,
+  WorkbookOpenObjectResult,
   WorkbookPagePrintSettings,
   WorkbookPivotDefinition,
   WorkbookPivotRequest,
@@ -76,9 +79,12 @@ import {
   MAX_CREATE_DOCUMENT_CONTENT_CHARS,
   MAX_CREATE_DOCUMENT_TITLE_CHARS,
   MAX_CSV_EXPORT_CHARS,
+  MAX_PDF_EXPORT_PARTS,
+  MAX_PRINT_HTML_CHARS,
   MAX_PDF_TEMPLATE_CHARS,
   MAX_SAVE_EDITS,
   MAX_SAVE_EDITS_TOTAL,
+  MAX_SAVE_STRUCTURAL_OPS,
   SAVE_EDITS_CHUNK_JSON_MAX,
 } from '../shared/ipc-channels'
 import { installDropOpenBridge } from '@onedesk/electron-utils/drop-open'
@@ -86,7 +92,9 @@ import { installDropOpenBridge } from '@onedesk/electron-utils/drop-open'
 const desktopApi: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
   getNumberLocale: () => ipcRenderer.invoke('sheets:get-number-locale'),
-  openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  isHeadlessExport: () => ipcRenderer.invoke('sheets:is-headless-export'),
+  openSourcePath: (path: string, opts?: { page?: number }) =>
+    ipcRenderer.invoke('home:open-path', path, opts),
   onLanguageChanged(handler) {
     const listener = (
       _event: Electron.IpcRendererEvent,
@@ -178,6 +186,12 @@ const desktopApi: DesktopApi = {
       path,
       password,
     })
+    if (isRecord(result) && 'failure' in result) {
+      return {
+        failure: ENCRYPTED_OPEN_FAILURES.find((code) => code === result.failure) ?? 'failed',
+        ...(typeof result.reason === 'string' ? { reason: result.reason } : {}),
+      }
+    }
     return result === null ? null : parseWorkbookFile(result)
   },
   async updateWorkbookPassword(sessionId, newPassword) {
@@ -188,6 +202,9 @@ const desktopApi: DesktopApi = {
       sessionId,
       newPassword,
     })
+    if (isRecord(result) && result.failure === 'changed-on-disk') {
+      return { failure: 'changed-on-disk' }
+    }
     if (
       !isRecord(result) ||
       typeof result.sha256 !== 'string' ||
@@ -369,6 +386,13 @@ const desktopApi: DesktopApi = {
       validatedRequest,
     )
     return parseMediaResult(result)
+  },
+  async openEmbeddedObject(request) {
+    const result: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.openEmbeddedObject,
+      parseOpenObjectRequest(request),
+    )
+    return parseOpenObjectResult(result)
   },
   async readLocalImage(request) {
     if (
@@ -622,7 +646,8 @@ const desktopApi: DesktopApi = {
         request.type !== 'csv' &&
         request.type !== 'docx' &&
         request.type !== 'pdf' &&
-        request.type !== 'md') ||
+        request.type !== 'md' &&
+        request.type !== 'html') ||
       typeof request.title !== 'string' ||
       request.title.length === 0 ||
       request.title.length > MAX_CREATE_DOCUMENT_TITLE_CHARS ||
@@ -666,11 +691,13 @@ const desktopApi: DesktopApi = {
         action === 'open' ||
         action === 'save' ||
         action === 'save-as' ||
+        action === 'name-with-ai' ||
         action === 'print' ||
         action === 'export-pdf' ||
         action === 'export-csv' ||
         action === 'undo' ||
-        action === 'redo'
+        action === 'redo' ||
+        action === 'select-all'
       )
         callback(action)
     }
@@ -772,7 +799,7 @@ const desktopApi: DesktopApi = {
     if (!isRecord(result) || typeof result.loggedIn !== 'boolean') {
       throw new Error('Invalid OneDesk account status response.')
     }
-    return result as unknown as OneDeskAccountStatus
+    return result as unknown as GenSparkAccountStatus
   },
   async aiOneDeskLogin() {
     await ipcRenderer.invoke(IPC_CHANNELS.aiOneDeskLogin)
@@ -1117,6 +1144,7 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     path,
     sha256,
     fileBytes,
+    fullCalcOnLoad,
     entryCount,
     sheets,
     styles,
@@ -1125,9 +1153,12 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     definedNames,
     readOnly,
     needsSaveAs,
+    unsavedNew,
     csvPath,
     emptyCsv,
     restoredFromRecovery,
+    automaticRecoveryDisabled,
+    passwordProtected,
   } = input
   if (
     !isUuid(sessionId) ||
@@ -1136,6 +1167,7 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     typeof sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(sha256) ||
     (fileBytes !== undefined && !isNonnegativeInteger(fileBytes)) ||
+    (fullCalcOnLoad !== undefined && typeof fullCalcOnLoad !== 'boolean') ||
     !isNonnegativeInteger(entryCount) ||
     !Array.isArray(sheets) ||
     !Array.isArray(styles) ||
@@ -1144,9 +1176,12 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     !Array.isArray(definedNames) ||
     typeof readOnly !== 'boolean' ||
     (needsSaveAs !== undefined && typeof needsSaveAs !== 'boolean') ||
+    (unsavedNew !== undefined && typeof unsavedNew !== 'boolean') ||
     (csvPath !== undefined && (typeof csvPath !== 'string' || csvPath.length === 0)) ||
     (emptyCsv !== undefined && typeof emptyCsv !== 'boolean') ||
-    (restoredFromRecovery !== undefined && typeof restoredFromRecovery !== 'boolean')
+    (restoredFromRecovery !== undefined && typeof restoredFromRecovery !== 'boolean') ||
+    (automaticRecoveryDisabled !== undefined && typeof automaticRecoveryDisabled !== 'boolean') ||
+    (passwordProtected !== undefined && typeof passwordProtected !== 'boolean')
   ) {
     throw new Error('Invalid workbook response.')
   }
@@ -1471,6 +1506,7 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     ...(path === undefined ? {} : { path }),
     sha256,
     ...(fileBytes === undefined ? {} : { fileBytes }),
+    ...(fullCalcOnLoad === undefined ? {} : { fullCalcOnLoad }),
     entryCount,
     sheets: parsedSheets,
     activeTab,
@@ -1480,9 +1516,12 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     definedNames: parsedDefinedNames,
     readOnly,
     ...(needsSaveAs === undefined ? {} : { needsSaveAs }),
+    ...(unsavedNew === undefined ? {} : { unsavedNew }),
     ...(csvPath === undefined ? {} : { csvPath }),
     ...(emptyCsv === undefined ? {} : { emptyCsv }),
     ...(restoredFromRecovery === undefined ? {} : { restoredFromRecovery }),
+    ...(automaticRecoveryDisabled === undefined ? {} : { automaticRecoveryDisabled }),
+    ...(passwordProtected === undefined ? {} : { passwordProtected }),
     ...(themeColors === undefined ? {} : { themeColors: themeColors as string[] }),
     ...(parsedThemeFonts === undefined ? {} : { themeFonts: parsedThemeFonts }),
     ...(typeof input.normalFontName === 'string' && input.normalFontName !== ''
@@ -2765,7 +2804,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
   if (input.editsTransferId !== undefined && input.edits.length > 0)
     invalid('cell edits: inline edits mixed with a transfer')
   cappedArray('bulk constant fills', input.bulkConstantFills ?? [], 1_000)
-  cappedArray('structural operations', input.structuralOps, 1_000)
+  cappedArray('structural operations', input.structuralOps, MAX_SAVE_STRUCTURAL_OPS)
   cappedArray('chart edits', input.chartEdits, 100)
   cappedArray('visual edits', input.visualEdits, 100)
   cappedArray('visual additions', input.visualAdditions, 100)
@@ -2885,6 +2924,8 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
     input.chartEdits.length === 0 &&
     input.visualEdits.length === 0 &&
     input.visualAdditions.length === 0 &&
+    (input.cellImageAdditions?.length ?? 0) === 0 &&
+    (input.cellImageRemovals?.length ?? 0) === 0 &&
     input.tableAdditions.length === 0 &&
     (input.tableEdits?.length ?? 0) === 0 &&
     input.pivotAdditions.length === 0 &&
@@ -3099,7 +3140,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       typeof state.sheetId !== 'string' ||
       state.sheetId.length === 0 ||
       !Array.isArray(state.hiddenRows) ||
-      state.hiddenRows.length > 100_000 ||
+      state.hiddenRows.length > 1_048_576 ||
       state.hiddenRows.some((row) => !isNonnegativeInteger(row))
     ) {
       throw new Error('Invalid workbook filter state.')
@@ -3254,7 +3295,8 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
             (typeof op.size !== 'number' ||
               !Number.isFinite(op.size) ||
               op.size <= 0 ||
-              op.size > 500))
+              op.size > 500)) ||
+          (op.fitted !== undefined && typeof op.fitted !== 'boolean')
         ) {
           throw new Error('Invalid workbook structural operation.')
         }
@@ -3282,7 +3324,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
         !isNonnegativeInteger(index) ||
         !isNonnegativeInteger(count) ||
         count === 0 ||
-        count > 10_000 ||
+        count > 1_048_576 ||
         !isNonnegativeInteger(op.before) ||
         (op.before >= index && op.before <= index + count)
       ) {
@@ -3295,7 +3337,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       !isNonnegativeInteger(index) ||
       !isNonnegativeInteger(count) ||
       count === 0 ||
-      count > 10_000
+      count > 1_048_576
     ) {
       throw new Error('Invalid workbook structural operation.')
     }
@@ -3388,7 +3430,7 @@ function isPdfExportRequest(request: unknown): boolean {
     request.fileName.length > 255 ||
     typeof request.html !== 'string' ||
     request.html.length === 0 ||
-    request.html.length > 20_000_000 ||
+    request.html.length > MAX_PRINT_HTML_CHARS ||
     typeof request.landscape !== 'boolean' ||
     !isPdfPageSize(request.pageSize) ||
     !isRecord(request.margins) ||
@@ -3414,7 +3456,25 @@ function isPdfExportRequest(request: unknown): boolean {
         !Number.isInteger(request.copies) ||
         request.copies < 1 ||
         request.copies > 999)) ||
-    (request.collate !== undefined && typeof request.collate !== 'boolean')
+    (request.collate !== undefined && typeof request.collate !== 'boolean') ||
+    (request.part !== undefined && !isPdfExportPart(request.part))
+  )
+}
+
+function isPdfExportPart(input: unknown): boolean {
+  return (
+    isRecord(input) &&
+    typeof input.id === 'string' &&
+    input.id.length > 0 &&
+    input.id.length <= 64 &&
+    typeof input.count === 'number' &&
+    Number.isInteger(input.count) &&
+    input.count >= 1 &&
+    input.count <= MAX_PDF_EXPORT_PARTS &&
+    typeof input.index === 'number' &&
+    Number.isInteger(input.index) &&
+    input.index >= 0 &&
+    input.index < input.count
   )
 }
 
@@ -3445,6 +3505,19 @@ function isPdfPageVariant(input: unknown): boolean {
   )
 }
 
+function isPageMarginsSetting(input: unknown): boolean {
+  if (typeof input === 'string') return ['normal', 'wide', 'narrow'].includes(input)
+  const edges = ['left', 'right', 'top', 'bottom', 'header', 'footer']
+  return (
+    isRecord(input) &&
+    Object.keys(input).length === edges.length &&
+    edges.every((edge) => {
+      const value = input[edge]
+      return typeof value === 'number' && value >= 0 && value <= 3
+    })
+  )
+}
+
 function isPageSetupState(input: unknown): boolean {
   if (!isRecord(input) || typeof input.sheetId !== 'string' || input.sheetId.length === 0) {
     return false
@@ -3461,8 +3534,7 @@ function isPageSetupState(input: unknown): boolean {
   if (input.scale !== undefined && !isBoundedInt(input.scale, 10, 400)) return false
   if (input.fitToWidth !== undefined && !isBoundedInt(input.fitToWidth, 0, 1_000)) return false
   if (input.fitToHeight !== undefined && !isBoundedInt(input.fitToHeight, 0, 1_000)) return false
-  if (input.margins !== undefined && !['normal', 'wide', 'narrow'].includes(String(input.margins)))
-    return false
+  if (input.margins !== undefined && !isPageMarginsSetting(input.margins)) return false
   for (const key of [
     'printGridlines',
     'printHeadings',
@@ -3575,10 +3647,11 @@ function isStyleEdit(input: unknown): boolean {
     (input.fontColor === undefined || input.fontColor === null || isHexColor(input.fontColor)) &&
     (input.fillColor === undefined || input.fillColor === null || isHexColor(input.fillColor)) &&
     (input.horizontalAlignment === undefined ||
-      ['left', 'center', 'right', 'justify', 'distributed'].includes(
+      ['general', 'left', 'center', 'right', 'justify', 'centerContinuous', 'distributed'].includes(
         String(input.horizontalAlignment),
       )) &&
     (input.verticalAlignment === undefined ||
+      input.verticalAlignment === null ||
       ['top', 'center', 'bottom'].includes(String(input.verticalAlignment))) &&
     (input.numberFormat === undefined ||
       (typeof input.numberFormat === 'string' &&
@@ -3670,10 +3743,16 @@ function isDefinedNamesState(input: unknown): boolean {
   const { names, preserveNames } = input
   if (
     !Array.isArray(names) ||
-    names.length > 2_000 ||
+    names.length > 100_000 ||
     !Array.isArray(preserveNames) ||
-    preserveNames.length > 2_000 ||
-    preserveNames.some((name) => typeof name !== 'string' || name.length === 0)
+    preserveNames.length > 100_000 ||
+    !preserveNames.every(
+      (entry) =>
+        isRecord(entry) &&
+        typeof entry.name === 'string' &&
+        entry.name.length > 0 &&
+        (entry.sheetIndex === undefined || isNonnegativeInteger(entry.sheetIndex)),
+    )
   ) {
     return false
   }
@@ -3709,11 +3788,10 @@ function parseSaveResult(input: unknown): WorkbookSaveResult {
   ) {
     throw new Error('Invalid workbook save response.')
   }
-  return {
-    canceled: false,
-    file: parseWorkbookFile(input.file),
-    touchedEntries: input.touchedEntries as string[],
-  }
+  const touchedEntries = input.touchedEntries as string[]
+  // a background save that left the session open answers without a workbook
+  if (input.sessionKept === true) return { canceled: false, sessionKept: true, touchedEntries }
+  return { canceled: false, file: parseWorkbookFile(input.file), touchedEntries }
 }
 
 function parseMediaRequest(input: WorkbookMediaRequest): WorkbookMediaRequest {
@@ -3721,6 +3799,34 @@ function parseMediaRequest(input: WorkbookMediaRequest): WorkbookMediaRequest {
     throw new Error('Invalid workbook media request.')
   }
   return input
+}
+
+function parseOpenObjectRequest(input: WorkbookOpenObjectRequest): WorkbookOpenObjectRequest {
+  const labels: unknown = isRecord(input) ? input.labels : null
+  if (
+    !isRecord(input) ||
+    !isUuid(input.sessionId) ||
+    typeof input.visualId !== 'string' ||
+    !isRecord(labels) ||
+    !['ask', 'warn', 'open', 'cancel', 'blocked'].every((key) => typeof labels[key] === 'string')
+  ) {
+    throw new Error('Invalid embedded object request.')
+  }
+  return input
+}
+
+const OPEN_OBJECT_RESULTS: readonly WorkbookOpenObjectResult[] = [
+  'opened',
+  'asked',
+  'linked',
+  'unreadable',
+  'failed',
+]
+
+function parseOpenObjectResult(input: unknown): WorkbookOpenObjectResult {
+  const result = OPEN_OBJECT_RESULTS.find((value) => value === input)
+  if (!result) throw new Error('Invalid embedded object response.')
+  return result
 }
 
 function parseMediaResult(input: unknown): WorkbookMediaResult {

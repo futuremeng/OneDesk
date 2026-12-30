@@ -41,6 +41,18 @@ describe('slides ribbon compact density', () => {
     expect(css).toMatch(/\.ribbon-compact \.rb-col \{[^}]*flex-direction: row;/s)
   })
 
+  it('the narrowing ladder leaves the compact band alone', () => {
+    // the shared fit takes no step on the compact band (packages/ui ribbon-group-fit.test.ts);
+    // the rungs that change a control's own metrics are written for the full band only
+    expect(ribbonSrc).toContain('installRibbonFit(root)')
+    const ladder = css.slice(css.indexOf('a band short of room gives up spacing before labels'))
+    const metrics = [...ladder.matchAll(/\n(\.[^{]*rb-band-tight[^{]*) \{/g)]
+      .map((m) => m[1]!)
+      .filter((selector) => !selector.includes('> .ribbon-sep'))
+    expect(metrics.length).toBeGreaterThan(3)
+    for (const selector of metrics) expect(selector).toMatch(/^\.ribbon:not\(\.ribbon-compact\)/)
+  })
+
   it('the Design tab theme cards shrink instead of clipping', () => {
     expect(css).toMatch(/\.ribbon-compact \.theme-card \{[^}]*height: 30px;/s)
   })

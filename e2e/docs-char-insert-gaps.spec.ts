@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 import { docxWith, para, saveFromMenu } from './docs-objects-fixture'
+import { paneField, paneSection, pickTile, pickedTile } from './docs-text-pane'
 
 const VIDEO_DIR = 'docs-char-insert-gaps'
 
@@ -51,37 +52,39 @@ const select = (page: Page, from: number, to: number) =>
     [from, to],
   )
 
-test('Text Effects: a preset and a reflection are set from the dialog, drawn, saved and read back', async () => {
+test('Text Effects: a preset and a reflection are set from the pane, drawn, saved and read back', async () => {
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'onedesk-e2e-gaps-fx-')))
   const docPath = join(dir, 'effects.docx')
   writeFileSync(docPath, await docxWith(para('Plain fancy words') + para('Last')))
-  /** the mirrored piece of the first paragraph, as the page draws it */
-  const mirrored = (page: Page) =>
+  /** the word the preset was put on, as the page draws it */
+  const styled = (page: Page) =>
     page.evaluate(() => {
-      const span = Array.from(document.querySelectorAll<HTMLElement>('.doc-page p span')).find(
-        (el) => getComputedStyle(el).getPropertyValue('-webkit-box-reflect') !== 'none',
-      )
+      const span = document.querySelector<HTMLElement>('.doc-page p span[style*="stroke"]')
       if (!span) return null
       const style = getComputedStyle(span)
       return {
         text: span.textContent,
-        reflect: style.getPropertyValue('-webkit-box-reflect'),
         color: style.color,
         stroke: style.getPropertyValue('-webkit-text-stroke-color'),
         glow: style.textShadow !== 'none',
       }
     })
+  /** the mirror image drawn under the first paragraph */
+  const mirror = (page: Page) =>
+    page.evaluate(() => {
+      const p = document.querySelector<HTMLElement>('.doc-page p')
+      return p ? getComputedStyle(p).getPropertyValue('-webkit-box-reflect') : null
+    })
   const expected = {
     text: 'fancy',
-    // below the text, touching it; the mask is clear down to 45% and half opaque at the foot
-    reflect: expect.stringMatching(
-      /^below 0px linear-gradient\(rgba\(0, 0, 0, 0\) 45%, rgba\(0, 0, 0, 0\.5\)\)/,
-    ),
     color: 'rgb(255, 255, 255)',
     stroke: 'rgb(68, 114, 196)',
     glow: true,
   }
+  // folded up to the baseline; the mask is as opaque there as the reflection starts, and clear further down
+  const drawn =
+    /^below -?[\d.]+px linear-gradient\(rgba\(0, 0, 0, 0\) calc\(100% - [\d.]+px\), rgba\(0, 0, 0, 0\.6\) calc\(100% - [\d.]+px\)\)/
   let launched = await launchShell({ onboardingSeen: true, videoDir: VIDEO_DIR, openFile: docPath })
   try {
     const { app } = launched
@@ -91,26 +94,32 @@ test('Text Effects: a preset and a reflection are set from the dialog, drawn, sa
     })
     await select(page, 7, 12)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
-    await expect(dialog).toBeVisible()
-    await expect(dialog.locator('.text-fx-preset')).toHaveCount(6)
-    await expect(dialog.locator('[data-fx="reflection"] .text-fx-choice.active')).toHaveText('None')
+    const looks = (await paneSection(page, 'presets')).getByRole('radio')
+    const look = (id: string) =>
+      page.locator(`.text-format-pane [data-section="presets"] [data-preset="${id}"]`)
+    const reflection = async () =>
+      pickedTile(await paneSection(page, 'reflection'), 'Reflection: Presets')
+    const shadow = async () => pickedTile(await paneSection(page, 'shadow'), 'Shadow: Presets')
+    const glowSize = async () => paneField(await paneSection(page, 'glow'), 'Size')
+    await expect(looks).toHaveCount(6)
+    await expect(looks.and(page.locator('[aria-checked="true"]'))).toHaveCount(0)
+    expect(await reflection()).toBe('No Reflection')
 
-    // a preset fills in the groups below it
-    await dialog.locator('.text-fx-preset[data-preset="white-outline-glow"]').click()
-    await expect(dialog.locator('[data-fx="outline"] .text-fx-choice.active')).toHaveText('0.75 pt')
-    await expect(dialog.locator('[data-fx="glow"] .text-fx-choice.active')).toHaveText('5 pt')
-    await expect(dialog.locator('[data-fx="shadow"] .text-fx-choice.active')).toHaveText('None')
-    // its colour stays through a change that keeps the preset's effects
-    await dialog.locator('.text-fx-preset[data-preset="blue-reflection"]').click()
-    await expect(dialog.locator('[data-fx="reflection"] .text-fx-choice.active')).toHaveText(
-      'Half Reflection',
-    )
-    await dialog.locator('.text-fx-preset[data-preset="white-outline-glow"]').click()
-    await expect(dialog.locator('.text-fx-preset.active')).toHaveCount(1)
+    // a look fills in the sections below it
+    await paneSection(page, 'presets')
+    await look('white-outline-glow').click()
+    await expect(paneField(await paneSection(page, 'outline'), 'Width')).toHaveValue('0.75 pt')
+    await expect(await glowSize()).toHaveValue('5 pt')
+    expect(await shadow()).toBe('No Shadow')
+    // another takes its place, and the first one again
+    await paneSection(page, 'presets')
+    await look('blue-reflection').click()
+    expect(await reflection()).toBe('Half Reflection: Touching')
+    await paneSection(page, 'presets')
+    await look('white-outline-glow').click()
+    await expect(look('white-outline-glow')).toHaveAttribute('aria-checked', 'true')
+    await expect(looks.and(page.locator('[aria-checked="true"]'))).toHaveCount(1)
     await page.screenshot({ path: test.info().outputPath('text-effects-preset.png') })
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
     await expect
       .poll(() =>
         page.evaluate(() => {
@@ -123,14 +132,16 @@ test('Text Effects: a preset and a reflection are set from the dialog, drawn, sa
     // the reflection is added to what the text has; the colour of the preset stays on it
     await select(page, 7, 12)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    await expect(dialog.locator('[data-fx="glow"] .text-fx-choice.active')).toHaveText('5 pt')
-    await dialog
-      .locator('[data-fx="reflection"] .text-fx-choice', { hasText: /^Half Reflection$/ })
-      .click()
-    await page.screenshot({ path: test.info().outputPath('text-effects-reflection-dialog.png') })
-    await dialog.locator('button.primary').click()
-    await expect.poll(() => mirrored(page)).toEqual(expected)
-    await page.screenshot({ path: test.info().outputPath('text-effects-reflection.png') })
+    await expect(await glowSize()).toHaveValue('5 pt')
+    await pickTile(
+      await paneSection(page, 'reflection'),
+      'Reflection: Presets',
+      'Half Reflection: Touching',
+    )
+    await page.screenshot({ path: test.info().outputPath('text-effects-reflection-pane.png') })
+    await expect.poll(() => styled(page)).toEqual(expected)
+    // one word among others keeps its line as it was: nothing is drawn under it
+    expect(await mirror(page)).toBe('none')
 
     await saveFromMenu(app)
     await expect
@@ -138,8 +149,8 @@ test('Text Effects: a preset and a reflection are set from the dialog, drawn, sa
         async () => {
           const xml = await partXml(docPath)
           return [
-            xml.includes('<w14:reflection w14:blurRad="6350" w14:stA="50000"'),
-            xml.includes('w14:endPos="55000"'),
+            xml.includes('<w14:reflection w14:blurRad="6350" w14:stA="60000"'),
+            xml.includes('w14:endPos="58000"'),
             xml.includes('<w:color w:val="FFFFFF"/>'),
             xml.includes('<w14:glow w14:rad="63500">'),
             xml.includes('<w14:textOutline w14:w="9525"'),
@@ -159,17 +170,44 @@ test('Text Effects: a preset and a reflection are set from the dialog, drawn, sa
     await expect(page.locator('.doc-page p', { hasText: 'Plain fancy words' })).toBeVisible({
       timeout: 30_000,
     })
-    await expect.poll(() => mirrored(page)).toEqual(expected)
-    // the dialog reads the reflection back, and None takes it out of the file
+    await expect.poll(() => styled(page)).toEqual(expected)
+    // the pane reads the reflection back
     await select(page, 7, 12)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
-    await expect(dialog.locator('[data-fx="reflection"] .text-fx-choice.active')).toHaveText(
-      'Half Reflection',
+    expect(await pickedTile(await paneSection(page, 'reflection'), 'Reflection: Presets')).toBe(
+      'Half Reflection: Touching',
     )
-    await dialog.locator('[data-fx="reflection"] .text-fx-choice', { hasText: /^None$/ }).click()
-    await dialog.locator('button.primary').click()
-    await expect.poll(() => mirrored(page)).toBeNull()
+    // on the whole paragraph it is drawn, under the line, and the words stay where they were
+    const wordBoxes = () =>
+      page.evaluate(() => {
+        const p = document.querySelector<HTMLElement>('.doc-page p')!
+        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+        const boxes: [string, number, number, number][] = []
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent ?? ''
+          for (const word of text.matchAll(/\S+/g)) {
+            const range = document.createRange()
+            range.setStart(node, word.index)
+            range.setEnd(node, word.index + word[0].length)
+            const r = range.getBoundingClientRect()
+            boxes.push([word[0], Math.round(r.left), Math.round(r.top), Math.round(r.width)])
+          }
+        }
+        return boxes
+      })
+    const before = await wordBoxes()
+    const setReflection = async (choice: string) => {
+      await select(page, 1, 18)
+      await pickTile(await paneSection(page, 'reflection'), 'Reflection: Presets', choice)
+    }
+    await setReflection('No Reflection')
+    await setReflection('Half Reflection: Touching')
+    await expect.poll(() => mirror(page)).toMatch(drawn)
+    expect(await wordBoxes()).toEqual(before)
+    await page.screenshot({ path: test.info().outputPath('text-effects-reflection.png') })
+    // No Reflection takes it out of the page and of the file
+    await setReflection('No Reflection')
+    await expect.poll(() => mirror(page)).toBe('none')
     await saveFromMenu(app)
     await expect
       .poll(

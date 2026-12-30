@@ -63,7 +63,7 @@ async function fixture() {
   const dirtyRef = { current: false }
   let state = {
     editor,
-    doc: { parsed, filePath: path, fileName: 'fixture.docx', hash: 'fixture' },
+    doc: { parsed, filePath: path as string | null, fileName: 'fixture.docx', hash: 'fixture' },
     dirtyRef,
     saveInFlightRef: { current: false },
     saveIncompleteRef: { current: false },
@@ -107,14 +107,32 @@ async function fixture() {
   render()
   /** run once, right after the next write: what goes wrong between the write and the reload */
   let afterWrite: (() => void) | null = null
+  const write = async (target: string, data: ArrayBuffer) => {
+    await writeFile(target, new Uint8Array(data))
+    afterWrite?.()
+    afterWrite = null
+    return { ok: true, path: target }
+  }
   window.desktop = {
-    saveDocx: async (target: string, data: ArrayBuffer) => {
-      await writeFile(target, new Uint8Array(data))
-      afterWrite?.()
-      afterWrite = null
-      return { ok: true }
-    },
+    saveDocx: write,
+    // the first save of a document without a path
+    saveDocxNew: (name: string, data: ArrayBuffer) => write(join(dir, name), data),
   } as unknown as typeof window.desktop
+  /** makes another document and returns what opens it in place of the one in the editor */
+  const another = async (text: string, fileName: string, filePath: string | null) => {
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>` }),
+    )
+    const content = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
+    return () => {
+      noteDocumentSwapped()
+      editor.commands.setContent(content)
+      state = { ...state, doc: { parsed, filePath, fileName, hash: fileName } }
+    }
+  }
+  const whileWriting = (happens: () => void) => {
+    afterWrite = happens
+  }
   /** the reload's `failing`-th editor command throws: the first rewrites the document, the second puts the caret back */
   const failReloadAt = (failing: number) => {
     afterWrite = () => {
@@ -143,6 +161,14 @@ async function fixture() {
     })
     dirtyRef.current = true
   }
+  /** takes the section break back out: a block the save cannot write again, so its reload rewrites the editor */
+  const removeBreak = () => {
+    editor.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'docProtected')
+        editor.view.dispatch(editor.state.tr.delete(offset, offset + node.nodeSize))
+    })
+    dirtyRef.current = true
+  }
   const type = (text: string) => {
     editor.view.dispatch(editor.state.tr.insertText(text, 1))
     dirtyRef.current = true
@@ -155,8 +181,19 @@ async function fixture() {
       texts: [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]),
     }
   }
-  const saved = async () => read(await readFile(path))
-  return { editor, render, insertBreakAfter, type, saved, read, failReloadAt }
+  const saved = async (name = 'fixture.docx') => read(await readFile(join(dir, name)))
+  return {
+    editor,
+    render,
+    insertBreakAfter,
+    removeBreak,
+    type,
+    saved,
+    read,
+    failReloadAt,
+    another,
+    whileWriting,
+  }
 }
 
 const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -226,10 +263,42 @@ describe('a save queued behind a save that reloads the document', () => {
   }, 20_000)
 })
 
+describe('a save that ends after another document was opened', () => {
+  it('leaves that document its own path', async () => {
+    const { render, type, another, whileWriting, saved } = await fixture()
+    type('Typed ')
+    whileWriting(await another('Other', 'other.docx', '/other.docx'))
+    expect(await save(render(), false, false)).toBe(true)
+    expect(render().doc).toMatchObject({ filePath: '/other.docx', fileName: 'other.docx' })
+    expect((await saved()).texts[0]).toBe('Typed line 01')
+  })
+
+  it('does not lend its new file to a document that has none yet', async () => {
+    const { render, another, whileWriting, saved } = await fixture()
+    const openFirst = await another('First', 'first.docx', null)
+    openFirst()
+    whileWriting(await another('Second', 'second.docx', null))
+    expect(await save(render(), false, false)).toBe(true)
+    expect(render().doc!.filePath).toBeNull()
+    expect(await save(render(), false, false)).toBe(true)
+    expect((await saved('first.docx')).texts).toEqual(['First'])
+    expect((await saved('second.docx')).texts).toEqual(['Second'])
+  })
+})
+
 describe('a reload that fails part-way', () => {
+  /** a saved section break, taken out again: the save that follows rewrites the editor */
+  async function breakRemoved() {
+    const made = await fixture()
+    made.insertBreakAfter(1)
+    expect(await save(made.render(), false, true)).toBe(true)
+    await nextTask()
+    made.removeBreak()
+    return made
+  }
+
   it('before the editor was rewritten: the next save works from the document as it was', async () => {
-    const { editor, render, insertBreakAfter, type, saved, failReloadAt } = await fixture()
-    insertBreakAfter(1)
+    const { editor, render, type, saved, failReloadAt } = await breakRemoved()
     const before = editor.state.doc
     failReloadAt(1)
     expect(await save(render(), false, true)).toBe(false)
@@ -237,12 +306,11 @@ describe('a reload that fails part-way', () => {
     type('Typed ')
     await nextTask()
     expect(await save(render(), false, false)).toBe(true)
-    expect(await saved()).toEqual({ sections: 2, texts: ['Typed line 01', ...LINES.slice(1)] })
+    expect(await saved()).toEqual({ sections: 1, texts: ['Typed line 01', ...LINES.slice(1)] })
   })
 
   it('after the editor was rewritten: the next save works from the re-parsed document', async () => {
-    const { editor, render, insertBreakAfter, type, saved, failReloadAt } = await fixture()
-    insertBreakAfter(1)
+    const { editor, render, type, saved, failReloadAt } = await breakRemoved()
     const before = editor.state.doc
     failReloadAt(2)
     expect(await save(render(), false, true)).toBe(false)
@@ -250,7 +318,7 @@ describe('a reload that fails part-way', () => {
     type('Typed ')
     await nextTask()
     expect(await save(render(), false, false)).toBe(true)
-    expect(await saved()).toEqual({ sections: 2, texts: ['Typed line 01', ...LINES.slice(1)] })
+    expect(await saved()).toEqual({ sections: 1, texts: ['Typed line 01', ...LINES.slice(1)] })
   })
 })
 

@@ -20,6 +20,12 @@ export const ar = {
   aiScopeSelection: 'المحدد: {words} كلمة',
   aiScopeSelectionTip: 'تعليمات إعادة الصياغة تُطبق افتراضيًا على التحديد فقط؛ انقر للمعاينة',
   aiScopeClearTitle: 'إلغاء نطاق التحديد',
+  aiScopeOnly: 'التحديد فقط',
+  aiScopeOnlyOnTitle:
+    'التحديد فقط مُفعّل: يُرسل التحديد وحده دون بقية المستند أو الرسائل السابقة، ولا يمكن تغيير سواه',
+  aiScopeOnlyOffTitle:
+    'أرسل التحديد وحده: دون بقية المستند أو الرسائل السابقة، وتبقى التعديلات داخله',
+  aiScopeOnlyQuote: 'التحديد فقط: {words} كلمة',
   aiAskBtn: 'اسأل الذكاء الاصطناعي',
   aiAskTitle: 'طلب تعديل على التحديد',
   aiAskEditTitle: 'تعديل هذه التعليمات في قائمة الانتظار',
@@ -27,6 +33,9 @@ export const ar = {
   aiAskSendNow: 'إرسال الآن',
   aiAskQueue: 'إضافة إلى قائمة الانتظار',
   aiAskUpdate: 'تحديث',
+  aiAskPolish: 'تحسين',
+  aiAskShorten: 'اختصار',
+  aiAskExpand: 'توسيع',
   aiChipPolish: 'حسّن هذه الفقرة',
   aiChipShorten: 'اجعل هذه الفقرة أكثر إيجازًا',
   aiChipExpand: 'وسّع هذه الفقرة',
@@ -65,7 +74,7 @@ export const ar = {
   aiSwitchModelTitle: 'تبديل نموذج الذكاء الاصطناعي',
   aiNewChatTitle: 'محادثة جديدة',
   aiCollapseTitle: 'طي اللوحة',
-  aiHistorySep: '—— المحادثة السابقة ——',
+  aiHistorySep: 'المحادثة السابقة',
   aiEmptyTitle: 'دع الذكاء الاصطناعي يساعدك في الكتابة والتحرير',
   aiEmptyBody1: 'يمكنك إعطاء تعليمات أو طرح سؤال مباشرة؛',
   aiEmptyBody2: 'عند تحديد نص، تُطبَّق أوامر إعادة الكتابة على التحديد.',
@@ -82,6 +91,8 @@ export const ar = {
   aiRegenerateTitle: 'إعادة الإنشاء',
   aiSnapshotsTitle: 'لقطات الإصدارات',
   aiRollback: 'استرجاع',
+  aiRolledBack: 'تم التراجع عن التغييرات',
+  aiRollbackUndo: 'إعادة التطبيق',
   aiScopeSelected: 'تم تحديد {count} فقرة',
   aiScopeEmptyDoc: 'مستند فارغ',
   aiScopeCursor: 'عند المؤشر',
@@ -98,11 +109,14 @@ export const ar = {
   aiTrackOnTitle:
     'تعقب التغييرات مفعّل: تُوضع علامة على تغييرات محتوى الذكاء الاصطناعي كمراجعات (الإدراجات مسطّرة والحذف مشطوب)؛ اقبلها أو ارفضها في «مراجعة»',
   aiTrackOffTitle:
-    'تعقب التغييرات متوقف: تُطبَّق تغييرات الذكاء الاصطناعي فورًا (لا يزال بإمكانك الاسترجاع عبر لقطات الإصدارات)',
+    'تعقب التغييرات متوقف: تُطبَّق تغييرات الذكاء الاصطناعي فورًا (لا يزال بإمكانك الاسترجاع من أسفل الرد)',
   aiRevisionBarTitle: 'المراجعات',
   aiRevisionCount: '{count} تغييرات معلقة',
+  aiRevisionKindReplace: 'مُستبدل',
+  aiRevisionKindInsert: 'مُدرج',
   aiRevisionRejectAll: 'رفض الكل',
   aiRevisionAcceptAll: 'قبول الكل',
+
   aiProofreadProgress: 'جارٍ التدقيق · الفقرة {done} من {total}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -133,8 +147,7 @@ export const ar = {
   aiRevTypeNumeral: 'الأرقام',
   aiRevTypeQuantityUnit: 'الوحدات',
   aiRevTypeSerialNo: 'الترقيم',
-  aiRevTypeOther: 'أخرى',
-  aiTurnLimit:
+  aiRevTypeOther: 'أخرى',  aiTurnLimit:
     '(تم بلوغ الحد الأقصى لجولات استدعاء الأدوات لهذا الطلب؛ الإجابة أعلاه تستند إلى الخطوات المكتملة وقد تكون غير كاملة.)',
   aiStopped: '(تم الإيقاف)',
   aiNoReply: 'لم يُرجع الذكاء الاصطناعي أي محتوى.',
@@ -183,6 +196,7 @@ export const ar = {
   aiPartialAdopt: 'احتفاظ',
   aiPartialDiscard: 'تجاهل',
   aiSumProtectedBlocked: 'لم يُطبَّق: المستند محمي خارج المناطق القابلة للتحرير',
+  aiSumScopeBlocked: 'لم يُطبّق: خارج التحديد',
   aiSumInsertedBlocks: 'تم إدراج {count} كتلة',
   aiSumCreateDocument: 'إنشاء مستند جديد',
   aiSumCreatedDocument: 'تم إنشاء {name}',
@@ -221,7 +235,6 @@ export const ar = {
   aiCmdImages: 'تم تحديث {count} صورة',
   aiCmdToc: 'تم إدراج جدول محتويات ({count} إدخالًا)',
   aiCmdSkipped: ' (تم تخطي {count} كتلة محمية)',
-  aiStarterMindMap: 'إنشاء خريطة ذهنية لهذا المستند',
   aiMindMapBtn: 'خريطة ذهنية بالذكاء الاصطناعي',
   aiMindMapPrompt:
     'أنشئ خريطة ذهنية لهذا المستند، ونظّم المواضيع الرئيسية والمفاهيم الأساسية وفق بنية أقسامه',

@@ -20,6 +20,12 @@ export const ko = {
   aiScopeSelection: '선택됨: {words}자',
   aiScopeSelectionTip: '다시 쓰기류 지시는 기본적으로 선택 영역에만 적용됩니다. 클릭하여 미리 보기',
   aiScopeClearTitle: '선택 범위 해제',
+  aiScopeOnly: '선택 영역만',
+  aiScopeOnlyOnTitle:
+    '선택 영역만 켜짐: 선택한 내용만 보내며 문서의 나머지 부분과 이전 메시지는 보내지 않고, 선택한 부분만 변경할 수 있습니다',
+  aiScopeOnlyOffTitle:
+    '선택한 내용만 보내기: 문서의 나머지 부분과 이전 메시지는 제외하고, 변경은 선택 영역 안에서만 합니다',
+  aiScopeOnlyQuote: '선택 영역만: {words}단어',
   aiAskBtn: 'AI 수정 요청',
   aiAskTitle: '선택 영역에 대한 수정 요청',
   aiAskEditTitle: '이 수정 지시 편집',
@@ -27,6 +33,9 @@ export const ko = {
   aiAskSendNow: '지금 보내기',
   aiAskQueue: '대기열에 추가',
   aiAskUpdate: '업데이트',
+  aiAskPolish: '다듬기',
+  aiAskShorten: '간결하게',
+  aiAskExpand: '늘리기',
   aiChipPolish: '이 문단 다듬기',
   aiChipShorten: '이 문단 간결하게',
   aiChipExpand: '이 내용 확장하기',
@@ -66,7 +75,7 @@ export const ko = {
   aiSwitchModelTitle: 'AI 모델 전환',
   aiNewChatTitle: '새 대화',
   aiCollapseTitle: '패널 접기',
-  aiHistorySep: '―― 이전 대화 내용 ――',
+  aiHistorySep: '이전 대화 내용',
   aiEmptyTitle: 'AI에게 작성과 편집을 맡겨 보세요',
   aiEmptyBody1: '지시를 내리거나 바로 질문할 수 있습니다.',
   aiEmptyBody2: '텍스트를 선택하면 고쳐 쓰기 지시는 선택 영역에 적용됩니다.',
@@ -82,7 +91,9 @@ export const ko = {
   aiCopied: '복사됨',
   aiRegenerateTitle: '다시 생성',
   aiSnapshotsTitle: '버전 스냅샷',
-  aiRollback: '롤백',
+  aiRollback: '변경 전으로 되돌리기',
+  aiRolledBack: '변경 전으로 되돌림',
+  aiRollbackUndo: '다시 적용',
   aiScopeSelected: '{count}개 단락 선택됨',
   aiScopeEmptyDoc: '빈 문서',
   aiScopeCursor: '커서 위치',
@@ -98,11 +109,15 @@ export const ko = {
   aiTrackChanges: '변경 내용 추적',
   aiTrackOnTitle:
     '변경 내용 추적 켜짐: AI의 내용 변경은 변경 내용으로 표시됩니다(삽입은 밑줄, 삭제는 취소선). 검토에서 적용하거나 거부하세요',
-  aiTrackOffTitle: '변경 내용 추적 꺼짐: AI 변경 사항이 바로 적용됩니다(버전 스냅샷으로 롤백 가능)',
+  aiTrackOffTitle:
+    '변경 내용 추적 꺼짐: AI 변경 사항이 바로 적용됩니다(답변 아래에서 변경 전으로 되돌릴 수 있음)',
   aiRevisionBarTitle: '변경 내용',
   aiRevisionCount: '변경 {count}건',
+  aiRevisionKindReplace: '교체됨',
+  aiRevisionKindInsert: '삽입됨',
   aiRevisionRejectAll: '모두 거부',
   aiRevisionAcceptAll: '모두 적용',
+
   aiProofreadProgress: '교정 중 · 문단 {done}/{total}',
   aiProofreadTrackToast:
     '이번 교정에서 추적 변경이 자동 켜졌습니다. 승인한 제안은 추적 변경으로 문서에 들어갑니다',
@@ -134,8 +149,7 @@ export const ko = {
   aiRevTypeNumeral: '숫자 표기',
   aiRevTypeQuantityUnit: '단위',
   aiRevTypeSerialNo: '번호',
-  aiRevTypeOther: '기타',
-  aiTurnLimit:
+  aiRevTypeOther: '기타',  aiTurnLimit:
     '(요청당 도구 호출 한도에 도달하여, 지금까지 완료한 내용을 기반으로 한 답변입니다. 불완전할 수 있습니다.)',
   aiStopped: '(중지됨)',
   aiNoReply: 'AI가 응답을 반환하지 않았습니다.',
@@ -184,6 +198,7 @@ export const ko = {
   aiPartialAdopt: '사용',
   aiPartialDiscard: '버리기',
   aiSumProtectedBlocked: '적용되지 않음: 편집 가능한 영역 외에는 문서가 보호되어 있습니다',
+  aiSumScopeBlocked: '적용 안 됨: 선택 영역 밖',
   aiSumInsertedBlocks: '블록 {count}개 삽입',
   aiSumCreateDocument: '새 문서 만들기',
   aiSumCreatedDocument: '{name} 생성됨',
@@ -222,7 +237,6 @@ export const ko = {
   aiCmdImages: '이미지 {count}장을 업데이트했습니다',
   aiCmdToc: '목차를 삽입했습니다({count}개 항목)',
   aiCmdSkipped: ' (보호된 블록 {count}개 건너뜀)',
-  aiStarterMindMap: '이 문서의 마인드맵 생성',
   aiMindMapBtn: 'AI 마인드맵',
   aiMindMapPrompt:
     '이 문서의 마인드맵을 생성하고, 장 구조에 따라 주요 주제와 핵심 개념을 정리해 주세요',

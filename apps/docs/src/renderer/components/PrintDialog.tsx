@@ -16,7 +16,10 @@ import type { PrintDuplex, PrintPaper, PrinterInfo } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
 import { blockIdAtSelection, initialPrintPageIndex, pageBlockIds } from '../print-page-of-selection'
 import { parsePrintRange } from '../print-range'
+import { planPrintTurns, type SheetPx } from '../print-turn'
 import { clearPrintZoom, setPrintZoom } from '../print-zoom'
+import { NumberSpin } from '@onedesk/ui'
+import { useModalKeys } from './modal-keys'
 
 type RangeMode = 'all' | 'current' | 'custom'
 
@@ -32,18 +35,13 @@ const pvPages = (): HTMLElement[] => [
   ...document.querySelectorAll<HTMLElement>('.pagination-preview .pv-page'),
 ]
 
-/** The document's own paper in twips, read off the first preview sheet: the
- * pagination slices pages at the section geometry (96 px per inch), so the
- * sheet's layout box maps back 1:1. `offsetWidth`/`offsetHeight` ignore the
- * preview's visual zoom. Null when no sheet exists yet — the CUPS route then
- * keeps Chromium's default paper rather than printing a wrong size. */
-function paperOfPreview(): PrintPaper | undefined {
-  const page = pvPages()[0]
-  if (!page) return undefined
-  const w = page.offsetWidth
-  const h = page.offsetHeight
-  if (!(w > 0) || !(h > 0)) return undefined
-  return { widthTwips: Math.round(w * 15), heightTwips: Math.round(h * 15) }
+/** The job's paper in twips, from the preview sheets' layout boxes: the
+ * pagination slices pages at the section geometry (96 px per inch), so a
+ * sheet's box maps back 1:1. Undefined when no sheet exists yet — the CUPS
+ * route then keeps Chromium's default paper rather than printing a wrong size. */
+function paperTwips(paper: SheetPx | undefined): PrintPaper | undefined {
+  if (!paper || !(paper.w > 0) || !(paper.h > 0)) return undefined
+  return { widthTwips: Math.round(paper.w * 15), heightTwips: Math.round(paper.h * 15) }
 }
 
 export function PrintDialog({
@@ -110,16 +108,7 @@ export function PrintDialog({
     }
   }, [])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  const keys = useModalKeys(onClose)
 
   const current = Math.min(page, Math.max(0, pageCount - 1))
   const ready = pageCount > 0
@@ -176,16 +165,30 @@ export function PrintDialog({
     const els = pvPages()
     if (!selected || selected.length === 0 || printing) return
     const sel = new Set(selected)
+    const printedEls = els.filter((_, i) => sel.has(i))
+    if (printedEls.length === 0) return
     setPrinting(true)
     // pv-print-skip only takes effect in the print stylesheet: the on-screen
     // (hidden) preview keeps its layout while unselected sheets don't print.
     els.forEach((el, i) => el.classList.toggle('pv-print-skip', !sel.has(i)))
+    // Unselected sheets must not determine the print job's paper/orientation.
+    // `offsetWidth`/`offsetHeight` ignore the preview's visual zoom.
+    const plan = planPrintTurns(printedEls.map((el) => ({ w: el.offsetWidth, h: el.offsetHeight })))
+    printedEls.forEach((el, i) => {
+      const turn = plan?.turns[i] ?? null
+      el.classList.toggle('pv-print-turn', turn !== null)
+      if (turn !== null && turn < 1) el.style.setProperty('--pv-turn-scale', String(turn))
+      if (turn !== null && plan) {
+        const dx = (plan.paper.w - el.offsetHeight * turn) / 2
+        if (dx > 0.01) el.style.setProperty('--pv-turn-dx', `${dx}px`)
+      }
+    })
     const scale = setPrintZoom('printer')
     try {
       const r = await window.desktop.print(
         scale,
         systemDialog ? { deviceName: null } : { deviceName, copies, collate, duplex },
-        paperOfPreview(),
+        paperTwips(plan?.paper),
       )
       if (r.ok) {
         onClose()
@@ -195,16 +198,25 @@ export function PrintDialog({
       // not ok without an error = canceled in the system dialog: keep the dialog open
     } finally {
       clearPrintZoom()
-      els.forEach((el) => el.classList.remove('pv-print-skip'))
+      els.forEach((el) => {
+        el.classList.remove('pv-print-skip', 'pv-print-turn')
+        el.style.removeProperty('--pv-turn-scale')
+        el.style.removeProperty('--pv-turn-dx')
+      })
       setPrinting(false)
     }
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal print-dialog" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className="modal print-dialog dlg pg-dlg"
+        role="dialog"
+        aria-label={t('appPrintTitle')}
+        onClick={(e) => e.stopPropagation()}
+      >
         <h2>{t('appPrintTitle')}</h2>
-        <div className="print-dialog-body">
+        <div className="print-dialog-body dlg-body">
           <div className="print-preview-pane">
             {ready ? (
               <>
@@ -253,21 +265,23 @@ export function PrintDialog({
                 ))}
                 <option value={SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
               </select>
-              <label className="print-field">
-                <span>{t('appPrintCopies')}</span>
-                <input
-                  type="number"
-                  className="print-copies"
-                  min={1}
-                  max={999}
-                  value={copies}
-                  disabled={systemDialog}
-                  onChange={(e) =>
-                    setCopies(Math.min(999, Math.max(1, Math.round(Number(e.target.value)) || 1)))
-                  }
-                />
+              <label className="print-field dlg-field">
+                <span className="dlg-label">{t('appPrintCopies')}</span>
+                <NumberSpin disabled={systemDialog}>
+                  <input
+                    type="number"
+                    className="print-copies"
+                    min={1}
+                    max={999}
+                    value={copies}
+                    disabled={systemDialog}
+                    onChange={(e) =>
+                      setCopies(Math.min(999, Math.max(1, Math.round(Number(e.target.value)) || 1)))
+                    }
+                  />
+                </NumberSpin>
               </label>
-              <label className="print-radio">
+              <label className="print-radio dlg-check">
                 <input
                   type="checkbox"
                   checked={collate}
@@ -276,8 +290,8 @@ export function PrintDialog({
                 />
                 {t('appPrintCollate')}
               </label>
-              <label className="print-field">
-                <span>{t('appPrintDuplex')}</span>
+              <label className="print-field dlg-field">
+                <span className="dlg-label">{t('appPrintDuplex')}</span>
                 <select
                   className="print-select"
                   value={duplex}
@@ -300,7 +314,7 @@ export function PrintDialog({
             </fieldset>
             <fieldset>
               <legend>{t('appPrintRange')}</legend>
-              <label className="print-radio">
+              <label className="print-radio dlg-check">
                 <input
                   type="radio"
                   name="print-range"
@@ -309,7 +323,7 @@ export function PrintDialog({
                 />
                 {t('appPrintRangeAll')}
               </label>
-              <label className="print-radio">
+              <label className="print-radio dlg-check">
                 <input
                   type="radio"
                   name="print-range"
@@ -318,7 +332,7 @@ export function PrintDialog({
                 />
                 {t('appPrintRangeCurrent')}
               </label>
-              <label className="print-radio">
+              <label className="print-radio dlg-check">
                 <input
                   type="radio"
                   name="print-range"
@@ -329,7 +343,7 @@ export function PrintDialog({
               </label>
               <input
                 type="text"
-                className={`print-range-input ${rangeInvalid ? 'invalid' : ''}`}
+                className={`print-range-input dlg-input ${rangeInvalid ? 'invalid' : ''}`}
                 placeholder={t('appPrintRangeHint')}
                 value={customRange}
                 disabled={rangeMode !== 'custom'}

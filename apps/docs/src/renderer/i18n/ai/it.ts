@@ -5,14 +5,18 @@ export const it = {
   aiEmptyDraftBody1:
     "Descrivi l'argomento e i punti chiave, o incolla il materiale di riferimento;",
   aiEmptyDraftBody2: "l'IA scrive la prima bozza direttamente sulla pagina.",
-  aiStarterSummarize: 'Riassumi i punti chiave di questo documento',
-  aiStarterPolishAll: "Rifinisci l'intero documento con un tono più professionale",
-  aiStarterContinue: 'Continua a scrivere da dove il documento si interrompe',
-  aiStarterFillTemplate: 'Trova e compila i segnaposto nel documento',
+  aiStarterSummarize: 'Riassumi i punti chiave',
+  aiStarterPolishAll: 'Rendi il tono più professionale',
+  aiStarterContinue: 'Continua a scrivere dalla fine',
+  aiStarterFillTemplate: 'Compila i segnaposto',
   aiOneDeskLoginBtn: 'Accedi a OneDesk',
   aiOneDeskLoginOk: 'Accesso a OneDesk effettuato',
   aiPanelTitle: 'OneDesk',
-  aiOpenAssistant: "Apri l'assistente IA",
+
+  aiStarterSummarize: 'Riassumi i punti chiave di questo documento',
+  aiStarterPolishAll: "Rifinisci l'intero documento con un tono più professionale",
+  aiStarterContinue: 'Continua a scrivere da dove il documento si interrompe',
+  aiStarterFillTemplate: 'Trova e compila i segnaposto nel documento',  aiOpenAssistant: "Apri l'assistente IA",
   aiSummarizeBtn: 'Riassunto IA',
   aiSummarizePrompt: 'Riassumi il contenuto principale e i punti chiave di questo documento',
   aiPolishBtn: 'Rifinitura IA',
@@ -23,6 +27,12 @@ export const it = {
   aiScopeSelectionTip:
     "Le istruzioni di riscrittura si applicano per impostazione predefinita alla selezione; fai clic per l'anteprima",
   aiScopeClearTitle: "Rimuovi l'ambito della selezione",
+  aiScopeOnly: 'Solo selezione',
+  aiScopeOnlyOnTitle:
+    'Solo selezione attivo: viene inviata solo la selezione, senza il resto del documento né i messaggi precedenti, e solo essa può essere modificata',
+  aiScopeOnlyOffTitle:
+    'Invia solo la selezione: senza il resto del documento né i messaggi precedenti; le modifiche restano al suo interno',
+  aiScopeOnlyQuote: 'Solo selezione: {words} parole',
   aiAskBtn: "Chiedi all'IA",
   aiAskTitle: 'Richiedi una modifica alla selezione',
   aiAskEditTitle: 'Modifica questa istruzione in coda',
@@ -30,6 +40,9 @@ export const it = {
   aiAskSendNow: 'Invia ora',
   aiAskQueue: 'Aggiungi alla coda',
   aiAskUpdate: 'Aggiorna',
+  aiAskPolish: 'Migliora',
+  aiAskShorten: 'Accorcia',
+  aiAskExpand: 'Amplia',
   aiChipPolish: 'Rifinisci questo passaggio',
   aiChipShorten: 'Rendi questo passaggio più conciso',
   aiChipExpand: 'Espandi questo passaggio',
@@ -69,12 +82,12 @@ export const it = {
   aiSwitchModelTitle: 'Cambia modello IA',
   aiNewChatTitle: 'Nuova conversazione',
   aiCollapseTitle: 'Comprimi pannello',
-  aiHistorySep: '—— Conversazione precedente ——',
+  aiHistorySep: 'Conversazione precedente',
   aiEmptyTitle: "Lascia che l'IA ti aiuti a scrivere e modificare",
   aiEmptyBody1: "Dai un'istruzione o fai semplicemente una domanda;",
   aiEmptyBody2: 'con del testo selezionato, i comandi di riscrittura si applicano alla selezione.',
   aiStarterWeeklyReport: 'Scrivi un report settimanale del progetto',
-  aiStarterLaunchPost: 'Scrivi un annuncio di lancio di un prodotto',
+  aiStarterLaunchPost: 'Scrivi un annuncio di prodotto',
   aiStarterEventOutline: 'Prepara la scaletta di un evento',
   aiThinking: 'Riflessione in corso',
   aiWorkedSteps: 'Completato · {n} passaggi',
@@ -86,6 +99,8 @@ export const it = {
   aiRegenerateTitle: 'Rigenera',
   aiSnapshotsTitle: 'Snapshot delle versioni',
   aiRollback: 'Ripristina',
+  aiRolledBack: 'Modifiche annullate',
+  aiRollbackUndo: 'Riapplica',
   aiScopeSelected: '{count} paragrafo/i selezionato/i',
   aiScopeEmptyDoc: 'Documento vuoto',
   aiScopeCursor: 'Al cursore',
@@ -102,11 +117,14 @@ export const it = {
   aiTrackOnTitle:
     "Revisioni attivate: le modifiche ai contenuti dell'IA sono contrassegnate come revisioni (inserimenti sottolineati, eliminazioni barrate); accettale o rifiutale in Revisione",
   aiTrackOffTitle:
-    "Revisioni disattivate: le modifiche dell'IA vengono applicate subito (puoi comunque ripristinare tramite gli snapshot delle versioni)",
+    "Revisioni disattivate: le modifiche dell'IA vengono applicate subito (puoi comunque ripristinare sotto la risposta)",
   aiRevisionBarTitle: 'Revisioni',
   aiRevisionCount: '{count} modifiche in sospeso',
+  aiRevisionKindReplace: 'Sostituito',
+  aiRevisionKindInsert: 'Inserito',
   aiRevisionRejectAll: 'Rifiuta tutto',
   aiRevisionAcceptAll: 'Accetta tutto',
+
   aiProofreadProgress: 'Correzione in corso · paragrafo {done} di {total}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -138,8 +156,7 @@ export const it = {
   aiRevTypeNumeral: 'Numeri',
   aiRevTypeQuantityUnit: 'Unità di misura',
   aiRevTypeSerialNo: 'Numerazione',
-  aiRevTypeOther: 'Altro',
-  aiTurnLimit:
+  aiRevTypeOther: 'Altro',  aiTurnLimit:
     '(Raggiunto il limite di chiamate agli strumenti per questa richiesta; la risposta sopra riflette i passaggi completati finora e potrebbe essere incompleta.)',
   aiStopped: '(Interrotto)',
   aiNoReply: "L'IA non ha restituito alcun contenuto.",
@@ -192,6 +209,7 @@ export const it = {
   aiPartialDiscard: 'Scarta',
   aiSumProtectedBlocked:
     'Non applicato: il documento è protetto al di fuori delle aree modificabili',
+  aiSumScopeBlocked: 'Non applicato: fuori dalla selezione',
   aiSumInsertedBlocks: '{count} blocco/i inserito/i',
   aiSumCreateDocument: 'Crea nuovo documento',
   aiSumCreatedDocument: '{name} creato',
@@ -231,7 +249,6 @@ export const it = {
   aiCmdImages: '{count} immagine/i aggiornata/e',
   aiCmdToc: 'Sommario inserito ({count} voci)',
   aiCmdSkipped: ' ({count} blocco/i protetto/i ignorato/i)',
-  aiStarterMindMap: 'Genera una mappa mentale di questo documento',
   aiMindMapBtn: 'Mappa mentale IA',
   aiMindMapPrompt:
     'Genera una mappa mentale di questo documento, organizzando i temi principali e i concetti chiave secondo la struttura delle sezioni',

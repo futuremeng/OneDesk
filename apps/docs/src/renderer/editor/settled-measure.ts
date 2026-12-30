@@ -84,7 +84,12 @@ export function noteFloatTransaction(tr: Transaction): void {
   }
 }
 
-/** both shrink plugins report every transaction */
+/** changes with every transaction that may have re-wrapped a paragraph it did not replace */
+export function structureGeneration(): number {
+  return structureGen
+}
+
+/** every plugin measuring through the cache reports every transaction */
 const noted = new WeakSet<Transaction>()
 /** counts the transactions that may have changed a paragraph other than the ones they replaced */
 let structureGen = 0
@@ -203,6 +208,47 @@ export function measureNatural<T>(el: HTMLElement, fn: () => T): T {
   }
 }
 
+type LateRewrap = (node: ProseMirrorNode, pos: number, doc: ProseMirrorNode) => boolean
+const lateRewraps: LateRewrap[] = []
+
+/**
+ * A pass that waits for a streamed tail to settle, or runs a frame behind the
+ * document, and moves a paragraph's line breaks inside the box it already has
+ * (tab stops, hyphenation rules, fit text) names the paragraphs it does that
+ * to: what the shrink loops measured for them while the tail streamed is stale.
+ */
+export function noteLateRewrap(test: LateRewrap): void {
+  lateRewraps.push(test)
+}
+
+/**
+ * What a measuring plugin view keeps when it is re-created in place:
+ * registering a plugin re-creates every plugin view, and no layout input can
+ * change in between, so the paragraphs measured stay measured. A view that is
+ * destroyed and not re-created in the same task takes its memory with it.
+ */
+export class ViewMemories<M extends object> {
+  private kept = new WeakMap<EditorView, { memory: M; owner: object | null }>()
+
+  constructor(private create: () => M) {}
+
+  claim(view: EditorView, owner: object): M {
+    let slot = this.kept.get(view)
+    if (!slot) this.kept.set(view, (slot = { memory: this.create(), owner }))
+    slot.owner = owner
+    return slot.memory
+  }
+
+  release(view: EditorView, owner: object): void {
+    const slot = this.kept.get(view)
+    if (slot?.owner !== owner) return
+    slot.owner = null
+    queueMicrotask(() => {
+      if (slot.owner === null && this.kept.get(view) === slot) this.kept.delete(view)
+    })
+  }
+}
+
 interface ViewDescLike {
   node?: ProseMirrorNode | null
   dom?: Node
@@ -211,6 +257,28 @@ interface ViewDescLike {
   children?: ViewDescLike[]
   size: number
   border: number
+}
+
+type DomPoint = { node: Node; offset: number }
+
+/**
+ * view.domAtPos for positions inside one textblock, off its own view descriptor:
+ * view.domAtPos walks every top-level block before it, N² over a document's words.
+ */
+export function domAtWithin(
+  view: EditorView,
+  node: ProseMirrorNode,
+  pos: number,
+  el: HTMLElement,
+): (at: number) => DomPoint {
+  type Desc = ViewDescLike & { domFromPos?: (pos: number, side: number) => DomPoint }
+  let desc: Desc | undefined
+  // under a node decoration the descriptor hangs on the wrapper
+  for (let d: Node | null = el; d && d !== view.dom && !desc; d = d.parentNode)
+    desc = (d as { pmViewDesc?: Desc }).pmViewDesc
+  if (desc?.node !== node || typeof desc.domFromPos !== 'function') return (at) => view.domAtPos(at)
+  const inside = desc
+  return (at) => inside.domFromPos!(at - pos - inside.border, 0)
 }
 
 interface Entry<T> {
@@ -266,10 +334,13 @@ export class SettledParagraphCache<T> {
    * @param stableNow a result that changes nothing about the paragraph's
    *   own decorations (nothing to shrink) cannot alter its layout, so it is
    *   settled after a single pass
+   * @param natural measure with the paginator's inline page gaps hidden; a
+   *   measurement that reads positions on the lines as they stand passes false
    */
   constructor(
     private shift: (result: T, delta: number) => T,
     private stableNow: (result: T) => boolean = () => false,
+    private natural = true,
   ) {}
 
   clear(): void {
@@ -277,6 +348,47 @@ export class SettledParagraphCache<T> {
     this.measuredAt = -1
     this.heightAtPass = -1
     this.blockHeights = null
+  }
+
+  forget(node: ProseMirrorNode): void {
+    this.results.delete(node)
+  }
+
+  /** a paragraph whose box moved since counts its rounds from the start, as one never measured does */
+  restartRounds(): void {
+    for (const entry of this.results.values()) entry.rounds = 0
+  }
+
+  /** the tail has settled: the paragraphs a late pass re-wraps in place are measured again */
+  forgetLateRewrapped(doc: ProseMirrorNode): ProseMirrorNode[] {
+    const nodes: ProseMirrorNode[] = []
+    if (lateRewraps.length === 0 || this.results.size === 0) return nodes
+    doc.descendants((node, pos) => {
+      if (!node.isTextblock) return true
+      if (this.results.has(node) && lateRewraps.some((test) => test(node, pos, doc))) {
+        this.results.delete(node)
+        nodes.push(node)
+      }
+      return false
+    })
+    return nodes
+  }
+
+  /** the paragraphs in these top-level blocks wrap at another width: measured again, the rest keep their results */
+  forgetWithin(blocks: readonly HTMLElement[]): ProseMirrorNode[] {
+    const nodes: ProseMirrorNode[] = []
+    for (const el of blocks) {
+      const node = (el as { pmViewDesc?: { node?: ProseMirrorNode } }).pmViewDesc?.node
+      if (!node) continue
+      if (node.isTextblock) nodes.push(node)
+      else
+        node.descendants((n) => {
+          if (n.isTextblock) nodes.push(n)
+          return !n.isTextblock
+        })
+    }
+    for (const node of nodes) this.results.delete(node)
+    return nodes
   }
 
   /** once per pass: vertical bands beside which text wraps; drops paragraphs the previous pass never visited */
@@ -334,7 +446,11 @@ export class SettledParagraphCache<T> {
   ): T | null {
     const el = dom ?? view.nodeDOM(pos)
     if (!(el instanceof HTMLElement)) return null
-    return measureNatural(el, () => this.measureEl(node, pos, el, measureParagraph))
+    return this.asWrapped(el, () => this.measureEl(node, pos, el, measureParagraph))
+  }
+
+  private asWrapped<R>(el: HTMLElement, fn: () => R): R {
+    return this.natural ? measureNatural(el, fn) : fn()
   }
 
   /**
@@ -385,9 +501,11 @@ export class SettledParagraphCache<T> {
         (e) => measureParagraph(paras[i], e),
         keyOnTop,
       )
-    const gaps = els.flatMap((el) =>
-      el ? Array.from(el.querySelectorAll<HTMLElement>('.page-gap-inline')) : [],
-    )
+    const gaps = this.natural
+      ? els.flatMap((el) =>
+          el ? Array.from(el.querySelectorAll<HTMLElement>('.page-gap-inline')) : [],
+        )
+      : []
     if (gaps.length === 0) {
       els.forEach((el, i) => {
         if (el) out[i] = measureAt(i, el, true)
@@ -472,7 +590,7 @@ export class SettledParagraphCache<T> {
     })
     open.forEach((i, k) => {
       const el = els[k]!
-      out[i] = measureNatural(el, () =>
+      out[i] = this.asWrapped(el, () =>
         this.measureEl(paras[i].node, paras[i].pos, el, (e) => measureParagraph(paras[i], e)),
       )
     })

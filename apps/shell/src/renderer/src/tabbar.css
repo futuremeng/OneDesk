@@ -1,7 +1,17 @@
-/* Chrome-style tab strip: tinted bar, white active tab with rounded top
- * corners + concave "feet" merging into the content area below.
- * Metrics copied from Chrome (macOS, light): 40px strip, 34px tabs that
- * shrink from 240px but never stretch, "+" hugging the last tab. */
+/* Tab strip in the OneDesk Super App grammar ("A2"): every tab is a
+ * detached 29px rounded block floating in the tinted strip — inactive tabs
+ * carry a faint constant tint, the active one is the brightest block lifted
+ * by a soft shadow (no outline ring). No fused feet: the strip closes with its
+ * own 0.5px bottom hairline instead of merging into the page below.
+ * Metrics/colors from the Super App's Shell.css (.project-tab / .gtab /
+ * --cr-* tokens).
+ *
+ * The strip never scrolls. Every tab's width is worked out in
+ * src/shared/tab-strip-layout.ts and set inline: a tab is as wide as its name
+ * (240px at most); short of room, long names shorten first, then all narrow
+ * together — to two whole characters, then one — then a tab that cannot show
+ * one whole character is its icon alone, and what still does not fit is
+ * collapsed into the tab list. */
 /* Interface scale (issue #1913).
  *
  * The shell window is its own webContents and the six editors are
@@ -13,10 +23,23 @@
 }
 
 .tab-bar {
-  --tabstrip-bg: #ebebeb;
-  --tabstrip-text: #454746;
-  --tabstrip-text-active: #1f1f1f;
-  --tab-separator: rgba(0, 0, 0, 0.22);
+  /* Word for Mac's title-bar band (sampled in sRGB, window frontmost), so the
+     strip runs on into the editors' ribbon as one band */
+  --tabstrip-bg: #f5f5f5;
+  --tabstrip-line: rgba(0, 0, 0, 0.1);
+  --tabstrip-text: #55524b;
+  --tabstrip-text-active: #000000;
+  --tab-separator: rgba(0, 0, 0, 0.18);
+  /* a touch above the Super App's 0.045/0.08: at that strength a row of
+     inactive tabs melted into one long gray band */
+  --tab-tint: rgba(0, 0, 0, 0.065);
+  --tab-tint-hover: rgba(0, 0, 0, 0.095);
+  --tab-hover: rgba(0, 0, 0, 0.04);
+  --tab-active-bg: #ffffff;
+  --tab-active-ring: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --tab-drag-lift: 0 3px 12px rgba(0, 0, 0, 0.22);
+  --tab-close-hover: rgba(0, 0, 0, 0.09);
+  --tab-btn-hover: rgba(0, 0, 0, 0.08);
   position: fixed;
   top: 0;
   left: 0;
@@ -27,6 +50,20 @@
   background: var(--tabstrip-bg);
   -webkit-app-region: drag;
   z-index: 10;
+}
+
+/* the strip's own bottom hairline (scaleY → 0.5px on retina) */
+.tab-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  transform: scaleY(0.5);
+  transform-origin: 0 100%;
+  background: var(--tabstrip-line);
+  pointer-events: none;
 }
 
 /* While a Home popover is open the strip must deliver presses (drag regions
@@ -67,33 +104,71 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   margin-right: 2px;
 }
 
-/* a full strip scrolls instead of leaving blank space, so this band is the
-   one place that always drags the window */
+/* a full strip leaves no blank of its own, so this band is the one place
+   that always drags the window */
 .tab-bar-drag-gutter {
   flex: 0 0 48px;
 }
 
-/* scrollable middle section; empty space stays part of the window drag region.
- * Horizontal padding keeps the edge tabs' feet inside the scroll clip. */
-.tab-strip {
+.tab-bar-drag-gutter-grip {
   display: flex;
-  align-items: stretch;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  align-items: center;
+  justify-content: center;
 }
 
-.tab-strip::-webkit-scrollbar {
-  display: none;
+/* two columns of three dots, the usual drag handle */
+.tab-bar-drag-gutter-grip::before {
+  content: '';
+  width: 10px;
+  height: 15px;
+  background-image: radial-gradient(circle, var(--text-tertiary) 1.2px, transparent 1.6px);
+  background-size: 5px 5px;
+}
+
+/* middle section; empty space stays part of the window drag region.
+ * Tabs are 29px blocks centered in the 40px strip, 3px apart. The widths set
+ * inline always fit, so nothing scrolls; the clip is only a guard. */
+.tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
 }
 
 .tab-item {
   -webkit-app-region: no-drag;
   position: relative;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
+  gap: calc(6px - 2px * var(--tab-tight, 0));
+  height: 29px;
+  /* right inset = (29px tab − 22px ×) / 2, so the close pill sits
+   * equidistant from the top, bottom and right edges.
+   * --tab-tight (0…1, inline from tab-strip-layout.ts) draws a background
+   * tab's insets in as it narrows — 8px to 6px either side, 6px to 4px after
+   * the icon — so the room it has left goes to the name. */
+  padding: 0 3.5px 0 calc(8px - 2px * var(--tab-tight, 0));
+  /* the width comes inline from tab-strip-layout.ts */
+  flex: 0 0 auto;
+  min-width: 0;
+  border-radius: 8px;
+  background: var(--tab-tint);
+  cursor: pointer;
+  color: var(--tabstrip-text);
+  font-size: 13px;
+  /* 400, not the Super App's 500: CJK titles at 500 read bold; the active
+     tab is told apart by its white block + darker ink instead */
+  font-weight: 400;
+  user-select: none;
+  transition:
+    background 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
+
   gap: 8px;
   /* tab body is 34px tall and sits flush with the bar bottom; the 6px
    * bottom padding centers content in the upper 28px band, on the same
@@ -106,127 +181,92 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   flex: 0 1 240px;
   min-width: 104px;
   border-radius: 10px 10px 0 0;
-  cursor: pointer;
-  color: var(--tabstrip-text);
   font-size: 12.5px;
-  user-select: none;
 }
-
 /* Home carries the product name and is never closable, so it hugs its own
  * content instead of sharing the document tabs' 240px flex basis — and it
  * never shrinks, so "OneDesk" stays whole however many tabs are open.
  * ("tab-home", not "home" — home.css owns `.home` for the home page
  * container living in this same document.) */
 .tab-item.tab-home {
-  flex: 0 0 auto;
-  min-width: 0;
   /* 2px tighter icon-to-label gap than document tabs: the home glyph is an
    * outline (no solid plate), so the default 8px reads too loose */
   gap: 6px;
   /* 27px = 3px plate inset + 24px from "OneDesk" to the plate's edge, so the
    * label gets a real 24px of breathing room (the 9px the other tabs' icons
    * get reads too tight after a word) */
-  padding-right: 27px;
+  padding-right: 27px;}
+
+.tab-item:not(.active):hover {
+  background: var(--tab-tint-hover);
 }
 
-/* thin separator between adjacent inactive tabs */
-.tab-item:not(.active):not(:first-child)::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  /* centered on the content line (3px above tab center, like the icons) */
-  top: calc(50% - 3px);
-  width: 1px;
-  height: 16px;
-  transform: translateY(-50%);
-  background: var(--tab-separator);
+/* Widths ease when a tab opens, closes or becomes the current one, so the eye
+ * can follow which tab moved. Not while the window is being resized (the
+ * strip marks itself data-resizing): there the tabs keep up with the edge. */
+/* Nor while the strip is held after a close made with the mouse (data-holding):
+ * the tab that comes under the pointer is there at once, its × ready for the
+ * next press. */
+.tab-strip:not([data-resizing]):not([data-holding]) .tab-item {
+  transition:
+    width 160ms cubic-bezier(0.2, 0, 0, 1),
+    padding 160ms cubic-bezier(0.2, 0, 0, 1),
+    background 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
 }
 
-/* separators vanish next to the active or hovered tab.
- * `:not(.active)` on the right-hand side is load-bearing: an active tab's
- * ::before is its left foot, not a separator — hiding it would cut the
- * rounded corner whenever the hovered/dragged tab sits just before it */
-.tab-item:not(.active):hover::before,
-.tab-item:hover + .tab-item:not(.active)::before,
-.tab-item.active + .tab-item:not(.active)::before,
-.tab-item.drag-source + .tab-item:not(.active)::before {
-  opacity: 0;
+/* A tab that has just opened grows into its place while the others make room
+ * at the same pace, so the row never runs past the strip on the way.
+ * (!important: the final width is an inline style.) */
+@starting-style {
+  .tab-strip:not([data-resizing]):not([data-holding]) .tab-item {
+    width: 0 !important;
+    padding-inline: 0;
+  }
 }
 
-/* trailing separator between the last tab and the "+" button, centered in
- * their 4px gap; same vanishing rules as the inter-tab separators */
-.tab-new-btn::before {
-  content: '';
-  position: absolute;
-  left: -2.5px;
-  top: 50%;
-  width: 1px;
-  height: 16px;
-  transform: translateY(-50%);
-  background: var(--tab-separator);
+/* No room for one whole character: the icon alone, centered — never a
+ * clipped glyph. The name is in the tab's hover card. */
+.tab-item.tab-icon-only {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
 }
 
-.tab-item.active + .tab-new-btn::before,
-.tab-item:hover + .tab-new-btn::before,
-.tab-item.drag-source + .tab-new-btn::before,
-.tab-new-btn:hover::before {
-  opacity: 0;
-}
-
-/* The highlight "plate" — one element serves both states so hover and
- * active share the exact same left/right edges (measured from Chrome:
- * icon 18px@2x and × 30px@2x from the plate edges in BOTH states, and
- * every plate is inset ~3px from its tab box, giving adjacent plates
- * their constant 6px separation). Activating a hovered tab must not
- * change the plate's width — only its height/shape. */
-.tab-plate {
-  position: absolute;
-  /* hover shape: flush with the tab top, 28px tall, 9px radius */
-  inset: 0 3px 6px;
-  border-radius: 9px;
-  z-index: -1;
-  pointer-events: none;
-}
-
-.tab-item:not(.active):hover .tab-plate {
-  background: rgba(255, 255, 255, 0.85);
+.tab-item.tab-icon-only .tab-title {
+  display: none;
 }
 
 .tab-item.active {
+  background: var(--tab-active-bg);
   color: var(--tabstrip-text-active);
+  box-shadow: var(--tab-active-ring);
   z-index: 1;
 }
 
-/* active shape: same side edges, full height, top corners only */
-.tab-item.active .tab-plate {
-  inset: 0 3px;
-  border-radius: 10px 10px 0 0;
-  background: var(--surface);
+/* Home carries the product name and is never closable. It gives up the name
+ * before any document tab gives up anything, and keeps its icon.
+ * ("tab-home", not "home" — home.css owns `.home` for the home page
+ * container living in this same document.) */
+.tab-item.tab-home {
+  gap: 6px;
+  padding: 0 12px;
 }
 
-/* concave feet joining the active plate to the white content area below */
-.tab-item.active .tab-plate::before,
-.tab-item.active .tab-plate::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  width: 10px;
-  height: 10px;
+.tab-item.tab-home.tab-icon-only {
+  gap: 0;
+  padding: 0;
 }
 
-.tab-item.active .tab-plate::before {
-  left: -10px;
-  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--surface) 10px);
+/* the detached blocks separate themselves — no inter-tab separators */
+.tab-plate {
+  display: none;
 }
 
-.tab-item.active .tab-plate::after {
-  right: -10px;
-  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--surface) 10px);
-}
-
-/* mid drag-to-reorder: the dragged tab's plate carries a lift shadow */
-.tab-item.drag-source .tab-plate {
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+/* mid drag-to-reorder: the dragged tab rides above its neighbours */
+.tab-item.drag-source {
+  box-shadow: var(--tab-active-ring), var(--tab-drag-lift);
 }
 
 /* ---- drag-to-reorder (Chrome-style: the grabbed tab follows the pointer, neighbours slide aside) ---- */
@@ -253,8 +293,8 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 
 .tab-dock-indicator {
   position: absolute;
-  top: 8px;
-  bottom: 0;
+  top: 7px;
+  bottom: 7px;
   width: 3px;
   margin-left: -1px;
   border-radius: 2px;
@@ -273,12 +313,50 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   opacity: 0.55;
 }
 
+/* lightweight loading state while a newly opened editor view paints */
+.tab-item.tab-loading .tab-icon {
+  animation: tab-loading-pulse 1s ease-in-out infinite;
+}
+
+@keyframes tab-loading-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* as an icon alone, the icon is what says the tab is asleep */
+.tab-item.tab-dormant.tab-icon-only .tab-icon {
+  opacity: 0.55;
+}
+
 .tab-title {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  /* tail ellipsis, as macOS document tabs (Keynote/Numbers/Pages) do: the
+     "…" says the title goes on — a fade-out does not; the full name is in
+     the tab's hover card. A background name short of room is handed over
+     already cut at a whole character (TabBar), so no "…" appears there and
+     no glyph is ever clipped. */
+  text-overflow: ellipsis;
+}
+
+/* The whole name, for screen readers: the drawn one is cut to its room, or not
+ * drawn at all. It lies unseen over the whole tab, so a reader's focus ring goes
+ * around the tab, and every press goes through to what is under it.
+ * (opacity, not display or visibility: those take it from screen readers too) */
+.tab-full-name {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Long names render as head + tail: the head ellipsizes under pressure,
@@ -319,29 +397,89 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 22px;
   border: none;
-  border-radius: 50%;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
-  font-size: 13px;
+  /* hidden by opacity, not visibility: a visibility-hidden button drops out
+     of the Tab order, so keyboard users could not reach a background tab's × */
+  opacity: 0;
+  font-size: 15px;
   line-height: 1;
   padding: 0;
   cursor: pointer;
 }
 
-.tab-close:hover {
-  background: rgba(0, 0, 0, 0.1);
+/* Background tabs, macOS-style: the hidden × gives its slot back, so the
+ * title runs to the tab's edge (8px, matching the left inset). On hover the
+ * × overlays the right end and the title steps back to clear it — the tab
+ * itself never changes width, only where the "…" falls. A tab at its full
+ * width has that room already, so its name does not move. Only tabs wide
+ * enough for the icon, one whole character and the × (.tab-hover-close)
+ * carry the button at all. (Home is never closable, so it is left out.) */
+.tab-item:not(.active):not(.tab-home) .tab-close {
+  position: absolute;
+  top: 3.5px;
+  right: 3.5px;
 }
 
-/* "+" new tab button: lives inside the strip so it hugs the last tab, Chrome-style */
+.tab-item:not(.active):not(.tab-home) .tab-title {
+  padding-right: calc(4.5px - 2px * var(--tab-tight, 0));
+}
+
+.tab-item.tab-hover-close:not(.active):not(.tab-home):hover .tab-title,
+.tab-item.tab-hover-close:not(.active):not(.tab-home):focus-within .tab-title {
+  /* 22px × + 3.5px inset + the 6px icon/title gap, minus the 3.5px tab padding */
+  padding-right: 28px;
+}
+
+.tab-item:hover .tab-close,
+.tab-item.active .tab-close {
+  opacity: 0.58;
+}
+
+/* same specificity as the rule above and later, so it wins on hover */
+.tab-item .tab-close:hover,
+.tab-item .tab-close:focus-visible {
+  background: var(--tab-close-hover);
+  opacity: 1;
+}
+
+.tab-close:active {
+  transform: scale(0.92);
+}
+
+/* "+" new tab button: lives inside the strip so it hugs the last tab */
 .tab-new-btn {
-  margin-left: 4px;
+  margin-left: 1px;
 }
 
 .tab-overflow-btn {
   margin: 0 8px 0 2px;
+}
+
+/* the glyph is 16px in the 28px button, and stays 16px when a count joins it */
+.tab-overflow-btn svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+/* some tabs are collapsed into the list: the number of open tabs sits beside
+ * the glyph, in the strip's own ink — a count, not an alert. The button grows
+ * with the digits; the glyph keeps its size and its place. */
+.tab-overflow-btn.tab-overflow-btn-count {
+  width: auto;
+  gap: 3px;
+  padding: 0 6px;
+}
+
+.tab-overflow-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 /* divider between the tab strip and the tab-overview button */
@@ -369,7 +507,7 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 50%;
+  border-radius: 8px;
   background: transparent;
   color: var(--tabstrip-text);
   cursor: pointer;
@@ -378,61 +516,49 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 .tab-new-btn:hover,
 .tab-overflow-btn:hover,
 .tab-app-menu-btn:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--tab-btn-hover);
+  color: var(--tabstrip-text-active);
 }
 
 .app-frame-content {
   padding-top: 40px;
 }
 
-/* ── Dark mode tab bar overrides ─────────────────────────── */
+/* ── Dark mode tab bar overrides (Super App dark --cr-* values) ── */
 
 [data-theme='dark'] .tab-bar {
-  --tabstrip-bg: #2a2a2a;
-  --tabstrip-text: #b0b0b0;
-  --tabstrip-text-active: #e4e4e4;
-  --tab-separator: rgba(255, 255, 255, 0.15);
-}
-
-[data-theme='dark'] .tab-item.active .tab-plate {
-  background: var(--surface);
-}
-
-[data-theme='dark'] .tab-item:not(.active):hover .tab-plate {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-[data-theme='dark'] .tab-close:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-[data-theme='dark'] .tab-new-btn:hover,
-[data-theme='dark'] .tab-overflow-btn:hover,
-[data-theme='dark'] .tab-app-menu-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  --tabstrip-bg: #1f2020;
+  --tabstrip-line: rgba(255, 255, 255, 0.09);
+  --tabstrip-text: #c7c7c7;
+  --tabstrip-text-active: #f9f9f9;
+  --tab-separator: rgba(255, 255, 255, 0.18);
+  /* dark keeps the tint faint: the step up to the active block is what reads */
+  --tab-tint: rgba(255, 255, 255, 0.04);
+  --tab-tint-hover: rgba(255, 255, 255, 0.075);
+  --tab-hover: rgba(255, 255, 255, 0.06);
+  --tab-active-bg: #424244;
+  --tab-active-ring: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --tab-drag-lift: 0 3px 12px rgba(0, 0, 0, 0.5);
+  --tab-close-hover: rgba(255, 255, 255, 0.16);
+  --tab-btn-hover: rgba(255, 255, 255, 0.1);
 }
 
 /* System dark: same overrides when following OS preference */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) .tab-bar {
-    --tabstrip-bg: #2a2a2a;
-    --tabstrip-text: #b0b0b0;
-    --tabstrip-text-active: #e4e4e4;
-    --tab-separator: rgba(255, 255, 255, 0.15);
-  }
-  :root:not([data-theme='light']):not([data-theme='dark']) .tab-item.active .tab-plate {
-    background: var(--surface);
-  }
-  :root:not([data-theme='light']):not([data-theme='dark']) .tab-item:not(.active):hover .tab-plate {
-    background: rgba(255, 255, 255, 0.08);
-  }
-  :root:not([data-theme='light']):not([data-theme='dark']) .tab-close:hover {
-    background: rgba(255, 255, 255, 0.12);
-  }
-  :root:not([data-theme='light']):not([data-theme='dark']) .tab-new-btn:hover,
-  :root:not([data-theme='light']):not([data-theme='dark']) .tab-overflow-btn:hover,
-  :root:not([data-theme='light']):not([data-theme='dark']) .tab-app-menu-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    --tabstrip-bg: #1f2020;
+    --tabstrip-line: rgba(255, 255, 255, 0.09);
+    --tabstrip-text: #c7c7c7;
+    --tabstrip-text-active: #f9f9f9;
+    --tab-separator: rgba(255, 255, 255, 0.18);
+    --tab-tint: rgba(255, 255, 255, 0.04);
+    --tab-tint-hover: rgba(255, 255, 255, 0.075);
+    --tab-hover: rgba(255, 255, 255, 0.06);
+    --tab-active-bg: #424244;
+    --tab-active-ring: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --tab-drag-lift: 0 3px 12px rgba(0, 0, 0, 0.5);
+    --tab-close-hover: rgba(255, 255, 255, 0.16);
+    --tab-btn-hover: rgba(255, 255, 255, 0.1);
   }
 }
 /* Motion accessibility: suppress all animation for users who opt out */

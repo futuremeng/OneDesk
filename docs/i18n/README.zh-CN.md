@@ -12,6 +12,9 @@
 <p align="center"><b>全球首款功能完整的开源 AI 办公套件。</b><br>
 Word、Excel、PowerPoint 和 PDF 文件，由你与你的 AI 共同编辑，并以原生格式保存。</p>
 
+<p align="center"><b>新功能：</b><a href="#voice-control"><b>语音控制——类似 OpenAI Skydive，但开源</b></a>。<br>
+说一句指令，它就直接修改真实文件，支持 Mac、Windows 和 Linux。实验性功能，默认关闭。</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="许可证：Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="最新版本"></a>
@@ -24,6 +27,7 @@ Word、Excel、PowerPoint 和 PDF 文件，由你与你的 AI 共同编辑，并
 
 <p align="center">
   <a href="#download"><b>下载</b></a> ·
+  <a href="#voice-control"><b>语音控制</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -63,6 +67,7 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
   Claude、OpenAI、Gemini、DeepSeek、Kimi、GLM、Qwen、Doubao、MiniMax、Grok、
   Mistral、OpenRouter、Requesty、Opper、Cheaper Inference、Atlas Cloud 的密钥，
   或任何 OpenAI 兼容端点，包括本地模型服务。
+- **直接开口说。** 实验性的语音控制，思路与 OpenAI Skydive 相同，而且开源：说一句 "make a three-slide deck from this" 或 "undo that"，OneDesk 就会修改当前打开的文件。默认关闭——详见[语音控制](#voice-control)。
 - **可脚本化，随时可供智能体调用。** 应用自带 `onedesk` 命令行和一份面向
   Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode 和 Windsurf
   的 agent skill，让编程智能体无需打开任何窗口，就能在你的电脑上创建、转换、
@@ -73,9 +78,31 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
 [Linux](https://onedesk.jiulu.ltd/releases/latest)（deb、rpm、AppImage）——
 详情与系统要求见[下载](#download)。
 
+## <a id="voice-control"></a>语音控制——类似 OpenAI Skydive，但开源
+
+**说出来，OneDesk 就照做——改的是真实文件。** Skydive 让大家看到了和电脑对话可以是什么样。OneDesk 把同样的思路带进一套你能读到源码的办公套件：说一句指令，它就修改当前打开的文档、基于它生成一份新文档，并在你说 "undo that" 时撤销上一步。
+
+<img src="../assets/readme/voice-control-motion.webp" alt="OneDesk 语音控制视频的静音循环画面：在设置里打开语音控制，一句语音指令把九月里超过 100,000 的单元格填成红色，另一句把它撤销；由工作簿生成一份演示文稿，标题被放大并改成蓝色；在白板上画出一张流程图；生成一个咖啡店落地页，然后改名、换色" width="100%">
+
+视频里的每个画面都是应用执行字幕中那条指令的实录；等待的部分做了加速，指令由脚本发送到语音窗口。
+
+- **"Give every September figure above one hundred thousand a red background."** 工作表上多了一条条件格式。**"Undo that."**——它就没了。
+- **"Make a three-slide deck from this."** 工作簿被交给 Slides，返回一份可编辑的 `.pptx`。**"Make the title bigger and turn it blue."** 标题就在你眼前的幻灯片上变了。
+- **"Open a whiteboard and draw our order approval flow."** 新建一块白板，上面画好了泳道图。
+- **"Make a landing page for a small neighborhood coffee shop."** 先写出一个页面，接着 **"Change the shop name to Blue Door Coffee."** 和 **"Make the buttons green."** 继续修改它。
+
+|          | OneDesk 语音控制                                         | OpenAI Skydive                  |
+| -------- | ---------------------------------------------------------- | ------------------------------- |
+| 运行平台 | macOS、Windows、Linux                                      | macOS（Windows 版开发中）       |
+| 源代码   | 开源，Apache-2.0                                           | 闭源                            |
+| 使用方式 | 应用免费；登录 OneDesk 或自带模型                         | ChatGPT Pro 和 Business Premium |
+| 操作对象 | OneDesk 中打开的文档，以及 macOS 和 Windows 上的其他应用 | 你 Mac 上的应用                 |
+
+**实验性功能，默认关闭。** 在 **Settings › General › Experimental › Voice control** 中开启后，标签栏上会出现一个麦克风按钮。可以直接说，也可以把同样的指令输入语音窗口。登录 OneDesk 时，你的语音和指令会发送到 OneDesk 进行识别和执行；否则请在 **Settings › General › Voice control models** 中填入你自己的模型。每条指令怎么执行由模型决定，所以同一句话不一定每次都走同一条路——某一步不是你想要的，就说 "undo that"。操作其他应用需要系统的辅助功能和屏幕录制权限，在 macOS 和 Windows 上可用。
+
 ## <a id="demo"></a>演示
 
-六个应用，一个 AI 面板，由 TypeSafe Jev 重排的文件搜索，依据星标文件作答并附上
+七个应用，一个 AI 面板，由 TypeSafe Jev 重排的文件搜索，依据星标文件作答并附上
 出处的 Ask AI，再加一条供编程智能体使用的命令行。每张截图都是 macOS
 上的真实应用，AI 的操作均由面板中可见的提示词驱动。
 
@@ -262,6 +289,23 @@ Word 文档，供你实时查看。
 Word 97–2003 的 `.doc`、Excel 的 `.xls` 或 PowerPoint 的 `.ppt` 会在本机转换成 `.docx`、`.xlsx` 或 `.pptx` 副本后打开，原文件不会被改动。图片、表格、公式、数字格式、填充和版式都会保留。每种格式保留什么、丢弃什么，见[旧格式与 ODF 文件以转换副本的形式打开](#legacy-and-odf-files-open-as-converted-copies)。
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="OneDesk 打开一份虚构的 2004 年度报告的三个文件的延时画面：在 Slides 中翻阅一份六页的 .ppt，在 Docs 中滚动一份带封面图片和底纹表格的 .doc，在 Sheets 中查看一份带合计的 .xls 销售表；随后是同一页幻灯片的并排对比，PowerPoint 中的原始 .ppt 与 OneDesk 中转换后的演示文稿" width="100%">
+
+### 12 · 白板 — 一句话画出图，AI 还能接着改
+
+描述一个系统、一个流程或一个团队，AI 就把它画到白板上，画出来的是可以移动、可以改样式的对象：流程图、泳道图、组织结构图、思维导图、分层架构图和时序图。再说一句，它就给已有的对象改颜色、移动、连线或加批注。Visio `.vsdx` 图纸会作为可编辑对象打开，Mermaid、draw.io 和 Excalidraw 文件可以导入，白板可以导出为 PNG、SVG、PDF 或 Visio，也可以直接插入 Docs 页面或 Slides 幻灯片。
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="OneDesk 白板的延时画面：AI 面板里的一句话变成一张四层的在线商店架构图，包含客户端、API 网关、三个服务和各自的数据库；第二句请求把支付路径改成橙色并加上一张便签；随后导出面板把白板插入一份新的 Slides 演示文稿" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="OneDesk 白板：架构图中支付路径为橙色，旁边有一张便签，左侧 AI 面板显示请求和已应用的改动"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides：新演示文稿的第一页放着白板架构图的图片"></td>
+</tr>
+<tr>
+<td><b>说一句就能改</b> —— “把支付路径上的所有对象改成橙色，并在图旁边加一张便签。”回复先列出要改什么（<i>Edit 4 · Add 1</i>），点了应用才会动白板。</td>
+<td><b>从白板到演示文稿</b> —— Export board → Insert into Slides 把白板的图片放到幻灯片上。同一个面板还能导出 PNG、SVG、PDF 和 Visio <code>.vsdx</code>。</td>
+</tr>
+</table>
 
 ## 为什么选择 OneDesk
 

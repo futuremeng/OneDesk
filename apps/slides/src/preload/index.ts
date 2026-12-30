@@ -3,6 +3,8 @@ import { MEASUREMENT_UNIT_CHANNELS } from '@onedesk/ui/measurement'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { toCommandMenuState, type CommandMenuState } from '../shared/commands'
+import { CREATE_DOCUMENT_CHANNEL } from '../shared/create-document'
+import type { PictureAlternates } from '../shared/picture-alternates'
 import type { ProjectApi } from '@onedesk/project-store'
 import { installDropOpenBridge } from '@onedesk/electron-utils/drop-open'
 import type {
@@ -11,6 +13,7 @@ import type {
   AddElementOp,
   InsertEquationOp,
   EquationPlace,
+  ExternalPictureRequest,
   AiRunFailure,
   ApplyEditScriptOp,
   ApplyTxnOp,
@@ -53,6 +56,7 @@ import type {
   EditPictureOpacityOp,
   GroupElementsOp,
   UngroupElementOp,
+  UndoneTextOp,
   BatchEditTransformOp,
   SetTableColWidthOp,
   SetTableRowHeightOp,
@@ -217,6 +221,7 @@ const api: SlidesApi = {
     specJson: string
     size?: { cx: number; cy: number }
     style?: string
+    imageAlternates?: PictureAlternates
   }) => ipcRenderer.invoke('slides:local-page-generate', op),
   localPageDraft: (op: {
     partial: string
@@ -226,6 +231,7 @@ const api: SlidesApi = {
     style?: string
   }) => ipcRenderer.invoke('slides:local-page-draft', op),
   editText: (op: EditTextOp) => ipcRenderer.invoke('slides:edit-text', op),
+  keepUndoneText: (op: UndoneTextOp) => ipcRenderer.invoke('slides:keep-undone-text', op),
   setElementFont: (op: SetElementFontOp) => ipcRenderer.invoke('slides:set-element-font', op),
   setElementParagraphFormat: (op: SetElementParagraphFormatOp) =>
     ipcRenderer.invoke('slides:set-element-paragraph-format', op),
@@ -484,6 +490,8 @@ const api: SlidesApi = {
   getLinkedDeckSlides: () => ipcRenderer.invoke('slides:linked-deck-slides'),
   getTransitionSoundUrl: (slideIndex: number) =>
     ipcRenderer.invoke('slides:get-transition-sound-url', slideIndex),
+  getEffectSoundUrl: (slideIndex: number, rId: string) =>
+    ipcRenderer.invoke('slides:get-effect-sound-url', slideIndex, rId),
   getShowTiming: (slideIndex: number) => ipcRenderer.invoke('slides:get-show-timing', slideIndex),
   setAdvanceTimes: (op: SetAdvanceTimesOp) => ipcRenderer.invoke('slides:set-advance-times', op),
   saveRecording: (op: SaveRecordingOp) => ipcRenderer.invoke('slides:save-recording', op),
@@ -609,6 +617,13 @@ const api: SlidesApi = {
   },
   reportCommandState: (state: CommandMenuState) =>
     ipcRenderer.send('slides:command-state', toCommandMenuState(state)),
+  onExternalPicture: (handler: (request: ExternalPictureRequest) => void) => {
+    const listener = (_e: IpcRendererEvent, request: ExternalPictureRequest) => handler(request)
+    ipcRenderer.on('slides:external-picture', listener)
+    return () => ipcRenderer.removeListener('slides:external-picture', listener)
+  },
+  reportExternalPicture: (requestId: string, ok: boolean) =>
+    ipcRenderer.send('slides:external-picture-result', requestId, ok === true),
   onOpened: (handler: (result: OpenResult) => void) => {
     const listener = (_e: IpcRendererEvent, result: OpenResult) => handler(result)
     ipcRenderer.on('slides:opened', listener)
@@ -703,6 +718,7 @@ const api: SlidesApi = {
     data: { topic: string; styleSkill: string; createdAt: string; layout?: unknown },
   ) => ipcRenderer.invoke('ai:save-style-template', name, data),
   listStyleTemplates: () => ipcRenderer.invoke('ai:list-style-templates'),
+  createDocument: (request) => ipcRenderer.invoke(CREATE_DOCUMENT_CHANNEL, request),
   loadStyleTemplate: (name: string) => ipcRenderer.invoke('ai:load-style-template', name),
   presenterStart: () => ipcRenderer.invoke('slides:presenter-start'),
   presenterSync: (state: ShowSyncState) => ipcRenderer.send('slides:presenter-sync', state),
@@ -725,6 +741,11 @@ const api: SlidesApi = {
     const listener = (_e: IpcRendererEvent, action: AudienceNavAction) => handler(action)
     ipcRenderer.on('slides:audience-nav', listener)
     return () => ipcRenderer.removeListener('slides:audience-nav', listener)
+  },
+  onPresenterAudienceChanged: (handler: (hasAudience: boolean) => void) => {
+    const listener = (_e: IpcRendererEvent, hasAudience: boolean) => handler(hasAudience)
+    ipcRenderer.on('slides:presenter-audience-changed', listener)
+    return () => ipcRenderer.removeListener('slides:presenter-audience-changed', listener)
   },
 }
 

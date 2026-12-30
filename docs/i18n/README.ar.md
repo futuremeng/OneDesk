@@ -12,6 +12,9 @@
 <p align="center" dir="rtl"><b>أول حزمة Office متكاملة المزايا ومفتوحة المصدر تعمل بالذكاء الاصطناعي في العالم.</b><br>
 ملفات Word و Excel و PowerPoint و PDF، يحرّرها أنت والذكاء الاصطناعي الخاص بك، وتُحفظ بالصيغ الأصلية نفسها.</p>
 
+<p align="center" dir="rtl"><b>جديد:</b> <a href="#voice-control"><b>التحكم الصوتي — مثل OpenAI Skydive، لكنه مفتوح المصدر</b></a>.<br>
+انطق أمرًا فيحرّر الملف الحقيقي، على Mac و Windows و Linux. ميزة تجريبية ومُعطَّلة افتراضيًا.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="الترخيص: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="أحدث إصدار"></a>
@@ -24,6 +27,7 @@
 
 <p align="center" dir="rtl">
   <a href="#download"><b>التنزيل</b></a> ·
+  <a href="#voice-control"><b>التحكم الصوتي</b></a> ·
   <a href="#skills"><b>المهارات</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -71,6 +75,9 @@ OneDesk بديل مجاني ومفتوح المصدر لـ Microsoft Office عل
   GLM أو Qwen أو Doubao أو MiniMax أو Grok أو Mistral أو OpenRouter أو Requesty أو Opper أو
   Cheaper Inference أو Atlas Cloud، أو أي
   نقطة نهاية متوافقة مع OpenAI، بما في ذلك الخوادم المحلية.
+- **تحدَّث إليه.** تحكم صوتي تجريبي، على نهج OpenAI Skydive ومفتوح المصدر: قل
+  "make a three-slide deck from this" أو "undo that" فيحرّر OneDesk الملف
+  المفتوح. مُعطَّل افتراضيًا — راجع [التحكم الصوتي](#voice-control).
 - **قابل للبرمجة وجاهز للوكلاء.** يأتي التطبيق مع سطر أوامر `onedesk` ومهارة
   لكل من Claude Code وCodex وCursor وGemini CLI وGitHub Copilot وOpenCode
   وWindsurf، ليتمكّن وكيل البرمجة من إنشاء ملفات Office حقيقية وتحويلها
@@ -81,9 +88,49 @@ OneDesk بديل مجاني ومفتوح المصدر لـ Microsoft Office عل
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb، rpm، AppImage) —
 التفاصيل والمتطلبات في [التنزيل](#download).
 
+## <a id="voice-control"></a>التحكم الصوتي — مثل OpenAI Skydive، لكنه مفتوح المصدر
+
+**قلها، وOneDesk ينفّذها — في الملف الحقيقي.** أظهر Skydive كيف يمكن أن
+يكون التحدث إلى حاسوبك. ينقل OneDesk الفكرة نفسها إلى حزمة مكتبية يمكنك
+قراءة شيفرتها المصدرية: انطق أمرًا فيحرّر المستند المفتوح، وينشئ منه مستندًا
+جديدًا، ويتراجع عن الخطوة الأخيرة حين تقول "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="فيديو التحكم الصوتي في OneDesk يُعرض كحلقة صامتة متكررة: يُفعَّل التحكم الصوتي من الإعدادات، وأمر منطوق يلوّن خلايا سبتمبر التي تتجاوز 100,000 بالأحمر وأمر آخر يتراجع عن ذلك، ويُنشأ عرض تقديمي من المصنف ويُكبَّر عنوانه ويُلوَّن بالأزرق، ويُرسم مخطط انسيابي على لوح أبيض، وتُنشأ صفحة هبوط لمقهى ثم يُغيَّر اسمها وألوانها" width="100%">
+
+كل ما في الفيديو تسجيل للتطبيق وهو ينفّذ الأمر الظاهر في التعليق النصي؛
+فترات الانتظار مُسرَّعة، والأوامر أرسلها سكربت إلى نافذة الصوت.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  يُضاف تنسيق شرطي إلى الورقة. **"Undo that."** — فيختفي.
+- **"Make a three-slide deck from this."** يُسلَّم المصنف إلى Slides
+  ويعود كملف `.pptx` قابل للتحرير. **"Make the title bigger and turn it blue."**
+  يتغيّر العنوان على الشريحة أمامك.
+- **"Open a whiteboard and draw our order approval flow."** لوح أبيض جديد،
+  وعليه مخطط المسارات.
+- **"Make a landing page for a small neighborhood coffee shop."** تُكتب صفحة،
+  ثم يواصل الأمران **"Change the shop name to Blue Door Coffee."** و
+  **"Make the buttons green."** تحريرها.
+
+|                   | التحكم الصوتي في OneDesk                                       | OpenAI Skydive                  |
+| ----------------- | ---------------------------------------------------------------- | ------------------------------- |
+| يعمل على          | macOS و Windows و Linux                                          | macOS (Windows قيد الإعداد)     |
+| الشيفرة المصدرية  | مفتوحة، Apache-2.0                                               | مغلقة                           |
+| الوصول            | تطبيق مجاني؛ سجّل الدخول بواسطة OneDesk أو استخدم نماذجك الخاصة | ChatGPT Pro و Business Premium  |
+| ما الذي يعمل عليه | المستند المفتوح في OneDesk، وتطبيقات أخرى على macOS و Windows  | التطبيقات على جهاز Mac الخاص بك |
+
+**ميزة تجريبية ومُعطَّلة افتراضيًا.** فعِّلها من
+**Settings › General › Experimental › Voice control**؛ فيظهر زر ميكروفون
+على شريط علامات التبويب. تحدَّث، أو اكتب الأمر نفسه في نافذة الصوت. عندما تكون
+مسجّل الدخول إلى OneDesk، يُرسَل كلامك والأمر إلى OneDesk للتعرّف عليهما
+وتنفيذهما؛ وإلا فأدخل نماذجك الخاصة من
+**Settings › General › Voice control models**. النموذج هو من يقرّر كيفية
+تنفيذ كل أمر، ولذلك لا تسلك الجملة نفسها المسار نفسه دائمًا — قل "undo that"
+عندما لا تكون الخطوة ما قصدته. يتطلّب تشغيل التطبيقات الأخرى إذنَي إمكانية
+الوصول وتسجيل الشاشة في النظام، وهو متاح على macOS و Windows.
+
 ## <a id="demo"></a>العرض التوضيحي
 
-ست تطبيقات، ولوحة ذكاء اصطناعي واحدة، وبحث في الملفات يعيد TypeSafe Jev ترتيب
+سبعة تطبيقات، ولوحة ذكاء اصطناعي واحدة، وبحث في الملفات يعيد TypeSafe Jev ترتيب
 نتائجه، وميزة Ask AI تجيب من ملفاتك المميَّزة بنجمة مع ذكر المصادر، وسطر أوامر
 لوكيل البرمجة الخاص بك. كل
 لقطة شاشة هي من التطبيق الفعلي على macOS، والذكاء الاصطناعي فيها ناتج عن
@@ -284,6 +331,23 @@ Desktop وCursor وأي عميل MCP آخر تشغيل `onedesk mcp` بأنفس�
 يُفتح ملف Word 97–2003 بصيغة `.doc` أو ملف Excel بصيغة `.xls` أو ملف PowerPoint بصيغة `.ppt` كنسخة محوَّلة بصيغة `.docx` أو `.xlsx` أو `.pptx` تُنشأ على جهازك؛ والملف الأصلي لا يتغير أبداً. تنتقل الصور والجداول والصيغ وتنسيقات الأرقام والتعبئات والتخطيط. وما يحتفظ به كل تنسيق وما يُسقطه موضَّح في [الملفات القديمة وملفات ODF تُفتح كنسخ محوَّلة](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="عرض سريع لـ OneDesk وهو يفتح ملفات .ppt و.doc و.xls لتقرير سنوي خيالي لعام 2004، ثم شريحة واحدة معروضة في PowerPoint بجانب العرض المحوَّل في OneDesk" width="100%">
+
+### 12 · اللوح الأبيض — من جملة واحدة إلى مخطط، والذكاء الاصطناعي يواصل تعديله
+
+صِف نظامًا أو عملية أو فريقًا فيرسمه الذكاء الاصطناعي على اللوح كعناصر يمكنك تحريكها وتغيير مظهرها: مخططات انسيابية، مسارات، هياكل تنظيمية، خرائط ذهنية، معماريات متعددة الطبقات ومخططات تسلسل. اطلب مرة أخرى فيعيد التلوين أو يحرّك أو يربط أو يضيف ملاحظات على ما هو موجود. تُفتح رسومات Visio `.vsdx` كعناصر قابلة للتعديل، وتُستورد ملفات Mermaid و draw.io و Excalidraw، ويُصدَّر اللوح إلى PNG أو SVG أو PDF أو Visio، أو يُدرج مباشرة في صفحة Docs أو شريحة Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="عرض سريع للوح الأبيض في OneDesk: جملة واحدة في لوحة الذكاء الاصطناعي تتحول إلى مخطط معماري من أربع طبقات لمتجر إلكتروني؛ طلب ثانٍ يلوّن مسار الدفع بالبرتقالي ويضيف ملاحظة لاصقة؛ ثم تُدرج لوحة التصدير اللوح في عرض تقديمي جديد في Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="اللوح الأبيض في OneDesk: المخطط المعماري مع مسار الدفع بالبرتقالي وملاحظة لاصقة، بجانب لوحة الذكاء الاصطناعي التي تعرض التغييرات المطبقة"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: عرض تقديمي جديد تحتوي شريحته الأولى على صورة مخطط اللوح الأبيض"></td>
+</tr>
+<tr>
+<td><b>عدّل بالطلب</b> — «اجعل كل ما في مسار الدفع برتقاليًا وأضف ملاحظة لاصقة بجانب المخطط». يسرد الرد ما سيتغير (<i>Edit 4 · Add 1</i>) ولا يتحرك شيء حتى تطبّقه.</td>
+<td><b>من اللوح إلى العرض التقديمي</b> — يضع Export board → Insert into Slides صورة اللوح على شريحة. اللوحة نفسها تصدّر PNG و SVG و PDF و Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## لماذا OneDesk
 

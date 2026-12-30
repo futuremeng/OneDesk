@@ -4,6 +4,7 @@ import App from './App'
 import { LocaleProvider } from './i18n/locale'
 import type { DocTheme, UiTheme } from '../shared/ipc'
 import '@onedesk/ui/tokens.css'
+import '@onedesk/ui/word-glyph.css'
 import '@onedesk/ui/screentip.css'
 import '@onedesk/ui/ai-model-picker.css'
 import '@onedesk/ui/ai-queue-strip.css'
@@ -12,27 +13,34 @@ import '@onedesk/ui/ai-skills.css'
 import '@onedesk/ui/dropdown.css'
 import '@onedesk/ui/find-panel.css'
 import '@onedesk/ui/ribbon-collapse.css'
+import '@onedesk/ui/ribbon-edge-scroll.css'
 import '@onedesk/ui/markdown.css'
 import '@onedesk/ui/ai-panel-prefs.css'
 import '@onedesk/ui/ai-scope-quote.css'
+import '@onedesk/ui/ai-panel-look.css'
+import '@onedesk/ui/ai-composer.css'
+import '@onedesk/ui/ai-ask-popover.css'
 import '@onedesk/ui/image-viewer.css'
 import 'katex/dist/katex.min.css'
+import '@onedesk/ui/dialog-base.css'
 import './styles.css'
+import '@onedesk/ui/dialog.css'
+import './dialogs.css'
 import './markdown-themes.css'
-import { applyAiPanelPrefs, installScreenTips } from '@onedesk/ui'
-import type { MarkdownTheme } from '../shared/markdown-theme'
+import {
+  applyAiPanelPrefs,
+  registerAiPanelPrefsWriter,
+  installDialogDrag,
+  installScreenTips,
+} from '@onedesk/ui'
+import { applyMarkdownTheme } from './user-theme'
 
 installScreenTips()
+installDialogDrag()
 
 function applyTheme(theme: UiTheme): void {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme')
   else document.documentElement.setAttribute('data-theme', theme)
-}
-
-function applyMarkdownTheme(theme: MarkdownTheme): void {
-  // a picked paper theme overrides the light/dark document theme for the paper
-  if (theme === 'default') document.documentElement.removeAttribute('data-markdown-theme')
-  else document.documentElement.setAttribute('data-markdown-theme', theme)
 }
 
 function applyDocumentTheme(theme: DocTheme): void {
@@ -52,7 +60,7 @@ void (async () => {
   document.documentElement.dir = htmlDir(lang)
   applyTheme(theme)
   applyDocumentTheme(docTheme ?? 'follow')
-  applyMarkdownTheme(mdTheme)
+  void applyMarkdownTheme(mdTheme)
   window.markdownApi.onThemeChanged(applyTheme)
   window.markdownApi.onDocumentThemeChanged?.(applyDocumentTheme)
   await window.markdownApi
@@ -60,6 +68,9 @@ void (async () => {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.markdownApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+  registerAiPanelPrefsWriter(
+    (patch) => window.markdownApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
+  )
   createRoot(document.getElementById('root')!).render(
     <LocaleProvider initial={lang}>
       <App />

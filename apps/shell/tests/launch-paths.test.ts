@@ -1,3 +1,5 @@
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { collectLaunchPaths } from '../src/main/launch-paths'
@@ -57,6 +59,41 @@ describe('collectLaunchPaths', () => {
     expect(
       collectLaunchPaths(['OneDesk.exe'], { launchPaths: ['/notes.txt'] }, () => true),
     ).toEqual(['/notes.txt'])
+  })
+
+  it('accepts Visio drawings and passes a legacy .vsd on to be explained', () => {
+    expect(
+      collectLaunchPaths(
+        ['OneDesk.app', '/tmp/flow.vsdx', '/tmp/MACROS.VSDM'],
+        undefined,
+        () => true,
+      ),
+    ).toEqual(['/tmp/flow.vsdx', '/tmp/MACROS.VSDM'])
+    expect(collectLaunchPaths(['OneDesk.app', '/tmp/old.vsd'], undefined, () => true)).toEqual([
+      '/tmp/old.vsd',
+    ])
+  })
+
+  it('reads the file:// URLs a Linux desktop entry passes for %U', () => {
+    const report = resolve('/tmp/my report #1.docx')
+    const legacy = resolve('/tmp/old.rtf')
+    const exists = (path: string) => path === report || path === legacy
+    expect(
+      collectLaunchPaths(['onedesk', pathToFileURL(report).href], undefined, exists),
+    ).toEqual([report])
+    expect(
+      collectLaunchPaths(['onedesk', pathToFileURL(legacy).href], undefined, exists),
+    ).toEqual([legacy])
+  })
+
+  it('skips a malformed file:// URL without losing the other files', () => {
+    expect(
+      collectLaunchPaths(
+        ['onedesk', 'file:///tmp/%zz.docx', 'file:///tmp/a%2Fb.docx', 'first.docx'],
+        undefined,
+        (path) => path === 'first.docx',
+      ),
+    ).toEqual(['first.docx'])
   })
 
   it('still drops a path nothing opens', () => {

@@ -207,7 +207,11 @@ for (const size of SIZES) {
 
       // and so does a printed notes page
       await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
-      await page.locator('label.print-radio', { hasText: /^Notes$/ }).click()
+      await page
+        .locator('.print-dialog')
+        .getByRole('button', { name: 'Layout', exact: true })
+        .click()
+      await page.getByRole('option', { name: 'Notes', exact: true }).click()
       const frame = page.locator('.print-preview-pane iframe')
       await expect(frame).toBeVisible({ timeout: 60_000 })
       await expect
@@ -457,7 +461,11 @@ for (const size of SIZES) {
       })
 
       await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
-      await page.locator('label.print-radio', { hasText: /^Notes$/ }).click()
+      await page
+        .locator('.print-dialog')
+        .getByRole('button', { name: 'Layout', exact: true })
+        .click()
+      await page.getByRole('option', { name: 'Notes', exact: true }).click()
       const frame = page.locator('.print-preview-pane iframe')
       await expect(frame).toBeVisible({ timeout: 60_000 })
       const doc = async () => (await frame.getAttribute('srcdoc')) ?? ''
@@ -580,10 +588,8 @@ test('Handout Master: Slides Per Page and Handout Orientation reach the file, th
     // the print dialog starts from this session's handout setup
     await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
     await expect(
-      page
-        .locator('label.print-radio', { hasText: 'Handouts (4 slides per page)' })
-        .locator('input'),
-    ).toBeChecked({ timeout: 60_000 })
+      page.locator('.print-dialog').getByRole('button', { name: 'Layout', exact: true }),
+    ).toHaveText('Handouts (4 slides per page)', { timeout: 60_000 })
     await expect(
       page.locator('label.print-radio', { hasText: 'Landscape' }).locator('input'),
     ).toBeChecked()
@@ -630,8 +636,8 @@ test('Handout Master: Slides Per Page and Handout Orientation reach the file, th
     await view.locator('.master-close-btn').click()
     await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
     await expect(
-      page.locator('label.print-radio', { hasText: /^Slides$/ }).locator('input'),
-    ).toBeChecked({ timeout: 60_000 })
+      page.locator('.print-dialog').getByRole('button', { name: 'Layout', exact: true }),
+    ).toHaveText('Slides', { timeout: 60_000 })
     await page.keyboard.press('Escape')
   } finally {
     shut(app)
@@ -647,7 +653,7 @@ const LAYOUTS: ReadonlyArray<{ name: string; platform?: string }> =
     : [{ name: 'menu bar hidden' }]
 
 for (const layout of LAYOUTS) {
-  test(`View tab, ${layout.name}: the three master buttons in their own group, which folds before the tab would scroll`, async () => {
+  test(`View tab, ${layout.name}: the three master buttons in their own group, which stays on the band at every width`, async () => {
     test.setTimeout(240_000)
     const dir = await mkdtemp(join(tmpdir(), 'onedesk-master-ribbon-'))
     const pptx = join(dir, 'deck.pptx')
@@ -664,30 +670,34 @@ for (const layout of LAYOUTS) {
         await expect(page.locator('.ribbon-tab-file')).toBeVisible({ timeout: 30_000 })
         await expect(page.locator('.stage-wrap canvas').first()).toBeVisible({ timeout: 30_000 })
       }
-      const band = page.locator('.ribbon-body')
-      const group = band.locator('[data-rbgroup="viewMaster"]')
+      const band = page.locator('[data-ribbon-body]')
+      const group = band.locator('[data-ribbon-group="viewMaster"]')
       await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
       for (const width of [720, 1100, 1600]) {
         await resize(app, { width, height: 800 })
         // a display narrower than the window asked for leaves nothing to assert
         if ((await page.evaluate(() => window.innerWidth)) < width - 40) continue
-        // folded, the group is one button that drops its three down
+        // no group folds into a button: the group is on the band itself
         await expect
           .poll(() => group.evaluate((el) => el.getBoundingClientRect().width), {
             message: `${width}`,
           })
           .toBeGreaterThan(0)
+        // the band fits, or it scrolls with the arrow showing at the edge that hides commands
         await expect
-          .poll(() => band.evaluate((el) => el.scrollWidth - el.clientWidth), {
-            message: `${width}`,
-          })
-          .toBeLessThanOrEqual(0)
+          .poll(
+            async () =>
+              (await band.evaluate((el) => el.scrollWidth - el.clientWidth)) > 1 ===
+              (await page.locator('.ribbon-edge-end').isVisible()),
+            { message: `${width}` },
+          )
+          .toBe(true)
         await page.screenshot({
           path: `e2e/artifacts/screenshots/slides-view-tab-${width}${layout.platform ? '-file' : ''}.png`,
         })
       }
       // at full width the buttons are PowerPoint's three, in its order, and each opens its master
-      await expect(group.locator('button.rb-big')).toHaveText([
+      await expect(group.locator('button.rb-big:not(.rb-group-fold)')).toHaveText([
         'Slide Master',
         'Handout Master',
         'Notes Master',
@@ -698,7 +708,7 @@ for (const layout of LAYOUTS) {
         ['Notes Master', 'notes'],
         ['Slide Master', 'slide'],
       ] as const) {
-        await group.locator('button.rb-big', { hasText: label }).click()
+        await group.locator('button.rb-big:not(.rb-group-fold)', { hasText: label }).click()
         const view = page.locator(`.master-view[data-master="${kind}"]`)
         await expect(view).toBeVisible()
         await view.locator('.master-close-btn').click()

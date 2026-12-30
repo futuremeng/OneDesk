@@ -71,6 +71,7 @@ export const ru = {
   aiNameFile: 'Назвать с помощью ИИ…',
   ribbonCollapse: 'Свернуть ленту',
   ribbonExpand: 'Развернуть ленту',
+  ribbonCompact: 'Компактная лента (только значки)',
   ribbonGroupInsert: 'Вставка',
   editText: 'Изменить текст',
   fontSize: 'Размер шрифта',
@@ -140,7 +141,7 @@ export const ru = {
   insertParagraph: 'Абзац',
   insertList: 'Список',
   insertButton: 'Кнопка',
-  insertImage: 'Изображение',
+  insertImage: 'Рисунок',
   insertSection: 'Раздел',
   insertDivider: 'Разделитель',
   insertPlaceholderHeading: 'Новый заголовок',
@@ -163,7 +164,9 @@ export const ru = {
   imageResetSize: 'Сбросить размер',
   imageCutoutTolerance: 'Допуск',
   imageCutoutHint:
-    'Цвет фона автоматически определяется по краям изображения; чем больше допуск, тем больше похожих цветов удаляется. В этом предварительном просмотре удалено около {pct}% пикселей.',
+    'Цвет фона автоматически определяется по краям изображения; чем больше допуск, тем больше похожих цветов удаляется.',
+  imageCutoutRemoved: ' В этом предварительном просмотре удалено около {pct}% пикселей.',
+  imageCutoutAlmostAll: 'Будет удалено почти всё изображение; уменьшите допуск.',
   imageCropHint:
     'Перетащите маркеры или переместите рамку, чтобы выбрать сохраняемую область; Enter — применить, Esc — отмена',
   imageApply: 'Применить',

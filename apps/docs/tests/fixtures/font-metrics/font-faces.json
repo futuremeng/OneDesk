@@ -1907,6 +1907,376 @@
       "unicode-range": "U+0021-002F, U+003A-0040, U+005B-0060, U+007B-007E"
     }
   ],
+  "OneDesk Balanced Space": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Balanced Space'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskBalancedSpace.woff2') format('woff2')",
+      "unicode-range": "U+0020"
+    }
+  ],
+  "OneDesk Barlow": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Barlow'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskBarlow-Regular-subset.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Barlow'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "src": "url('./OneDeskBarlow-Bold-subset.woff2') format('woff2')"
+    }
+  ],
+  "OneDesk Batang": [
+    {
+      "font-family": "'OneDesk Batang'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('Batang'), local('BatangChe')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    }
+  ],
+  "OneDesk Bengali": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Bengali'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskBengali-Regular.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Bengali'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "src": "url('./OneDeskBengali-Bold.woff2') format('woff2')"
+    }
+  ],
+  "OneDesk Box Drawing": [
+    {
+      "font-family": "'OneDesk Box Drawing'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('Menlo-Regular'), local('Menlo Regular'), local('Menlo'), local('Consolas')",
+      "unicode-range": "U+2500-257F"
+    }
+  ],
+  "OneDesk Che Latin KR": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Che Latin KR'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskCheLatinKR.woff2') format('woff2')",
+      "unicode-range": "U+0020-007E"
+    }
+  ],
+  "OneDesk Cordia": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Cordia'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskCordia-Regular.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Cordia'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "src": "url('./OneDeskCordia-Bold.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Cordia'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "size-adjust": "64.9%",
+      "src": "url('./LiberationSans-Regular.ttf')",
+      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Cordia'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "size-adjust": "64.3%",
+      "src": "url('./LiberationSans-Bold.ttf')",
+      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
+    }
+  ],
+  "OneDesk DM Sans": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk DM Sans'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskDMSans-Regular-subset.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk DM Sans'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "src": "url('./OneDeskDMSans-Bold-subset.woff2') format('woff2')"
+    }
+  ],
+  "OneDesk Ethiopic": [
+    {
+      "font-family": "'OneDesk Ethiopic'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "size-adjust": "72%",
+      "src": "local('Kefa-Regular'), local('Kefa Regular'), local('Kefa')"
+    }
+  ],
+  "OneDesk Fullwidth TC": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Fullwidth TC'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./NotoSerifCJKsc-Regular-subset.woff2') format('woff2')",
+      "unicode-range": "U+FF0D, U+FF0F, U+FF3C, U+FF3F, U+FF5E"
+    }
+  ],
+  "OneDesk Gothic KR": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Gothic KR'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskGothicKR-Regular-subset.woff2') format('woff2')"
+    }
+  ],
+  "OneDesk Heiti TC": [
+    {
+      "font-family": "'OneDesk Heiti TC'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('Heiti TC'), local('Heiti TC Light'), local('STHeitiTC-Light')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    }
+  ],
+  "OneDesk Hiragino Mincho": [
+    {
+      "font-family": "'OneDesk Hiragino Mincho'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('Hiragino Mincho ProN'), local('HiraMinProN-W3')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    }
+  ],
+  "OneDesk Hiragino Sans": [
+    {
+      "font-family": "'OneDesk Hiragino Sans'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('Hiragino Sans'), local('HiraginoSans-W3'), local('MS Gothic')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    },
+    {
+      "font-family": "'OneDesk Hiragino Sans'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "src": "local('HiraginoSans-W6'), local('Hiragino Sans W6')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    }
+  ],
+  "OneDesk MingLiU": [
+    {
+      "font-family": "'OneDesk MingLiU'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('PMingLiU'), local('MingLiU')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    }
+  ],
+  "OneDesk MS Mincho": [
+    {
+      "font-family": "'OneDesk MS Mincho'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('MS Mincho'), local('MS PMincho')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    }
+  ],
+  "OneDesk Myungjo": [
+    {
+      "font-family": "'OneDesk Myungjo'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('AppleMyungjo')",
+      "unicode-range": "U+2160-217F, U+2E80-303F, U+3041-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7A3, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F"
+    }
+  ],
+  "OneDesk Poppins": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Poppins'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskPoppins-Regular-subset.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Poppins'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "src": "url('./OneDeskPoppins-Bold-subset.woff2') format('woff2')"
+    }
+  ],
+  "OneDesk PUA Blank": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk PUA Blank'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskPUABlank.woff2') format('woff2')",
+      "unicode-range": "U+E000-F8FF"
+    }
+  ],
+  "OneDesk Sans KR": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Sans KR'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskSansKR-Regular-subset.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Sans KR'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('@onedesk/ui/fonts/Carlito-Regular.ttf') format('truetype')",
+      "unicode-range": "U+2070-209F, U+00B2-00B3, U+00B9"
+    }
+  ],
+  "OneDesk Sarabun": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Sarabun'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskSarabun-Regular.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Sarabun'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "src": "url('./OneDeskSarabun-Bold.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Sarabun'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "size-adjust": "64.4%",
+      "src": "url('./LiberationSans-Regular.ttf')",
+      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Sarabun'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "size-adjust": "65.7%",
+      "src": "url('./LiberationSans-Bold.ttf')",
+      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
+    }
+  ],
+  "OneDesk Serif KR": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Serif KR'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskSerifKR-Regular-subset.woff2') format('woff2')"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Serif KR'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('@onedesk/ui/fonts/Carlito-Regular.ttf') format('truetype')",
+      "unicode-range": "U+2070-209F, U+00B2-00B3, U+00B9"
+    }
+  ],
+  "OneDesk SimSun Latin": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk SimSun Latin'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskCheLatinKR.woff2') format('woff2')",
+      "unicode-range": "U+0020-007E"
+    }
+  ],
+  "OneDesk Songti SC": [
+    {
+      "font-family": "'OneDesk Songti SC'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('STSongti-SC-Regular'), local('Songti SC Regular')"
+    }
+  ],
+  "OneDesk Songti TC": [
+    {
+      "font-family": "'OneDesk Songti TC'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "local('STSongti-TC-Regular'), local('Songti TC Regular')"
+    }
+  ],
+  "OneDesk Symbol": [
+    {
+      "ascent-override": "89.11%",
+      "descent-override": "21.63%",
+      "font-family": "'OneDesk Symbol'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "line-gap-override": "4.25%",
+      "src": "local('Symbol')",
+      "unicode-range": "U+A0-BF, U+D7, U+F7, U+192, U+391-3D6, U+2000-23FF, U+25CA, U+2660-2666, U+F8E5-F8FF"
+    }
+  ],
+  "OneDesk Tamil": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk Tamil'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "src": "url('./OneDeskTamil-Regular.woff2') format('woff2')"
+    }
+  ],
+  "OneDesk YaHei Latin": [
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk YaHei Latin'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "size-adjust": "106%",
+      "src": "local('Helvetica'), local('ArialMT'), url('./LiberationSans-Regular.ttf')",
+      "unicode-range": "U+0020-007E"
+    },
+    {
+      "font-display": "block",
+      "font-family": "'OneDesk YaHei Latin'",
+      "font-style": "normal",
+      "font-weight": "bold",
+      "size-adjust": "108%",
+      "src": "local('Helvetica-Bold'), local('Arial-BoldMT'), url('./LiberationSans-Bold.ttf')",
+      "unicode-range": "U+0020-007E"
+    }
+  ],
   "IBM Plex Mono": [
     {
       "font-display": "block",

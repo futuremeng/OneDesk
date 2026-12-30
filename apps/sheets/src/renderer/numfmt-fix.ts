@@ -26,14 +26,23 @@ import {
 import { ERROR_TYPE_SET, type ErrorType } from '@univerjs/engine-formula'
 import { FontCache, getFontStyleString } from '@univerjs/engine-render'
 import { ConditionalFormattingService } from '@univerjs/preset-sheets-conditional-formatting'
-import { INTERCEPTOR_POINT, SheetInterceptorService } from '@univerjs/sheets'
+import {
+  BEFORE_CELL_EDIT,
+  INTERCEPTOR_POINT,
+  INumfmtService,
+  SheetInterceptorService,
+} from '@univerjs/sheets'
 
 import { getWorkbookMdw } from './app-constants'
 import {
   getNumberSeparators,
+  hasLocalDateNames,
+  hasRegionalDisplay,
+  isCanonicalDisplay,
   numfmtDisplayLocale,
   onNumberSeparatorsChange,
 } from './number-separators'
+import { regionalDisplayPattern } from './regional-format'
 import { isSubstitutedCellFamily } from './cell-font-fallback'
 import type { UniverRuntime } from './univer-state'
 
@@ -115,9 +124,67 @@ export function hostLocalePattern(pattern: string): string {
   return stripped
 }
 
+const displayPattern = (pattern: string): string =>
+  regionalDisplayPattern(hostLocalePattern(pattern))
+
+/**
+ * The edit text for a cell whose display is the #### overflow fill: its raw
+ * number re-formatted with no width limit; null for anything else (a literal
+ * hash STRING the user typed, or an unhashed display) keeps the incoming text.
+ */
+export function unhashedEditorText(
+  display: unknown,
+  rawValue: unknown,
+  pattern: string | undefined,
+): string | null {
+  if (typeof display !== 'string' || !/^#+$/.test(display)) return null
+  if (typeof rawValue !== 'number') return null
+  return safeFormat(pattern ?? 'General', rawValue)
+}
+
+/**
+ * The edit text for a date or time whose display the editor cannot read back:
+ * Univer hands the editor the display text and parses the commit with English
+ * names only, so a Korean long date committed unchanged would become text.
+ * The English text of the stored code parses back to the same serial.
+ */
+export function canonicalDateEditorText(
+  rawValue: unknown,
+  pattern: string | undefined,
+  date1904 = false,
+): string | null {
+  if (typeof rawValue !== 'number' || typeof pattern !== 'string') return null
+  if (!hasLocalDateNames() && regionalDisplayPattern(pattern) === pattern) return null
+  const type = patternType(pattern)
+  if (type !== 'date' && type !== 'datetime' && type !== 'time') return null
+  const value = date1904 && isCalendarDatePattern(pattern) ? rawValue + DATE_1904_OFFSET : rawValue
+  if (value < 0) return null
+  try {
+    return String(numfmt.format(hostLocalePattern(pattern), value, { throws: false }))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * What Univer's NUMFMT pass leaves in a numeric cell under `en`. Its
+ * controller keeps the display locale during a canonical read, so the grid's
+ * render cache is never dropped; the text is re-derived here instead.
+ */
+export function canonicalNumfmtText(pattern: unknown, raw: unknown, shown: unknown): string | null {
+  if (typeof pattern !== 'string' || isDefaultFormat(pattern)) return null
+  if (typeof raw !== 'number' || typeof shown !== 'string') return null
+  try {
+    const text = numfmt.format(pattern, raw, { locale: 'en', throws: false })
+    return text ? String(text) : null
+  } catch {
+    return null
+  }
+}
+
 function safeFormat(pattern: string, value: number | string): string | null {
   try {
-    return numfmt.format(hostLocalePattern(pattern), value, {
+    return numfmt.format(displayPattern(pattern), value, {
       nbsp: true,
       throws: false,
       locale: numfmtDisplayLocale(),
@@ -131,7 +198,7 @@ function safeFormat(pattern: string, value: number | string): string | null {
 /// of a range): the region's separators, like the cells.
 export function formatNumberForDisplay(pattern: string, value: number): string {
   return String(
-    numfmt.format(hostLocalePattern(pattern), value, {
+    numfmt.format(displayPattern(pattern), value, {
       throws: false,
       locale: numfmtDisplayLocale(),
     }),
@@ -683,8 +750,9 @@ export function fixFormattedValue(
   ) {
     return text
   }
-  // Univer formatted with the LCID's separators (or rejected `[$]`); ours follow the host locale.
-  if (hostLocalePattern(rawPattern) !== rawPattern && text !== String(displayed ?? '')) return text
+  // Univer formatted with the LCID's separators, the stored long date or
+  // rejected `[$]`; ours follow the host locale.
+  if (displayPattern(rawPattern) !== rawPattern && text !== String(displayed ?? '')) return text
   return null
 }
 
@@ -738,8 +806,9 @@ export function installNumberFormatFix(
   const injector = runtime.univer.__getInjector()
   const interceptorService = injector.get(SheetInterceptorService)
   const cfService = injector.get(ConditionalFormattingService)
-  const cache = new Map<string, string | null>()
-  const stopSeparatorWatch = onNumberSeparatorsChange(() => cache.clear())
+  const displayCache = new Map<string, string | null>()
+  const canonicalCache = new Map<string, string | null>()
+  const stopSeparatorWatch = onNumberSeparatorsChange(() => displayCache.clear())
   // Below the value fixes (9.5) so it sees the final displayed text.
   const yenFix = interceptorService.intercept(INTERCEPTOR_POINT.CELL_CONTENT, {
     priority: 9.4,
@@ -820,6 +889,12 @@ export function installNumberFormatFix(
           : rawValue
       const style = location.workbook.getStyles().getStyleByCell(cell)
       const pattern = style?.n?.pattern
+      const canonical = isCanonicalDisplay()
+      const cache = canonical ? canonicalCache : displayCache
+      if (canonical && hasRegionalDisplay()) {
+        const text = canonicalNumfmtText(pattern, raw, cell.v)
+        if (text !== null && text !== cell.v) cell = { ...cell, v: text }
+      }
       // A matched CF rule's dxf number format wins over the cell xf, but the
       // CF interceptor merges styles on the Style effect chain, invisible to
       // this Value pass (and to NUMFMT) — ask the CF service directly and
@@ -981,10 +1056,36 @@ export function installNumberFormatFix(
       )
     },
   })
+  // The cell EDITOR composes its content through the BEFORE_CELL_EDIT write
+  // chain, and for date/time/custom formats Univer passes the display cell
+  // through as the edit text — committing a hashed cell unchanged (F2,
+  // Enter) would store the literal #### as text. Rebuild the edit text from
+  // the raw value at full width before Univer's own editor hook sees it.
+  const numfmtService = injector.get(INumfmtService)
+  const editorUnhash = interceptorService.writeCellInterceptor.intercept(BEFORE_CELL_EDIT, {
+    priority: 95,
+    handler: (value, context, next) => {
+      const raw = context.worksheet.getCellRaw(context.row, context.col)
+      const pattern = numfmtService.getValue(
+        context.unitId,
+        context.subUnitId,
+        context.row,
+        context.col,
+      )?.pattern
+      const formula = raw?.f != null || raw?.si != null
+      const text =
+        (formula || value?.p != null
+          ? null
+          : canonicalDateEditorText(raw?.v, pattern, isDate1904?.() === true)) ??
+        unhashedEditorText(value?.v, raw?.v, pattern)
+      return next(text === null ? value : { ...value, v: text })
+    },
+  })
   return {
     dispose() {
       valueFix.dispose()
       yenFix.dispose()
+      editorUnhash()
       stopSeparatorWatch()
     },
   }

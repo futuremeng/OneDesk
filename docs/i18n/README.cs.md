@@ -12,6 +12,9 @@
 <p align="center"><b>První plnohodnotný open-source AI kancelářský balík na světě.</b><br>
 Soubory Word, Excel, PowerPoint a PDF, upravované vámi a vaší AI, ukládané zpět ve skutečných formátech.</p>
 
+<p align="center"><b>Novinka:</b> <a href="#voice-control"><b>hlasové ovládání — jako OpenAI Skydive, ale open source</b></a>.<br>
+Vyslovte příkaz a upraví skutečný soubor — na Macu, Windows i Linuxu. Experimentální a ve výchozím stavu vypnuté.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="Licence: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Nejnovější verze"></a>
@@ -24,6 +27,7 @@ Soubory Word, Excel, PowerPoint a PDF, upravované vámi a vaší AI, ukládané
 
 <p align="center">
   <a href="#download"><b>Stažení</b></a> ·
+  <a href="#voice-control"><b>Hlasové ovládání</b></a> ·
   <a href="#skills"><b>Skilly</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -73,6 +77,10 @@ nikdy zdrojový formát.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud nebo jakýkoli OpenAI kompatibilní endpoint, včetně
   lokálních serverů.
+- **Mluvte na něj.** Experimentální hlasové ovládání v duchu OpenAI Skydive,
+  a to open source: řekněte "make a three-slide deck from this" nebo
+  "undo that" a OneDesk upraví otevřený soubor. Ve výchozím stavu vypnuté —
+  viz [Hlasové ovládání](#voice-control).
 - **Skriptovatelný a připravený pro agenty.** Aplikace obsahuje příkazový
   řádek `onedesk` a skill pro Claude Code, Codex, Cursor, Gemini CLI,
   GitHub Copilot, OpenCode a Windsurf, takže kódovací agent může na vašem
@@ -84,9 +92,51 @@ nikdy zdrojový formát.
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb, rpm, AppImage) —
 podrobnosti a požadavky najdete v sekci [Stažení](#download).
 
+## <a id="voice-control"></a>Hlasové ovládání — jako OpenAI Skydive, ale open source
+
+**Řekněte to a OneDesk to udělá — ve skutečném souboru.** Skydive ukázal,
+jaké to může být, mluvit se svým počítačem. OneDesk přináší stejnou myšlenku
+do kancelářského balíku, jehož zdrojový kód si můžete přečíst: vyslovte příkaz
+a OneDesk upraví otevřený dokument, vytvoří z něj nový a vezme poslední krok
+zpět, když řeknete "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Video hlasového ovládání OneDesk přehrávané jako němá smyčka: hlasové ovládání se zapne v Nastavení, vyslovený příkaz podbarví zářijové buňky nad 100 000 červeně a další to vrátí zpět, ze sešitu vznikne prezentace a její nadpis se zvětší a zmodrá, na tabuli se nakreslí vývojový diagram a vytvoří se, přejmenuje a přebarví úvodní stránka kavárny" width="100%">
+
+Vše ve videu je záznam aplikace, která provádí příkaz uvedený v titulku;
+čekání je zrychlené a příkazy do hlasového okna posílal skript.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Na listu přibude podmíněné formátování. **"Undo that."** — a je pryč.
+- **"Make a three-slide deck from this."** Sešit se předá aplikaci Slides
+  a vrátí se jako upravitelný `.pptx`. **"Make the title bigger and turn it blue."**
+  Nadpis se změní na snímku přímo před vámi.
+- **"Open a whiteboard and draw our order approval flow."** Nová tabule
+  a na ní diagram s plaveckými dráhami.
+- **"Make a landing page for a small neighborhood coffee shop."** Stránka se
+  napíše a pak ji dál upravují příkazy **"Change the shop name to Blue Door Coffee."**
+  a **"Make the buttons green."**
+
+|               | Hlasové ovládání OneDesk                                                | OpenAI Skydive                 |
+| ------------- | ------------------------------------------------------------------------- | ------------------------------ |
+| Běží na       | macOS, Windows, Linux                                                     | macOS (Windows se připravuje)  |
+| Zdrojový kód  | Otevřený, Apache-2.0                                                      | Uzavřený                       |
+| Přístup       | Aplikace zdarma; přihlaste se přes OneDesk, nebo použijte vlastní modely | ChatGPT Pro a Business Premium |
+| S čím pracuje | Dokument otevřený v OneDesk a další aplikace na macOS a Windows         | Aplikace na vašem Macu         |
+
+**Experimentální a ve výchozím stavu vypnuté.** Zapněte ho v
+**Settings › General › Experimental › Voice control**; na panelu karet se
+objeví tlačítko mikrofonu. Mluvte, nebo stejný příkaz napište do hlasového okna.
+Když jste přihlášeni ke Gensparku, vaše řeč a příkaz se posílají do Gensparku,
+kde se rozpoznají a provedou; jinak vyplňte vlastní modely v
+**Settings › General › Voice control models**. O tom, jak každý příkaz
+provést, rozhoduje model, takže stejná věta nejde vždy stejnou cestou — když
+krok není to, co jste chtěli, řekněte "undo that". Ovládání jiných aplikací
+vyžaduje systémová oprávnění pro usnadnění přístupu a nahrávání obrazovky a je
+dostupné na macOS a Windows.
+
 ## <a id="demo"></a>Ukázka
 
-Šest aplikací, jeden AI panel, vyhledávání souborů přeřazované modelem
+Sedm aplikací, jeden AI panel, vyhledávání souborů přeřazované modelem
 TypeSafe Jev, Ask AI, které odpovídá z vašich souborů s hvězdičkou a uvádí
 zdroje, a příkazový řádek pro vašeho kódovacího agenta.
 Každý snímek obrazovky je ze skutečné aplikace na macOS, s AI ovládanou
@@ -291,6 +341,23 @@ ve viditelné záložce editoru, zatímco se díváte.
 Soubor `.doc` z Wordu 97–2003, excelový `.xls` nebo powerpointový `.ppt` se otevře jako převedená kopie `.docx`, `.xlsx` nebo `.pptx` vytvořená ve vašem počítači; původní soubor se nikdy nemění. Obrázky, tabulky, vzorce, formáty čísel, výplně a rozvržení se přenesou. Co který formát zachová a co zahodí, popisuje sekce [Starší soubory a soubory ODF se otevírají jako převedené kopie](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Časosběr: OneDesk otevírá tři soubory fiktivní výroční zprávy za rok 2004: šestisnímkový .ppt prolistovaný ve Slides, .doc s titulním obrázkem a podbarvenou tabulkou posouvaný v Docs a tabulku prodejů .xls se součty v Sheets; poté jeden snímek zobrazený vedle sebe, původní .ppt v PowerPointu vedle převedené prezentace v OneDesk" width="100%">
+
+### 12 · Tabule — z jedné věty diagram, který AI dál upravuje
+
+Popište systém, proces nebo tým a AI ho nakreslí na tabuli jako objekty, které můžete přesouvat a upravovat jejich vzhled: vývojové diagramy, plavecké dráhy, organizační schémata, myšlenkové mapy, vrstvené architektury a sekvenční diagramy. Požádejte znovu a přebarví, přesune, propojí nebo okomentuje to, co už na tabuli je. Výkresy Visio `.vsdx` se otevírají jako upravitelné objekty, soubory Mermaid, draw.io a Excalidraw lze importovat a tabuli lze exportovat do PNG, SVG, PDF nebo Visia — nebo ji vložit rovnou na stránku v Docs či na snímek ve Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Časosběr tabule OneDesk: jedna věta v AI panelu se změní ve čtyřvrstvý diagram architektury internetového obchodu; druhý požadavek obarví platební cestu oranžově a přidá lepicí poznámku; panel exportu pak vloží tabuli do nové prezentace ve Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Tabule OneDesk: diagram architektury s oranžovou platební cestou a lepicí poznámkou vedle AI panelu s použitými změnami"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: nová prezentace s obrázkem diagramu z tabule na prvním snímku"></td>
+</tr>
+<tr>
+<td><b>Úpravy na požádání</b> — „Obarvi oranžově všechno na platební cestě a přidej vedle diagramu lepicí poznámku.“ Odpověď vypíše, co se změní (<i>Edit 4 · Add 1</i>), a nic se nepohne, dokud změny nepoužijete.</td>
+<td><b>Z tabule do prezentace</b> — Export board → Insert into Slides umístí obrázek tabule na snímek. Stejný panel exportuje PNG, SVG, PDF a Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Proč OneDesk
 

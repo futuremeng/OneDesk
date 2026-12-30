@@ -26,9 +26,16 @@ const RESHOW_DELAY_MS = 100
 const WARM_WINDOW_MS = 500
 const AUTO_HIDE_MS = 5000
 const OFFSET_PX = 6
+// gap between the lowest thing the control shows and a tip placed below it
+const BELOW_GAP_PX = 10
+// controls up to this tall are a single plate; a glyph sits about 4px inside it
+const COMPACT_MAX_PX = 32
+const COMPACT_INSET_PX = 4
 const EDGE_PAD_PX = 4
-// the cursor image hangs up to ~40px below its hotspot (macOS pointer size 2x)
-const CURSOR_CLEARANCE_PX = 40
+// The cursor image hangs about 20px below its hotspot at the default pointer
+// size: the tip starts just clear of it. 40px (room for a 2x pointer) left the
+// tip so far under a small icon that it no longer read as belonging to it.
+const CURSOR_CLEARANCE_PX = 24
 
 interface TipState {
   el: HTMLDivElement
@@ -65,11 +72,82 @@ function ensureTip(doc: Document): TipState {
   return tip
 }
 
+/** Bottom of what the control actually shows (its glyph, its caption text),
+ *  which can sit well above the bottom of its box: a tall ribbon button keeps
+ *  room for a second caption line, so a tip hung off the box stood 20px under
+ *  a one-line caption while it hugged an icon button. Invisible children (a
+ *  cover dropdown, a visually hidden name, text collapsed to font-size 0) do
+ *  not count. Falls back to the box where nothing can be measured. */
+function visibleBottom(el: Element, box: DOMRect): number {
+  const doc = el.ownerDocument
+  const view = doc.defaultView
+  if (!view) return box.bottom
+  let bottom = -Infinity
+  const consider = (r: DOMRect | undefined): void => {
+    if (r && r.width > 1 && r.height > 1 && r.bottom > bottom) bottom = r.bottom
+  }
+  const shown = (node: Element): boolean => {
+    const cs = view.getComputedStyle(node)
+    return cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0'
+  }
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const parent = node.parentElement
+      if (!node.textContent?.trim() || !parent || !shown(parent)) continue
+      if (parseFloat(view.getComputedStyle(parent).fontSize) === 0) continue
+      const range = doc.createRange()
+      range.selectNodeContents(node)
+      if (typeof range.getBoundingClientRect === 'function') consider(range.getBoundingClientRect())
+    } else if (node instanceof Element && /^(svg|img|canvas|input)$/i.test(node.tagName)) {
+      if (shown(node)) consider(node.getBoundingClientRect())
+    }
+  }
+  if (bottom === -Infinity) return box.bottom
+  // a compact control's box is its hover plate: the tip clears the plate by
+  // the same margin whether the glyph inside is an 18px icon or an 8px chevron
+  if (box.height <= COMPACT_MAX_PX) bottom = Math.max(bottom, box.bottom - COMPACT_INSET_PX)
+  return Math.min(box.bottom, Math.max(bottom, box.top + Math.min(8, box.height)))
+}
+
 function cancelShow(): void {
   if (showTimer !== null) {
     window.clearTimeout(showTimer)
     showTimer = null
   }
+}
+
+/** The box a tip hangs from. A control laid out as `display: contents` (the
+ *  glyph half of a split button, whose glyph and caption are placed by the
+ *  pill around it) has no box of its own and measures 0 x 0 at the origin, so
+ *  its tip landed in the window's corner: take the box its children make. */
+function anchorBox(el: Element): DOMRect {
+  const own = el.getBoundingClientRect()
+  if (own.width > 0 || own.height > 0) return own
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const child of Array.from(el.children)) {
+    const r = child.getBoundingClientRect()
+    if (r.width === 0 && r.height === 0) continue
+    left = Math.min(left, r.left)
+    top = Math.min(top, r.top)
+    right = Math.max(right, r.right)
+    bottom = Math.max(bottom, r.bottom)
+  }
+  if (!Number.isFinite(left)) return own
+  const box = {
+    left,
+    top,
+    right,
+    bottom,
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  }
+  return { ...box, toJSON: () => box }
 }
 
 function hide(): void {
@@ -99,14 +177,15 @@ function show(el: Element, doc: Document): void {
   t.detail.textContent = detail ?? ''
   t.detail.style.display = detail ? '' : 'none'
 
-  // measure hidden, then place below the control (above when it would clip);
+  // measure hidden, then place below what the control shows (above when it would clip);
   // data-tip-anchor re-anchors to a descendant, data-tip-place='right' puts
   // the tip beside the anchor instead of under it
   t.el.style.visibility = 'hidden'
   t.el.style.left = '0px'
   t.el.style.top = '0px'
   const anchorSel = el.getAttribute('data-tip-anchor')
-  const rect = ((anchorSel && el.querySelector(anchorSel)) || el).getBoundingClientRect()
+  const anchorEl = (anchorSel && el.querySelector(anchorSel)) || el
+  const rect = anchorBox(anchorEl)
   const tipRect = t.el.getBoundingClientRect()
   const maxLeft = window.innerWidth - tipRect.width - EDGE_PAD_PX
   let left: number
@@ -123,7 +202,7 @@ function show(el: Element, doc: Document): void {
     )
   } else {
     left = Math.max(EDGE_PAD_PX, Math.min(rect.left + rect.width / 2 - tipRect.width / 2, maxLeft))
-    top = rect.bottom + OFFSET_PX
+    top = visibleBottom(anchorEl, rect) + BELOW_GAP_PX
     if (
       pointer &&
       pointer.x >= rect.left &&

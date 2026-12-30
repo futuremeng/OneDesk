@@ -57,15 +57,33 @@ it('places the tip below the mouse cursor, not under it', () => {
   hoverAt(button, 112, 22)
   vi.advanceTimersByTime(500)
   expect(tipEl().style.visibility).toBe('visible')
-  // a 2x-size arrow cursor hangs ~40px below its hotspot (y=22)
-  expect(parseInt(tipEl().style.top, 10)).toBeGreaterThanOrEqual(22 + 40)
+  // the default-size cursor hangs ~20px below its hotspot (y=22); the tip
+  // starts just clear of it and no further away
+  expect(parseInt(tipEl().style.top, 10)).toBe(22 + 24)
 })
 
 it('keeps the tip right under the control for keyboard focus', () => {
   button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
   vi.advanceTimersByTime(500)
   expect(tipEl().style.visibility).toBe('visible')
-  expect(tipEl().style.top).toBe(`${34 + 6}px`)
+  expect(tipEl().style.top).toBe(`${34 + 10}px`)
+})
+
+it('hangs the tip off the caption text, not off the taller button box', () => {
+  // a tall ribbon button: box 10–75, one caption line ending at 52
+  button.getBoundingClientRect = () => rect(100, 10, 60, 65)
+  button.textContent = 'Paste'
+  const proto = Range.prototype as unknown as { getBoundingClientRect?: () => DOMRect }
+  const original = proto.getBoundingClientRect
+  proto.getBoundingClientRect = () => rect(110, 39, 40, 13)
+  try {
+    button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    vi.advanceTimersByTime(500)
+    expect(tipEl().style.top).toBe(`${52 + 10}px`)
+  } finally {
+    if (original) proto.getBoundingClientRect = original
+    else delete proto.getBoundingClientRect
+  }
 })
 
 it('flips the tip above the control when below would clip', () => {
@@ -73,4 +91,28 @@ it('flips the tip above the control when below would clip', () => {
   hoverAt(button, 112, 782)
   vi.advanceTimersByTime(500)
   expect(tipEl().style.top).toBe(`${770 - 24 - 6}px`)
+})
+
+it("hangs under a box-less control's children, not in the window's corner", () => {
+  // the glyph half of a split button is laid out as display: contents: it
+  // measures 0 x 0 at the origin, and its glyph and caption carry the box
+  const split = document.createElement('button')
+  split.setAttribute('data-tip', 'OneDesk AI')
+  split.getBoundingClientRect = () => rect(0, 0, 0, 0)
+  const glyph = document.createElement('span')
+  glyph.getBoundingClientRect = () => rect(200, 40, 32, 32)
+  const caption = document.createElement('span')
+  caption.getBoundingClientRect = () => rect(190, 76, 52, 14)
+  split.append(glyph, caption)
+  document.body.appendChild(split)
+  try {
+    hoverAt(glyph, 216, 56)
+    vi.advanceTimersByTime(500)
+    expect(tipEl().style.visibility).toBe('visible')
+    // centred on the children's box (190..242), below its bottom edge (90)
+    expect(tipEl().style.left).toBe('176px')
+    expect(parseFloat(tipEl().style.top)).toBeGreaterThan(90)
+  } finally {
+    split.remove()
+  }
 })

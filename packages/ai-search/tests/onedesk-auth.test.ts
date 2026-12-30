@@ -29,7 +29,7 @@ let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'onedesk-auth-'))
   process.env.ONEDESK_AUTH_DIR = dir
-  delete process.env.GSK_API_KEY
+  delete process.env.ONEDESK_API_KEY
   // Legacy-shape cases opt out explicitly; admission is the shipped default.
   process.env.ONEDESK_NATIVE_WAF = '0'
   resetOneDeskAuthCache()
@@ -39,7 +39,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   rmSync(dir, { recursive: true, force: true })
   delete process.env.ONEDESK_AUTH_DIR
-  delete process.env.GSK_API_KEY
+  delete process.env.ONEDESK_API_KEY
   delete process.env.ONEDESK_NATIVE_WAF
   setOneDeskProxyUrl('')
   resetOneDeskAuthCache()
@@ -182,11 +182,11 @@ describe('startOneDeskLogin', () => {
     expect(JSON.parse(String(init.body))).toEqual({ key_name: 'onedesk' })
   })
 
-  it('feeds onedeskCliApiKey(), losing only to an explicit GSK_API_KEY env override', async () => {
+  it('feeds onedeskCliApiKey(), losing only to an explicit ONEDESK_API_KEY env override', async () => {
     stubFlow()
     await loginAndCollect()
     expect(onedeskCliApiKey()).toBe('onedesk-onedesk-key')
-    process.env.GSK_API_KEY = 'onedesk-env-override'
+    process.env.ONEDESK_API_KEY = 'onedesk-env-override'
     expect(onedeskCliApiKey()).toBe('onedesk-env-override')
   })
 

@@ -144,17 +144,24 @@ test('Styles: Delete takes a style out of the document, Organizer copies styles 
     await caretAt(page, 'Plain')
     await clickMenu(app, ['Format', 'Style…'])
     const pane = page.locator('.styles-pane')
+    // Delete is in the menu of the current style
+    const menuOfCurrent = pane.locator('.styles-pane-current .style-pane-drop')
     const del = pane.locator('button[name="deleteStyle"]')
+    await menuOfCurrent.click()
     // a built-in style cannot be deleted
     await expect(del).toBeDisabled()
+    await pane.locator('.styles-pane-menu-backdrop').click({ position: { x: 5, y: 5 } })
     await caretAt(page, 'Quoted')
+    await expect(pane.locator('.styles-pane-current')).toContainText('MyQuote')
+    await menuOfCurrent.click()
     await expect(del).toBeEnabled()
     await page.screenshot({ path: test.info().outputPath('styles-pane-delete.png') })
     await del.click()
     await expect.poll(() => css(quoted, 'fontStyle')).toBe('normal')
     await expect(pane.locator('.style-card[data-style-id="MyQuote"]')).toHaveCount(0)
 
-    await pane.locator('button[name="organizer"]').click()
+    // Word reaches the Organizer from the Tools menu, not the Styles pane
+    await clickMenu(app, ['Tools', 'Organizer…'])
     const organizer = page.locator('.organizer-dialog')
     const docList = organizer.locator('select[name="docStyles"]')
     const otherList = organizer.locator('select[name="otherStyles"]')
@@ -251,11 +258,13 @@ test('Field Options adds switches that shape the result; Horizontal Line goes in
     await expect(optionsButton).toBeEnabled()
     await optionsButton.click()
     const code = options.locator('input[name="optionsCode"]')
+    await options.locator('[role="tab"]', { hasText: 'Numeric format' }).click()
     await options.locator('select[name="numeric"]').selectOption('\\# 0.00')
     await options.locator('button[name="add"]').click()
     await expect(code).toHaveValue('NUMPAGES \\# 0.00')
     await options.locator('button[name="undo"]').click()
     await expect(code).toHaveValue('NUMPAGES')
+    await options.locator('[role="tab"]', { hasText: 'Formatting' }).click()
     await options.locator('select[name="format"]').selectOption('\\* ROMAN')
     await options.locator('button[name="add"]').click()
     await expect(code).toHaveValue('NUMPAGES \\* ROMAN')
@@ -365,7 +374,9 @@ test('Update Labels copies the first label of a label sheet into the others; the
     )
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
     const big = (name: string) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
     await expect(big('Update Labels')).toBeDisabled()
 
     await greeting.click()

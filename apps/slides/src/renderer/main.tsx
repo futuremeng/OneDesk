@@ -14,17 +14,42 @@ import '@onedesk/ui/ai-usage.css'
 import '@onedesk/ui/ai-skills.css'
 import '@onedesk/ui/color-picker.css'
 import '@onedesk/ui/dropdown.css'
+import '@onedesk/ui/image-viewer.css'
 import '@onedesk/ui/ribbon-collapse.css'
+import '@onedesk/ui/ribbon-edge-scroll.css'
 import '@onedesk/ui/markdown.css'
+import 'katex/dist/katex.min.css'
 import '@onedesk/ui/ai-panel-prefs.css'
 import '@onedesk/ui/ai-scope-quote.css'
+import '@onedesk/ui/ai-panel-look.css'
+import '@onedesk/ui/ai-composer.css'
+import '@onedesk/ui/ai-ask-popover.css'
+import '@onedesk/ui/word-glyph.css'
+import '@onedesk/ui/ink-pens.css'
+import '@onedesk/ui/dialog-base.css'
 import './styles.css'
-import { applyAiPanelPrefs, installScreenTips } from '@onedesk/ui'
-import { connectMeasurementUnit } from './measurement-unit'
+import './chrome-ruler-status.css'
+import './ribbon-office.css'
+import '@onedesk/ui/dialog.css'
+import './dialogs.css'
+import './dialogs-text.css'
+import './dialogs-insert.css'
+import './dialogs-page.css'
+import './dialogs-files.css'
+import './dialogs-objects.css'
+import {
+  applyAiPanelPrefs,
+  registerAiPanelPrefsWriter,
+  installDialogDrag,
+  installScreenTips,
+} from '@onedesk/ui'
+
+import { applyAiPanelPrefs, installScreenTips } from '@onedesk/ui'import { connectMeasurementUnit } from './measurement-unit'
 
 installCanvasKerning()
 
 installScreenTips()
+installDialogDrag()
 
 // Canvas fillText never triggers @font-face downloads, so the bundled document fonts
 // (Carlito ↔ Calibri) must be loaded explicitly or Konva silently draws the fallback face.
@@ -77,6 +102,9 @@ async function bootstrap(): Promise<void> {
       .then(applyAiPanelPrefs)
       .catch(() => {})
     window.slidesApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+    registerAiPanelPrefsWriter(
+      (patch) => window.slidesApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
+    )
   }
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

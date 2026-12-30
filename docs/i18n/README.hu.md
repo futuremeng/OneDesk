@@ -12,6 +12,9 @@
 <p align="center"><b>A világ első, teljes értékű, nyílt forráskódú AI-irodai programcsomagja.</b><br>
 Word-, Excel-, PowerPoint- és PDF-fájlok, amelyeket te és az AI-d szerkesztetek, és amelyek valódi formátumban mentődnek vissza.</p>
 
+<p align="center"><b>Újdonság:</b> <a href="#voice-control"><b>hangvezérlés — mint az OpenAI Skydive, csak nyílt forráskódú</b></a>.<br>
+Mondj ki egy parancsot, és a valódi fájlt szerkeszti — Macen, Windowson és Linuxon. Kísérleti, alapértelmezés szerint kikapcsolva.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/onedesk/onedesk" alt="Licenc: Apache-2.0"></a>
   <a href="https://onedesk.jiulu.ltd/releases/latest"><img src="https://img.shields.io/github/v/release/onedesk/onedesk" alt="Legutóbbi kiadás"></a>
@@ -24,6 +27,7 @@ Word-, Excel-, PowerPoint- és PDF-fájlok, amelyeket te és az AI-d szerkesztet
 
 <p align="center">
   <a href="#download"><b>Letöltés</b></a> ·
+  <a href="#voice-control"><b>Hangvezérlés</b></a> ·
   <a href="#skills"><b>Képességek</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -73,6 +77,10 @@ a mentés mindig OOXML-be ír, soha az eredeti formátumba.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud, illetve bármely OpenAI-kompatibilis végpont, a helyi
   szervereket is beleértve.
+- **Beszélj hozzá.** Kísérleti hangvezérlés az OpenAI Skydive szellemében,
+  nyílt forráskóddal: mondd azt, hogy "make a three-slide deck from this" vagy
+  "undo that", és a OneDesk szerkeszti a megnyitott fájlt. Alapértelmezés
+  szerint kikapcsolva — lásd: [Hangvezérlés](#voice-control).
 - **Szkriptelhető és ügynökbarát.** Az alkalmazás `onedesk` parancssort és egy
   képességet (skillt) mellékel a Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode
   és Windsurf számára, így egy kódoló ügynök valódi Office-fájlokat hozhat
@@ -83,9 +91,54 @@ a mentés mindig OOXML-be ír, soha az eredeti formátumba.
 [Linux](https://onedesk.jiulu.ltd/releases/latest) (deb, rpm, AppImage) —
 a részletekkel és a rendszerkövetelményekkel a [Letöltés](#download) részben találod.
 
+## <a id="voice-control"></a>Hangvezérlés — mint az OpenAI Skydive, csak nyílt forráskódú
+
+**Mondd ki, és a OneDesk megcsinálja — a valódi fájlban.** A Skydive
+megmutatta, milyen érzés lehet beszélni a gépedhez. A OneDesk ugyanezt az
+ötletet egy olyan irodai programcsomagba hozza el, amelynek a forráskódját
+elolvashatod: mondj ki egy parancsot, és szerkeszti a megnyitott dokumentumot,
+újat készít belőle, és visszavonja az utolsó lépést, ha azt mondod: "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="A OneDesk hangvezérlését bemutató videó néma, ismétlődő lejátszásban: a hangvezérlést bekapcsolják a Beállításokban, egy kimondott parancs pirosra színezi a 100 000 feletti szeptemberi cellákat, egy másik visszavonja, a munkafüzetből bemutató készül, a címe nagyobb és kék lesz, egy táblára folyamatábra kerül, végül elkészül egy kávézó nyitóoldala, amelyet átneveznek és átszíneznek" width="100%">
+
+A videóban minden az alkalmazásról készült felvétel, amint végrehajtja a
+feliratban látható parancsot; a várakozásokat felgyorsítottuk, a parancsokat
+pedig egy szkript küldte a hangablaknak.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Feltételes formázás kerül a munkalapra. **"Undo that."** — és már el is tűnt.
+- **"Make a three-slide deck from this."** A munkafüzet átkerül a Slides
+  alkalmazáshoz, és szerkeszthető `.pptx` fájlként jön vissza.
+  **"Make the title bigger and turn it blue."** A cím a szemed előtt változik
+  meg a dián.
+- **"Open a whiteboard and draw our order approval flow."** Új tábla, rajta
+  az úszósávos diagrammal.
+- **"Make a landing page for a small neighborhood coffee shop."** Megíródik egy
+  oldal, majd a **"Change the shop name to Blue Door Coffee."** és a
+  **"Make the buttons green."** parancs tovább szerkeszti.
+
+|              | OneDesk hangvezérlés                                                                     | OpenAI Skydive                  |
+| ------------ | ------------------------------------------------------------------------------------------ | ------------------------------- |
+| Hol fut      | macOS, Windows, Linux                                                                      | macOS (a Windows készül)        |
+| Forráskód    | Nyílt, Apache-2.0                                                                          | Zárt                            |
+| Hozzáférés   | Ingyenes alkalmazás; jelentkezz be Gensparkkal, vagy használd a saját modelljeidet         | ChatGPT Pro és Business Premium |
+| Min dolgozik | A OneDesk-ban megnyitott dokumentumon, valamint más alkalmazásokon macOS-en és Windowson | A Maceden lévő alkalmazásokon   |
+
+**Kísérleti, alapértelmezés szerint kikapcsolva.** Itt kapcsolhatod be:
+**Settings › General › Experimental › Voice control**; ekkor egy mikrofon
+gomb jelenik meg a lapsávon. Beszélj, vagy írd be ugyanazt a parancsot a
+hangablakba. Ha be vagy jelentkezve a Gensparkba, a beszéded és a parancs a
+Gensparkhoz kerül felismerésre és végrehajtásra; egyébként add meg a saját
+modelljeidet itt: **Settings › General › Voice control models**. Azt, hogy
+az egyes parancsokat hogyan hajtja végre, a modell dönti el, így ugyanaz a
+mondat nem mindig ugyanazon az úton halad — mondd azt, hogy "undo that", ha egy
+lépés nem az lett, amire gondoltál. Más alkalmazások kezeléséhez a rendszer
+kisegítő lehetőségekre és képernyőfelvételre vonatkozó engedélye szükséges, és
+ez macOS-en és Windowson érhető el.
+
 ## <a id="demo"></a>Demó
 
-Hat alkalmazás, egy AI-panel, egy TypeSafe Jevvel újrarendezett fájlkereső, egy AI kérdezése funkció,
+Hét alkalmazás, egy AI-panel, egy TypeSafe Jevvel újrarendezett fájlkereső, egy AI kérdezése funkció,
 amely a csillagozott fájljaidból válaszol forrásokkal, valamint egy parancssor a kódoló ügynöködnek.
 Minden képernyőkép a valódi alkalmazást mutatja macOS-en, az AI-t pedig olyan prompt vezérli,
 amelyet elolvashatsz a panelen.
@@ -259,6 +312,23 @@ Egy Word 97–2003 `.doc`, egy Excel `.xls` vagy egy PowerPoint `.ppt` konvertá
 az elrendezés átkerülnek. Hogy az egyes formátumoknál mi marad meg és mi vész el, azt a [A korábbi formátumú és ODF-fájlok konvertált másolatként nyílnak meg](#legacy-and-odf-files-open-as-converted-copies) részben olvashatod.
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Gyorsított felvétel arról, ahogy a OneDesk megnyitja egy kitalált 2004-es éves jelentés három fájlját: egy hat diás .ppt-t lapozunk végig a Slidesban, egy borítóképes, árnyékolt táblázatos .doc-ot görgetünk a Docsban, és egy összegeket tartalmazó .xls értékesítési táblázatot nézünk a Sheetsben; ezután egy dia látható egymás mellett, az eredeti .ppt a PowerPointban a OneDesk-ban konvertált bemutató mellett" width="100%">
+
+### 12 · Tábla — egyetlen mondatból diagram, amelyet az AI tovább szerkeszt
+
+Írj le egy rendszert, egy folyamatot vagy egy csapatot, és az AI mozgatható, átformázható objektumokként rajzolja a táblára: folyamatábrák, úszósávos ábrák, szervezeti ábrák, gondolattérképek, rétegzett architektúrák és szekvenciadiagramok. Kérd újra, és átszínezi, áthelyezi, összeköti vagy megjegyzéssel látja el azt, ami már ott van. A Visio `.vsdx` rajzok szerkeszthető objektumokként nyílnak meg, a Mermaid-, draw.io- és Excalidraw-fájlok importálhatók, a tábla pedig PNG, SVG, PDF vagy Visio formátumba exportálható — vagy egyenesen egy Docs-oldalra, illetve egy Slides-diára kerül.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Gyorsított felvétel a OneDesk táblájáról: az AI-panelbe írt egyetlen mondatból négyrétegű webáruház-architektúra diagram lesz; a második kérés narancssárgára színezi a fizetési útvonalat és öntapadó jegyzetet ad hozzá; ezután az exportpanel beszúrja a táblát egy új Slides-bemutatóba" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="A OneDesk táblája: az architektúra-diagram narancssárga fizetési útvonallal és öntapadó jegyzettel, mellette az AI-panel az alkalmazott módosításokkal"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="OneDesk Slides: új bemutató, amelynek első diáján a tábla diagramjának képe látható"></td>
+</tr>
+<tr>
+<td><b>Szerkesztés kérésre</b> — „Színezz narancssárgára mindent a fizetési útvonalon, és tegyél egy öntapadó jegyzetet a diagram mellé.” A válasz felsorolja, mi fog változni (<i>Edit 4 · Add 1</i>), és semmi sem mozdul, amíg nem alkalmazod.</td>
+<td><b>A tábláról a bemutatóba</b> — Az Export board → Insert into Slides a tábla képét egy diára helyezi. Ugyanez a panel PNG, SVG, PDF és Visio <code>.vsdx</code> formátumba exportál.</td>
+</tr>
+</table>
 
 ## Miért a OneDesk
 

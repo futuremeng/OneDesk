@@ -80,11 +80,14 @@ import { paraFrameCss, type FrameTextSide } from './para-frame'
 import { DK_SIDE, dkBackground, dkBackgroundImage, dkBorder } from './dark-page'
 import { fillInk } from './shading-ink'
 import { shadingHatchCss } from './shading-hatch'
-import { quarterTurnInsetPx } from './image-rotation'
+import { isPlainValue } from './pasted-values'
+import { overhangs, turnOverhangPx } from './image-rotation'
+import { runFaceDecls, SYMBOL_RUN_LINE_FACTOR } from '../text-layout/run-faces'
 
 export type LayoutRunAttrs = {
   font?: string | null
   fontAscii?: string | null
+  metricFace?: string | null
   eastAsiaFont?: string | null
   csFont?: string | null
   cs?: boolean | null
@@ -96,6 +99,7 @@ export type LayoutRunAttrs = {
   charScalePct?: number | null
   /** w14:shadow as JSON (marks.ts) */
   textShadow?: string | null
+  positionHalfPoints?: number | null
 }
 
 /** one inline leaf of a paragraph, in document order */
@@ -352,6 +356,8 @@ const runIsScaled = (r: LayoutRun) => {
   return typeof pct === 'number' && pct > 0 && pct !== 100
 }
 
+const isSymbolFaceRun = (r: LayoutRun) => !!r.attrs?.metricFace && !r.attrs.fontAscii
+
 export function latinParaFactor(para: LayoutPara, scriptVar: string, latinInkOnly = false): string {
   let declaredMax = 0
   let undeclared = false
@@ -360,6 +366,10 @@ export function latinParaFactor(para: LayoutPara, scriptVar: string, latinInkOnl
   let allScaled = true
   for (const r of para.runs) {
     if (r.kind !== 'text' || isWhitespaceRun(r.text)) continue
+    if (isSymbolFaceRun(r)) {
+      declaredMax = Math.max(declaredMax, SYMBOL_RUN_LINE_FACTOR)
+      continue
+    }
     if (latinInkOnly && !textHasLatinInk(r.text)) continue
     // per-line mode lifts an ascii-only CJK face through its own stretches
     if (latinInkOnly && r.attrs && asciiOnlyCjkFace(r.attrs)) continue
@@ -435,9 +445,10 @@ export function paraRunFontFamily(para: LayoutPara): string | null {
     if (r.kind !== 'text' || isWhitespaceRun(r.text)) continue
     const ea = r.attrs?.font ? String(r.attrs.font) : null
     const ascii = r.attrs?.fontAscii ? String(r.attrs.fontAscii) : null
-    if (!ea && !ascii) return null
+    const metric = isSymbolFaceRun(r) ? String(r.attrs?.metricFace) : null
+    if (!ea && !ascii && !metric) return null
     // same chain the run's span renders, so the strut face equals the run face
-    first ??= cssRunFontFamily(ascii, ea)
+    first ??= cssRunFontFamily(ascii ?? metric, ea)
   }
   return first
 }
@@ -515,6 +526,24 @@ export function pictureMarkLineFactor(
   if (eastAsia && isEaLayoutFace(eastAsia))
     return String(cjkDeclaredLineFactor(eastAsia) ?? lineHeightFactor(eastAsia))
   return null
+}
+
+/**
+ * The w:position shift (pt) a paragraph's lines are measured from: the one most
+ * of its ink carries when every inked run is shifted, 0 beside unshifted ink,
+ * null without a shifted run. Whitespace runs do not count (Word probe 2026-12-24).
+ */
+export function paraPositionBasePt(para: LayoutPara): number | null {
+  const ink = new Map<number, number>()
+  for (const r of inkRuns(para)) {
+    const pt = (Number(r.attrs?.positionHalfPoints) || 0) / 2
+    ink.set(pt, (ink.get(pt) ?? 0) + r.text.length)
+  }
+  if (ink.has(0)) return ink.size > 1 ? 0 : null
+  let base: number | null = null
+  let most = 0
+  for (const [pt, n] of ink) if (n > most) [base, most] = [pt, n]
+  return base
 }
 
 export type RunFactorRange = { from: number; to: number; style: string }
@@ -678,14 +707,25 @@ function latinPerLineFactors(
       const ascii = run.attrs?.fontAscii ? String(run.attrs.fontAscii) : null
       const ea = run.attrs?.font ? String(run.attrs.font) : null
       // an eastAsia-only run draws its Latin in the inherited face: it votes with the inheriting runs
-      const face = ascii ? cssRunFontFamily(ascii, ea) : ''
+      const symbol = isSymbolFaceRun(run)
+      const face = ascii
+        ? cssRunFontFamily(ascii, ea)
+        : symbol
+          ? (runFaceDecls(run.attrs ?? {}, null).family ?? '')
+          : ''
       inkByFace.set(face, (inkByFace.get(face) ?? 0) + child.text.length)
       const style =
         `--doc-line-factor:${factor}${lh ? `;line-height:${lh}` : ''}` +
-        (ascii || ea ? '' : `;${INHERITED_LATIN_FACE}`)
+        (ascii || ea || symbol ? '' : `;${INHERITED_LATIN_FACE}`)
       runs.push({ from: offset, to: offset + child.nodeSize, style })
       if (lift > 0) lifted.push(runs[runs.length - 1])
-      boxes.push({ face, ascii, own, half: markSizeHalfPoints(run.attrs), plain: lift === 0 })
+      boxes.push({
+        face,
+        ascii,
+        own,
+        half: markSizeHalfPoints(run.attrs),
+        plain: lift === 0 && !symbol,
+      })
     }
     offset += child.nodeSize
   })
@@ -748,6 +788,7 @@ const CLIPBOARD_PARA_ATTR_TYPES: Record<string, 'string' | 'number' | 'boolean'>
   pageBreakBefore: 'boolean',
   bidi: 'boolean',
   bidiInherited: 'boolean',
+  bidiOff: 'boolean',
   bidiInferred: 'boolean',
   autoSpace: 'boolean',
   wordWrap: 'boolean',
@@ -793,6 +834,7 @@ function clipboardParaPayload(attrs: Record<string, unknown>): string | null {
       (key === 'pageBreakBefore' ||
         key === 'bidi' ||
         key === 'bidiInherited' ||
+        key === 'bidiOff' ||
         key === 'bidiInferred')
     ) {
       continue
@@ -819,6 +861,7 @@ export function clipboardParaAttrs(el: HTMLElement): Record<string, unknown> | n
     const v = (parsed as Record<string, unknown>)[key]
     if (typeof v !== type && !(key === 'autoSpace' && (v === 'latin' || v === 'digits'))) continue
     if (type === 'number' && !Number.isFinite(v)) continue
+    if (!isPlainValue(key, v)) continue
     attrs[key] = v
   }
   return Object.keys(attrs).length > 0 ? attrs : null
@@ -855,10 +898,8 @@ export function isBandOffsetPicture(attrs: Record<string, unknown>): boolean {
   if (attrs.wrap !== 'topBottom' || attrs.offsetYEmu == null) return false
   if (attrs.relV === 'page' || attrs.relV === 'margin') return false
   if (Number(attrs.offsetYEmu) <= 0) return false
-  return !quarterTurnInsetPx(
-    Number(attrs.widthPx),
-    Number(attrs.heightPx),
-    attrs.rotDeg as number | null,
+  return !overhangs(
+    turnOverhangPx(Number(attrs.widthPx), Number(attrs.heightPx), attrs.rotDeg as number | null),
   )
 }
 
@@ -1138,6 +1179,8 @@ export function lineBoxSpec(
   const fixedLh = (lineRule === 'exact' && lineRawTwips) || lineRule === 'atLeast'
   if (fixedLh) {
     if (kind !== 'cell') classes.push('doc-lh-fixed')
+    // an exact rule is a hard line pitch: no run or picture may grow it (styles.css)
+    if (kind !== 'cell' && lineRule === 'exact') classes.push('doc-lh-exact')
   } else {
     const mult =
       lineSpacing ?? (lineRule === 'auto' && lineRawTwips ? lineRawTwips / 240 : undefined)
@@ -1262,6 +1305,8 @@ export function layoutParaOfRuns(
           eaSlotEmpty: run.eaSlotEmpty ?? null,
           rawRPr: run.rawRPr ?? null,
           charScalePct: run.charScalePct ?? null,
+          positionHalfPoints: run.positionHalfPoints ?? null,
+          metricFace: run.metricFace ?? null,
         }),
         bare: false,
         bold: !!run.bold,
@@ -1471,11 +1516,11 @@ export function fromHfParagraph(
  * 'note'; the row's line height and base size stay with the reservation
  * model (note-dom noteRowMetrics), which the row declares itself.
  */
-export function fromNoteRuns(runs: readonly NoteRun[]): LineBoxSpec {
+export function fromNoteRuns(runs: readonly NoteRun[], bidi = false): LineBoxSpec {
   const text = runs.map((r) => r.text).join('')
   return lineBoxSpec(
     layoutParaOfRuns(runs as Run[], text, null),
-    { picOnly: false },
+    { picOnly: false, bidi },
     { kind: 'note' },
   )
 }
@@ -1534,10 +1579,15 @@ export function fromPmNode(
   if (anchorHost) classes.push('doc-anchor-host')
   // a band-offset float needs its host to contain it (styles.css flow-root)
   if (hostsBandOffsetPicture(node)) classes.push('doc-band-host')
-  // a column break leading a paragraph with text has no line of its own: Word
-  // opens the next column with the first text line (CSS hides the break)
+  // a column break leading a paragraph has no line of its own in the next
+  // column: Word opens it with the first text line, or with the paragraph
+  // mark when the break is all there is (CSS hides the break)
   const lead = node.firstChild
-  if (lead?.type.name === 'hardBreak' && lead.attrs.colBreak && node.textContent)
+  if (
+    lead?.type.name === 'hardBreak' &&
+    lead.attrs.colBreak &&
+    (node.textContent || node.childCount === 1)
+  )
     classes.push('doc-lead-col-br')
   if (node.attrs.pageBreakBefore) {
     classes.push('page-break-before')
@@ -1660,6 +1710,10 @@ export function fromPmNode(
     try {
       const frame = JSON.parse(String(node.attrs.frame)) as ParaFrame
       if (frame && frame.wTwips > 0) {
+        if (frame.pagePositioned) {
+          attrs['data-page-rel-v'] = '1'
+          attrs['data-page-rel-from'] = 'page'
+        }
         const fc = paraFrameCss(
           frame,
           node.attrs.textDirection as TextFlowDirection | null,

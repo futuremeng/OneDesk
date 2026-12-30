@@ -72,6 +72,7 @@ export const ja = {
   aiNameFile: 'AI で名前を変更…',
   ribbonCollapse: 'リボンを折りたたむ',
   ribbonExpand: 'リボンを展開する',
+  ribbonCompact: 'コンパクトリボン（アイコンのみ）',
   ribbonGroupInsert: '挿入',
   editText: 'テキスト編集',
   fontSize: 'フォントサイズ',
@@ -164,7 +165,9 @@ export const ja = {
   imageResetSize: 'サイズのリセット',
   imageCutoutTolerance: '許容値',
   imageCutoutHint:
-    '画像の縁から背景色を自動サンプリング。許容値が大きいほど、近い色が多く削除されます。現在のプレビューでは約 {pct}% のピクセルを削除済み。',
+    '画像の縁から背景色を自動サンプリング。許容値が大きいほど、近い色が多く削除されます。',
+  imageCutoutRemoved: '現在のプレビューでは約 {pct}% のピクセルを削除済み。',
+  imageCutoutAlmostAll: '画像のほぼ全体が削除されます。許容値を下げてください。',
   imageCropHint:
     'ハンドルをドラッグするか枠内を移動して残す範囲を選択。Enter で適用、Esc でキャンセル',
   imageApply: '適用',

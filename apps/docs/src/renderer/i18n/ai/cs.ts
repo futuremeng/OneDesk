@@ -5,13 +5,16 @@ export const cs = {
   aiEmptyDraftBody1: 'Popište téma a hlavní body nebo vložte referenční materiál;',
   aiEmptyDraftBody2: 'AI napíše první návrh přímo na stránku.',
   aiStarterSummarize: 'Shrnout hlavní body tohoto dokumentu',
-  aiStarterPolishAll: 'Vylepšit celý dokument pro profesionálnější tón',
-  aiStarterContinue: 'Pokračovat v psaní tam, kde dokument končí',
-  aiStarterFillTemplate: 'Najít a vyplnit zástupné texty v tomto dokumentu',
+  aiStarterPolishAll: 'Upravit tón na profesionálnější',
+  aiStarterContinue: 'Pokračovat v psaní od konce',
+  aiStarterFillTemplate: 'Vyplnit zástupné texty',
   aiOneDeskLoginBtn: 'Přihlásit se ke OneDesk',
   aiOneDeskLoginOk: 'Přihlášeno ke OneDesk',
   aiPanelTitle: 'OneDesk',
-  aiOpenAssistant: 'Otevřít asistenta AI',
+
+  aiStarterPolishAll: 'Vylepšit celý dokument pro profesionálnější tón',
+  aiStarterContinue: 'Pokračovat v psaní tam, kde dokument končí',
+  aiStarterFillTemplate: 'Najít a vyplnit zástupné texty v tomto dokumentu',  aiOpenAssistant: 'Otevřít asistenta AI',
   aiSummarizeBtn: 'Shrnutí AI',
   aiSummarizePrompt: 'Shrňte hlavní obsah a klíčové body tohoto dokumentu',
   aiPolishBtn: 'Vylepšení AI',
@@ -21,6 +24,12 @@ export const cs = {
   aiScopeSelectionTip:
     'Požadavky na přepsání se ve výchozím nastavení vztahují na výběr; klepnutím zobrazíte náhled',
   aiScopeClearTitle: 'Zrušit rozsah výběru',
+  aiScopeOnly: 'Jen výběr',
+  aiScopeOnlyOnTitle:
+    'Jen výběr je zapnutý: odešle se pouze výběr, bez zbytku dokumentu a dřívějších zpráv, a změnit lze jen jej',
+  aiScopeOnlyOffTitle:
+    'Odeslat jen výběr: bez zbytku dokumentu a dřívějších zpráv, úpravy zůstanou uvnitř',
+  aiScopeOnlyQuote: 'Jen výběr: {words} slov',
   aiAskBtn: 'Zeptat se AI',
   aiAskTitle: 'Zeptat se AI na výběr',
   aiAskEditTitle: 'Upravit tuto zařazenou instrukci',
@@ -28,6 +37,9 @@ export const cs = {
   aiAskSendNow: 'Odeslat hned',
   aiAskQueue: 'Přidat do fronty',
   aiAskUpdate: 'Aktualizovat',
+  aiAskPolish: 'Vylepšit',
+  aiAskShorten: 'Zkrátit',
+  aiAskExpand: 'Rozšířit',
   aiChipPolish: 'Vylepšit tuto pasáž',
   aiChipShorten: 'Zestručnit tuto pasáž',
   aiChipExpand: 'Rozšířit tuto pasáž',
@@ -67,7 +79,7 @@ export const cs = {
   aiSwitchModelTitle: 'Přepnout model AI',
   aiNewChatTitle: 'Nový chat',
   aiCollapseTitle: 'Sbalit panel',
-  aiHistorySep: '—— Předchozí konverzace ——',
+  aiHistorySep: 'Předchozí konverzace',
   aiEmptyTitle: 'Nechte si od AI pomoci s psaním a úpravami',
   aiEmptyBody1: 'Zadejte pokyn nebo jen položte otázku;',
   aiEmptyBody2: 'při vybraném textu se příkazy k přepsání vztahují na výběr.',
@@ -84,6 +96,8 @@ export const cs = {
   aiRegenerateTitle: 'Vygenerovat znovu',
   aiSnapshotsTitle: 'Snímky',
   aiRollback: 'Vrátit zpět',
+  aiRolledBack: 'Změny vráceny zpět',
+  aiRollbackUndo: 'Použít znovu',
   aiScopeSelected: 'Vybráno odstavců: {count}',
   aiScopeEmptyDoc: 'Prázdný dokument',
   aiScopeCursor: 'Na pozici kurzoru',
@@ -100,11 +114,14 @@ export const cs = {
   aiTrackOnTitle:
     'Sledování změn zapnuto: úpravy obsahu od AI se označují jako revize (vložení podtržené, odstranění přeškrtnuté); přijměte nebo odmítněte v části Revize',
   aiTrackOffTitle:
-    'Sledování změn vypnuto: úpravy AI se použijí okamžitě (stále se můžete vrátit pomocí snímků)',
+    'Sledování změn vypnuto: úpravy AI se použijí okamžitě (stále je můžete vrátit zpět pod odpovědí)',
   aiRevisionBarTitle: 'Revize',
   aiRevisionCount: 'Čekající změny: {count}',
+  aiRevisionKindReplace: 'Nahrazeno',
+  aiRevisionKindInsert: 'Vloženo',
   aiRevisionRejectAll: 'Odmítnout vše',
   aiRevisionAcceptAll: 'Přijmout vše',
+
   aiProofreadProgress: 'Kontrola · odstavec {done} z {total}',
   aiProofreadTrackToast:
     'Track Changes is on for this pass — accepted suggestions land as tracked revisions',
@@ -136,8 +153,7 @@ export const cs = {
   aiRevTypeNumeral: 'Čísla',
   aiRevTypeQuantityUnit: 'Jednotky',
   aiRevTypeSerialNo: 'Číslování',
-  aiRevTypeOther: 'Ostatní',
-  aiTurnLimit:
+  aiRevTypeOther: 'Ostatní',  aiTurnLimit:
     'Tento úkol byl pozastaven před dokončením všech kroků. Dokončené úpravy jsou zachovány; vyberte Pokračovat pro dokončení zbývající práce.',
   aiStopped: '(Zastaveno)',
   aiNoReply: 'AI nevrátila žádný obsah.',
@@ -188,6 +204,7 @@ export const cs = {
   aiPartialAdopt: 'Ponechat',
   aiPartialDiscard: 'Zahodit',
   aiSumProtectedBlocked: 'Nepoužito: dokument je mimo upravitelné oblasti chráněn',
+  aiSumScopeBlocked: 'Nepoužito: mimo výběr',
   aiSumInsertedBlocks: 'Vloženo bloků: {count}',
   aiSumCreateDocument: 'Vytvořit nový dokument',
   aiSumCreatedDocument: 'Vytvořeno {name}',
@@ -226,7 +243,6 @@ export const cs = {
   aiCmdImages: 'Aktualizováno obrázků: {count}',
   aiCmdToc: 'Vložen obsah ({count} položek)',
   aiCmdSkipped: ' (přeskočeno {count} chráněných bloků)',
-  aiStarterMindMap: 'Vytvořit myšlenkovou mapu tohoto dokumentu',
   aiMindMapBtn: 'Myšlenková mapa AI',
   aiMindMapPrompt:
     'Vytvoř myšlenkovou mapu tohoto dokumentu a uspořádej hlavní témata a klíčové pojmy podle struktury sekcí',

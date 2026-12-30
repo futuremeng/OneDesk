@@ -1,6 +1,5 @@
 import { eqLayoutText } from '../editor/eq-layout'
 import type { Editor } from '@tiptap/core'
-import { REDACT_MARK } from './redact'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
 import {
@@ -22,7 +21,7 @@ import {
   leafTextForWordCount,
   listLabelText,
 } from '../word-count'
-import { blockRangePositions, isTrackedDeleted, liveText } from './doc-utils'
+import { blockRangePositions, isTrackedDeleted, liveText, shownPictures } from './doc-utils'
 import {
   modelTextOf,
   projectedNodeText,
@@ -63,7 +62,7 @@ export const OPS_GUIDE = [
   'Target (all conditions are ANDed; provide at least one):',
   '```',
   'interface Target {',
-  "  nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'  // image = image block, table = editable table (row/column/merge/format ops)",
+  "  nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'  // image = image block or a paragraph holding only a picture, table = editable table (row/column/merge/format ops)",
   "  headingLevel?: number        // only together with nodeType: 'docHeading'",
   '  containsText?: string        // block plain text contains this substring',
   '  matchCase?: boolean          // defaults to true',
@@ -168,7 +167,7 @@ export const AGENT_SYSTEM_PROMPT = [
   '# Headers & footers',
   '- The message context lists the current header/footer text. Change them with set_header_footer: plain text, \\n between lines; the tokens {PAGE} and {NUMPAGES} become live page-number fields (e.g. text "{PAGE} / {NUMPAGES}" renders as "3 / 12"); an empty string clears the text.',
   '- view "first" / "even" writes the different-first-page or even-page variant and switches the corresponding Word setting on automatically; omit view for the normal header/footer.',
-  '- Existing per-line alignment and styling are preserved; logos and images in the part are untouched. Headers/footers are not document blocks — never try to reach them via block indexes.',
+  '- Existing per-line alignment and styling are preserved; logos, images, text boxes, data-bound controls and table rows in the part are not listed in the text and are untouched; the text of text boxes and bound controls is listed as read-only and cannot be set through set_header_footer. Headers/footers are not document blocks — never try to reach them via block indexes.',
   '',
   '# Answer citations',
   '- When an answer draws on specific parts of the document, cite them as markdown links: [heading text or a short label](docnav://block/N), where N is a block index from the current block list. The user can click these to jump to the passage.',
@@ -352,6 +351,9 @@ function inlineAtomToHtml(node: PmNode, image?: ImageSrcMapper, refs?: ImageRefs
     // lets it keep the picture when rewriting the block
     return refs ? `<img src="${IMAGE_REF_PREFIX}${refs.block}.${refs.next++}">` : ''
   }
+  // an export writes the note too (withFootnotes); the model is not shown the mark
+  if (node.type === 'docNoteRef')
+    return image ? `<sup data-note="${node.attrs?.kind}:${node.attrs?.id}"></sup>` : ''
   if (node.type === 'docInlineMath') {
     // editor-created formulas round-trip as LaTeX; parsed-from-docx ones
     // degrade to the flat token strip (structure lost if the model rewrites)
@@ -601,6 +603,9 @@ export function serializeRangeToHtml(
       flushList()
       if (isCodeParagraph(node)) {
         parts.push(`<pre>${codeToHtml(node.content, inlineSel(i))}</pre>`)
+        // code is plain text: an export puts its note marks in a line below
+        const notes = node.content?.filter((n) => n.type === 'docNoteRef')
+        if (image && notes?.length) parts.push(`<p>${inlineToHtml(notes, undefined, image)}</p>`)
       } else if (isQuoteParagraph(node)) {
         parts.push(
           `<blockquote>${inlineToHtml(node.content, inlineSel(i), image, refs)}</blockquote>`,
@@ -650,7 +655,11 @@ export interface AiHfState {
   titlePg: boolean
   evenOddHf: boolean
   multiSection: boolean
+  readOnly?: Partial<Record<AiHfSlot, string>>
 }
+
+export type AiHfSlot =
+  'header' | 'footer' | 'headerFirst' | 'footerFirst' | 'headerEven' | 'footerEven'
 
 function hfContextLines(hf: AiHfState): string[] {
   const fmt = (v: string) => (v ? `"${clip(v.replace(/\n/g, '\\n'), 160)}"` : '(empty)')
@@ -668,6 +677,14 @@ function hfContextLines(hf: AiHfState): string[] {
       `- even-page variant: header ${fmt(hf.headerEven ?? '')} | footer ${fmt(hf.footerEven ?? '')}`,
     )
   }
+  const fixed = Object.entries(hf.readOnly ?? {})
+  if (fixed.length > 0) {
+    lines.push(
+      `- read-only text of text boxes / bound controls (set_header_footer cannot change it): ${fixed
+        .map(([slot, text]) => `${slot} ${fmt(text)}`)
+        .join(' | ')}`,
+    )
+  }
   if (hf.multiSection) {
     lines.push(
       '- the document has multiple sections; header/footer edits apply to the first section (later sections inherit unless they define their own)',
@@ -682,6 +699,8 @@ interface ContextEntry {
   preview: string
   isHeading: boolean
   deleted: boolean
+  /** pictures in the block's lines, named after the preview */
+  pictures: number
 }
 
 /**
@@ -709,6 +728,7 @@ export function buildDocumentContext(
     let preview: string
     let isHeading = false
     let deleted: boolean
+    let pictures = 0
     if (node.type.name === 'docProtected') {
       // protected blocks can only be block-level deletions (blockRevision)
       deleted = isTrackedDeleted(node)
@@ -727,10 +747,7 @@ export function buildDocumentContext(
       // deleted blocks show their struck text so the model can talk about the
       // revision, but that text never counts as current content
       preview = deleted ? node.textContent : live
-      if (!deleted && !live.trim()) {
-        const pictures = inlineImagesOf(node).length
-        if (pictures > 0) preview = `(${pictures} picture${pictures === 1 ? '' : 's'}, no text)`
-      }
+      if (!deleted) pictures = inlineImagesOf(node).length
       if (!deleted)
         appendFullText(
           liveText(node, false, {
@@ -750,14 +767,24 @@ export function buildDocumentContext(
         type = 'p'
       }
     }
-    entries.push({ index, type, preview: preview.replace(/\s+/g, ' ').trim(), isHeading, deleted })
+    entries.push({
+      index,
+      type,
+      preview: preview.replace(/\s+/g, ' ').trim(),
+      isHeading,
+      deleted,
+      pictures,
+    })
     index++
   })
 
   const render = (bodyMax: number) =>
     entries.map((e) => {
       const body = clip(e.preview, e.isHeading ? PREVIEW_MAX_CHARS : bodyMax)
-      return `${e.index}|${e.type}|${e.deleted ? '[tracked deletion] ' : ''}${body}`
+      // after the clip, so a long paragraph still says it holds a picture
+      const held = e.pictures ? pictureHint(e.pictures, e.index, body ? undefined : 'no text') : ''
+      const shown = body && held ? `${body} ${held}` : body || held
+      return `${e.index}|${e.type}|${e.deleted ? '[tracked deletion] ' : ''}${shown}`
     })
   let lines = render(PREVIEW_MAX_CHARS)
   if (lines.join('\n').length > DOC_CONTEXT_MAX_CHARS) lines = render(PREVIEW_TIGHT_CHARS)
@@ -963,6 +990,50 @@ export function isBlankDocument(editor: Editor): boolean {
   return first.type.name === 'docParagraph' && first.content.size === 0
 }
 
+/** the selection as the context quotes it: its blocks' HTML, with the exact span marked when partial */
+function selectionContextLines(editor: Editor, scope: SelectionScope): string[] {
+  const partial = partialSelection(editor, scope)
+  const selectionHtml = scope.isRange
+    ? clip(
+        serializeRangeToHtml(editor, scope.startIndex, scope.endIndex, partial),
+        SELECTION_MAX_CHARS,
+      )
+    : ''
+  if (!selectionHtml) return []
+  // `textBetween` would read the words; the context quotes the selection back
+  // to the model, so it has to be the projected read
+  const selectedText = partial
+    ? redactTextBetween(editor.getJSON() as RedactableNode, partial.from, partial.to)
+    : ''
+  return partial
+    ? [
+        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}; ONLY the span inside <sel>…</sel> is selected, the rest of these blocks is shown for context):`,
+        selectionHtml,
+        `Selected text (${selectedText.length} characters): "${clip(selectedText, 1000)}"`,
+      ]
+    : [
+        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}):`,
+        selectionHtml,
+      ]
+}
+
+/**
+ * Per-turn context of a "Selection only" run (onedesk-ai/onedesk#3161): the
+ * selected blocks and where they sit, nothing else. No block list of the rest
+ * of the document, no headers, footers, page setup or comments. Edits outside
+ * the selected blocks are refused for the run (ai-scope-guard.ts), and the
+ * model may still read elsewhere with read_blocks when the request needs it.
+ */
+export function buildSelectionOnlyContext(editor: Editor, scope: SelectionScope): string {
+  const total = editor.state.doc.childCount
+  return [
+    `Selection-only request: the user limited this request to their selection. The rest of the document (${total} top-level blocks, indexes 0-${total - 1}) is not shown. Only blocks ${scope.startIndex}-${scope.endIndex} may be changed; edits anywhere else are refused. Read other blocks with read_blocks only when the request needs them.`,
+    selectionContextLines(editor, scope).join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 /**
  * Per-turn context: fresh document skeleton + selection fragment injected
  * as a selection chip. Passing `scope` freezes the selection the prompt
@@ -977,28 +1048,7 @@ export function buildDocContext(
 ): string {
   const isEmptyDoc = isBlankDocument(editor)
   scope ??= getSelectionScope(editor)
-  const partial = partialSelection(editor, scope)
-  const selectionHtml = scope.isRange
-    ? clip(
-        serializeRangeToHtml(editor, scope.startIndex, scope.endIndex, partial),
-        SELECTION_MAX_CHARS,
-      )
-    : ''
-  // `textBetween` would read the words; the context quotes the selection back
-  // to the model, so it has to be the projected read
-  const selectedText = partial
-    ? redactTextBetween(editor.getJSON() as RedactableNode, partial.from, partial.to)
-    : ''
-  const selectionLines = partial
-    ? [
-        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}; ONLY the span inside <sel>…</sel> is selected, the rest of these blocks is shown for context):`,
-        selectionHtml,
-        `Selected text (${selectedText.length} characters): "${clip(selectedText, 1000)}"`,
-      ]
-    : [
-        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}):`,
-        selectionHtml,
-      ]
+  const selectionLines = selectionContextLines(editor, scope)
   return [
     isEmptyDoc
       ? 'The document is currently blank.'
@@ -1006,7 +1056,7 @@ export function buildDocContext(
     // a blank body can still carry headers/footers (template setup): keep them visible
     isEmptyDoc && hf ? hfContextLines(hf).join('\n') : '',
     sections ? pageSetupContextLines(sections).join('\n') : '',
-    selectionHtml ? selectionLines.join('\n') : '',
+    selectionLines.join('\n'),
     comments && comments.length > 0 ? buildCommentsContext(editor, comments) : '',
   ]
     .filter(Boolean)
@@ -1248,22 +1298,20 @@ function parseBlockquote(el: Element): PmNode | null {
  * Parse a restricted HTML fragment returned by the model into top-level PmNodes.
  * Tolerates markdown code fences and plain-text responses.
  */
+/** how get_document_context names the pictures in a line of block `index`, with the way to see them */
+function pictureHint(count: number, index: number, also?: string): string {
+  const which =
+    count === 1 ? `blockIndex ${index}` : `blockIndex ${index} and pictureIndex 0-${count - 1}`
+  const what = `${count} picture${count === 1 ? '' : 's'}${also ? `, ${also}` : ''}`
+  return `(${what} — use analyze_media with ${which} to see ${count === 1 ? 'it' : 'them'})`
+}
+
 /** placeholder emitted by the parser for `<img src="doc:B.I">`; resolveImageRefs swaps in the real picture */
 const IMAGE_REF_NODE = '__imageRef'
 
 /** the pictures read_blocks showed for this block, in the same order: no rules, no pending deletions, no withheld pictures */
 function inlineImagesOf(block: ProseMirrorNode): ProseMirrorNode[] {
-  const out: ProseMirrorNode[] = []
-  block.descendants((n) => {
-    if (
-      n.type.name === 'docInlineImage' &&
-      !n.attrs.rule &&
-      !n.marks.some((m) => m.type.name === 'del' || m.type.name === REDACT_MARK)
-    )
-      out.push(n)
-    return true
-  })
-  return out
+  return shownPictures(block).map((picture) => picture.node)
 }
 
 /**

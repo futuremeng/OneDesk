@@ -321,6 +321,11 @@ export interface HomeApi {
     format: 'md' | 'docx'
     content: string
   }): Promise<{ path: string }>
+  /** export one knowledge-base conversation as JSON, or all of them as a ZIP; null when cancelled */
+  kbExportChats(request: {
+    mode: 'one' | 'all'
+    chatId?: string
+  }): Promise<{ path: string; name: string } | null>
   /** the work and output directories the Ask AI CLI tools use for one conversation */
   kbCliContext(sessionId: string): Promise<CliContext>
   /** run the bundled onedesk CLI for one conversation (confined; see main/home-cli.ts);
@@ -346,7 +351,7 @@ export interface HomeApi {
   aiOneDeskStatus(): Promise<{ loggedIn: boolean; email?: string }>
   /** open an existing file, routing to the right module by extension */
   openHelp(): Promise<void>
-  openPath(path: string): Promise<void>
+  openPath(path: string, opts?: { page?: number }): Promise<void>
   /** file picker accepting every supported extension, then routes */
   browse(): Promise<void>
   /** open a docs window at its start screen; `dir` = folder the first save should land in */
@@ -366,6 +371,8 @@ export interface HomeApi {
   removeRecent(paths: string[]): Promise<void>
   /** unstar files in bulk (Starred view selection bar); the recents list and the files are untouched */
   unstarPaths(paths: string[]): Promise<void>
+  /** star the documents directly in a folder (onedesk#3167); resolves to how many were newly starred */
+  starFolderFiles?(dir: string): Promise<number>
   /** reveal the file in Finder / Explorer */
   revealPath(path: string): Promise<void>
   /** rename the file on disk (same directory) and update the recent list */
@@ -435,6 +442,8 @@ export interface HomeApi {
   onboardingSeen(): Promise<boolean>
   /** mark onboarding done */
   setOnboardingSeen(): Promise<boolean>
+  /** tell the main process whether the onboarding is on screen: the update card stays away while it is */
+  setOnboardingOnScreen?(onScreen: boolean): Promise<void>
   /** current UI theme preference (persisted in userData/app-settings.json) */
   getTheme(): Promise<UiTheme>
   /** switch + persist the UI theme; broadcasts 'app:theme-changed' to all web contents */
@@ -459,6 +468,9 @@ export interface HomeApi {
   getTabSleepEnabled(): Promise<boolean>
   setTabSleepEnabled(on: boolean): Promise<void>
   /** whether the documents open at the last close reopen at launch (default off) */
+  /** opening a document from Home adds its tab without switching to it (onedesk#2990) */
+  getStayOnHome?(): Promise<boolean>
+  setStayOnHome?(on: boolean): Promise<void>
   getRestoreLastSession(): Promise<boolean>
   setRestoreLastSession(on: boolean): Promise<void>
   /** folders excluded from recents, search and session restore (onedesk#2844) */
@@ -494,6 +506,8 @@ export interface HomeApi {
   getAiPanelPrefs(): Promise<AiPanelPrefs>
   /** merge + persist; broadcasts 'app:ai-panel-prefs-changed' to all web contents */
   setAiPanelPrefs(patch: Partial<AiPanelPrefs>): Promise<AiPanelPrefs>
+  /** subscribe to the shell-wide AI panel prefs broadcast; returns unsubscribe */
+  onAiPanelPrefsChanged(handler: (prefs: AiPanelPrefs) => void): () => void
   /** effective default save folder for new/untitled files (configured in userData/app-settings.json, falls back to <Documents>/OneDesk) */
   getDefaultSaveDir(): Promise<string>
   /** directory picker to change the default save folder; resolves to the new folder, or null when canceled or the pick was unusable */
@@ -690,6 +704,7 @@ export const HOME_CHANNELS = {
   statPaths: 'home:stat-paths',
   toggleStar: 'home:toggle-star',
   unstarPaths: 'home:unstar-paths',
+  starFolderFiles: 'home:star-folder-files',
   starredGroups: 'home:starred-groups',
   setStarredGroup: 'home:set-starred-group',
   openPath: 'home:open-path',
@@ -734,6 +749,7 @@ export const HOME_CHANNELS = {
   getAppVersion: 'home:get-app-version',
   onboardingSeen: 'home:onboarding-seen',
   setOnboardingSeen: 'home:set-onboarding-seen',
+  setOnboardingOnScreen: 'home:set-onboarding-on-screen',
   getTheme: 'home:get-theme',
   setTheme: 'home:set-theme',
   getDocumentTheme: 'home:get-document-theme',
@@ -744,6 +760,8 @@ export const HOME_CHANNELS = {
   setCsvImportLimit: 'home:set-csv-import-limit',
   getTabSleepEnabled: 'home:get-tab-sleep-enabled',
   setTabSleepEnabled: 'home:set-tab-sleep-enabled',
+  getStayOnHome: 'home:get-stay-on-home',
+  setStayOnHome: 'home:set-stay-on-home',
   getRestoreLastSession: 'home:get-restore-last-session',
   setRestoreLastSession: 'home:set-restore-last-session',
   getExcludedFolders: 'home:get-excluded-folders',
@@ -762,6 +780,7 @@ export const HOME_CHANNELS = {
   setAuthorName: 'home:set-author-name',
   getAiPanelPrefs: 'home:get-ai-panel-prefs',
   setAiPanelPrefs: 'home:set-ai-panel-prefs',
+  onAiPanelPrefsChanged: 'app:ai-panel-prefs-changed',
   getDefaultSaveDir: 'home:get-default-save-dir',
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',

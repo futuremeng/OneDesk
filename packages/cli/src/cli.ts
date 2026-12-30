@@ -25,6 +25,7 @@ import { renderCommand } from './commands/render'
 import { sheetCommand } from './commands/sheet'
 import { skillCommand } from './commands/skill'
 import { slidesCommand } from './commands/slides'
+import { whiteboardCommand } from './commands/whiteboard'
 import { CommandRegistry, commandHelp, type CommandContext } from './registry'
 import {
   CliError,
@@ -59,6 +60,7 @@ export function defaultRegistry(): CommandRegistry {
     .register(convertCommand)
     .register(createCommand)
     .register(slidesCommand)
+    .register(whiteboardCommand)
     .register(sheetCommand)
     .register(docsCommand)
     .register(mergeCommand)
@@ -89,6 +91,7 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv
   registry?: CommandRegistry
   io?: RunIo
+  keepsRunning?: boolean
 }
 
 /** Runs one invocation; returns the exit code instead of exiting so tests and hosts can embed it. */
@@ -165,6 +168,7 @@ export async function runCli(argv: readonly string[], opts: RunOptions = {}): Pr
     env: opts.env ?? process.env,
     log: (m) => io.stderr(m),
     warn: (w) => warnings.push(w),
+    ...(opts.keepsRunning ? { keepsRunning: true } : {}),
   }
   const started = Date.now()
   const audit = (status: 'ok' | 'error', code: ExitCode, outputPath?: string) =>

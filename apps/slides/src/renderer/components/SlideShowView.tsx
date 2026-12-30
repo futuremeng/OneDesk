@@ -47,7 +47,6 @@ import { needsParts, snapshotStage, TransitionCanvas } from './TransitionCanvas'
 import { MorphStage, morphOption } from './MorphStage'
 import { ContextMenu } from './ContextMenu'
 import {
-  gotoPosition,
   INITIAL_SHOW_KEYS,
   isInkPointer,
   nextPointer,
@@ -62,11 +61,12 @@ import {
   type ShowPointer,
   type ShowScreen,
 } from '../show-keys'
+import { registerShowRemote, runShowNav, type ShowRemote } from '../show-remote'
 import { InkLayer } from './ShowInk'
 import { useShowInk } from '../use-show-ink'
 import { DEFAULT_INK_COLOR, DEFAULT_LASER_COLOR, hasInk, type ShowInk } from '../show-ink'
 import { KeepInkDialog } from './KeepInkDialog'
-import { slideTitleText } from '../zoom-actions'
+import { deckSlideLabel } from '../slide-label'
 import { buildShowMenu } from '../show-menu'
 import { usePointerRest } from '../show-pointer-rest'
 import {
@@ -76,6 +76,7 @@ import {
   hiddenSlideAfter,
   rehearseAfterTransition,
   showAdvanceDelay,
+  showClickAction,
   showAnimations,
   showStepAfter,
   startRehearse,
@@ -812,6 +813,28 @@ export function SlideShowView({
     )
   }
 
+  const remoteRef = useRef<ShowRemote | null>(null)
+  remoteRef.current = {
+    nav: (action) => {
+      if (menuRef.current || heldInput(holdRef.current, 'key') !== 'run') return 'held'
+      if (kiosk && !kioskTakesKey(action.type)) return 'held'
+      const blank = showKeysRef.current.screen !== 'none'
+      setKeys(INITIAL_SHOW_KEYS)
+      if (blank) return 'restored'
+      runShowNav(action, { next, prev, goTo: (p) => goTo(p, false), setEnded, order })
+      return 'ran'
+    },
+    at: () => ({ pos, slide: (order[pos] ?? 0) + 1, ended }),
+  }
+  useEffect(
+    () =>
+      registerShowRemote({
+        nav: (action) => remoteRef.current!.nav(action),
+        at: () => remoteRef.current!.at(),
+      }),
+    [],
+  )
+
   // Keyboard navigation (capture beats the editor's generic shortcuts). The menu and the
   // keep-ink question own the keys while they are up.
   useEffect(() => {
@@ -847,26 +870,12 @@ export function SlideShowView({
           exitRef.current()
           return
         case 'next':
-          next()
-          return
         case 'prev':
-          prev()
-          return
         case 'first':
-          setEnded(false)
-          goTo(0, false)
-          return
         case 'last':
-          setEnded(false)
-          goTo(order.length - 1, false)
+        case 'goto':
+          runShowNav(r.action, { next, prev, goTo: (p) => goTo(p, false), setEnded, order })
           return
-        case 'goto': {
-          const p = gotoPosition(r.action.slideNumber, order)
-          if (p == null) return
-          setEnded(false)
-          goTo(p, false)
-          return
-        }
       }
     }
     window.addEventListener('keydown', onKey, true)
@@ -902,8 +911,11 @@ export function SlideShowView({
       return
     }
     // "On Mouse Click" off: a click still plays this page's click animations, but does not turn the page
-    const stays = curIdx != null && timings?.[curIdx]?.advanceOnClick === false
-    if (stays && !ended && !player.pending) return
+    const on = curIdx == null ? undefined : timings?.[curIdx]?.advanceOnClick
+    if (showClickAction(on, ended) === 'steps') {
+      if (showMayMove(heldRef.current)) player.advance(true)
+      return
+    }
     next()
   }
 
@@ -935,10 +947,7 @@ export function SlideShowView({
           hasInk: ink.strokes.length > 0,
           penColor: ink.colors[pointer === 'highlighter' ? 'highlighter' : 'pen'],
           laserColor,
-          titles: order.map(
-            (idx) =>
-              `${idx + 1} ${slideTitleText(slides[idx]!) || t('paneCsdSlideN', { n: idx + 1 })}`,
-          ),
+          titles: order.map((idx) => deckSlideLabel(t, slides, idx)),
           customShows: customShows ?? [],
           screenOff: !!recordMode,
         },
@@ -1078,6 +1087,7 @@ export function SlideShowView({
                     slideIndex={order[pos]!}
                     width={fitW}
                     commands={player.mediaCmds}
+                    triggerSounds={player.triggerSounds}
                     epoch={player.epoch}
                     mediaBase={player.mediaBase}
                     interactive={!held}
