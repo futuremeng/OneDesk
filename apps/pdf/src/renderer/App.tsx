@@ -8,9 +8,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { AiPanel } from './ai/AiPanel'
 import { AiAskPopover } from './AiAskPopover'
-
-import { AiPanel, OneDeskMark } from './ai/AiPanel'
-import { AiAskPopover, type AskAnchorRect } from './AiAskPopover'import {
+import {
   createSavedAnnotCountsLoader,
   loadSavedAnnots,
   type SavedAnnotCounts,
@@ -218,8 +216,7 @@ import {
   spliceCharColors,
 } from './color-runs'
 import type { CharStyle } from './color-runs'
-
-import { platformShortcuts } from '@onedesk/i18n'import {
+import {
   Dropdown,
   IconAiSpark,
   aiPanelInitiallyOpen,
@@ -360,111 +357,23 @@ import type {
 } from './edit-state'
 import { IconCheck, IconClose } from '@onedesk/ui/chrome-icons'
 import { FluentIcon } from './ribbon/fluent-icon'
-import { DocsGlyph, PdfGlyph } from './ribbon/pdf-glyphs'
-
-import {
-  IconThumbs,
-  IconHighlight,
-  IconUnderline,
-  IconSquiggly,
-  IconStrike,
-  IconEditText,
-  IconInk,
-  IconEraser,
-  IconRect,
-  IconEllipse,
-  IconArrow,
-  IconNote,
-  IconCaret,
-  IconPolygon,
-  IconSign,
-  IconCertSign,
-  IconSignatures,
-  IconProtect,
-  IconBates,
-  IconMeasure,
-  IconPreviousField,
-  IconNextField,
-  IconCompleteForm,
-  IconFormAiFill,
-  IconFormText,
-  IconFieldText,
-  IconFieldCheckbox,
-  IconFieldSignature,
-  IconFieldKeep,
-  IconFieldArrange,
-  IconFieldDetect,
-  IconFieldDate,
-  IconFieldRadio,
-  IconFieldChoice,
-  IconFieldPreview,
-  IconFormCheck,
-  IconFormCross,
-  IconConvertPdf,
-  IconInsertImage,
-  IconEditImage,
-  IconLink,
-  IconNight,
-  IconSpread,
-  IconSinglePage,
-  IconWatermark,
-  IconProps,
-  IconRotateL,
-  IconRotateR,
-  IconDeletePage,
-  IconExtract,
-  IconInsertPdf,
-  IconInsertBlank,
-  IconRotateAll,
-  IconReverse,
-  IconSplitPdf,
-  IconMergePdf,
-  IconMergePages,
-  IconReplacePages,
-  IconSplitPages,
-  IconCropPages,
-  IconPageSize,
-  IconFitWidth,
-  IconFitPage,
-  IconOutline,
-  IconComments,
-  IconEye,
-  IconDrawColor,
-  IconHand,
-  IconLineWidth,
-  RbCaret,
-  IconSearch,
-  IconPrint,
-  IconUndo,
-  IconRedo,
-  IconSave,
-  IconLayerUp,
-  IconLayerDown,
-  IconTrash,
-  IconRotateCw,
-  IconRotateCcw,
-  IconSwapImage,
-  IconFlipH,
-  IconFlipV,
-  IconCrop,
-  IconCutout,
-  IconOpacity,
-  IconAiSummarize,
-  IconAiKeyPoints,
-  IconAiProofread,
-} from './icons'
+import { IconAiProofread } from './icons'
 import { parsePdfDocument } from '@onedesk/pdf-parse'
 import { buildParsePages } from './proofread/glue'
+import {
   flattenProofreadBlocks,
   runPdfProofreadPass,
   type PdfProofreadSuggestion,
 } from './proofread/pass'
+import {
   suggestionFeedbackRequest,
   suggestionMarkupInput,
   suggestionTextEdit,
 } from './proofread/landing'
 import { ProofreadPendingLayer } from './proofread/PendingLayer'
 import { ProofreadDock, type ProofreadDockUiState } from './proofread/ProofreadDock'
+import { DocsGlyph, PdfGlyph } from './ribbon/pdf-glyphs'
+
 GlobalWorkerOptions.workerSrc = workerUrl
 
 /** How close (display px) a click or the eraser must come to a drawn shape's stroke */
@@ -585,7 +494,9 @@ export default function App() {
     window.addEventListener('pointerup', onUp)
   }
   // Persisted so a closed AI panel stays closed on next launch (docs/slides parity)
-  const [aiCollapsed, setAiCollapsed] = useState(() => !aiPanelInitiallyOpen('onedesk-pdf-show-ai'))
+  const [aiCollapsed, setAiCollapsed] = useState(
+    () => !aiPanelInitiallyOpen('onedesk-pdf-show-ai'),
+  )
   /** the panel setter in the "true = visible" sense the sidebar hook expects */
   const setAiOpen = useCallback((open: boolean) => setAiCollapsed(!open), [])
   // the sidebar switch is a soft hide; it closes the panel when it turns off
@@ -2310,7 +2221,7 @@ export default function App() {
 
   // onedesk CLI (`open --page`, `selection`): the shell evaluates this hook
   useEffect(() => {
-    ;(window as unknown as Record<string, unknown>).__onedeskControl = (req: ControlRequest) =>
+    ;(window as unknown as Record<string, unknown>).__genofficeControl = (req: ControlRequest) =>
       handlePdfControl(req, {
         loaded: doc !== null,
         pageCount,
@@ -2858,6 +2769,7 @@ export default function App() {
   const [proofreadEditTexts, setProofreadEditTexts] = useState(false)
   /** the endpoint the running/reviewed pass validated, for per-row feedback */
   const proofreadEndpointRef = useRef<{ baseUrl: string; token: string } | null>(null)
+
   const startPdfProofread = useCallback(async (): Promise<void> => {
     if (!doc || proofreadAbortRef.current) return
     const settings = await window.pdfApi.getAiSettings()
@@ -2884,8 +2796,12 @@ export default function App() {
       })
     } catch {
       showNoticeRef.current(t('pdfProofreadParseFailed'))
+      return
+    }
     if (flattenProofreadBlocks(parsed).length === 0) {
       showNoticeRef.current(t('pdfProofreadNothing'))
+      return
+    }
     const controller = new AbortController()
     proofreadAbortRef.current = controller
     const requestId = 'pdf-proofread-' + Date.now()
@@ -2922,11 +2838,14 @@ export default function App() {
             : t('pdfProofreadFatal', { error }),
         )
       },
+    })
     proofreadAbortRef.current = null
     if (sawFatal) return
     if (controller.signal.aborted) {
       setProofreadUi((p) => ({ ...p, phase: 'stopped' }))
       showNoticeRef.current(t('pdfProofreadStopped'))
+      return
+    }
     setProofreadUi((p) => ({ ...p, phase: 'review' }))
     if (res.found > 0) showNoticeRef.current(t('pdfProofreadFound', { count: res.found }))
     else showNoticeRef.current(t('pdfProofreadClean'))
@@ -2935,16 +2854,23 @@ export default function App() {
     // t and showNoticeRef are deliberately not deps (t is not referentially
     // stable per project rule; the notice goes through the ref like the OCR pass)
   }, [doc, getSearchIndex, sizes, ocrPages])
+
   const stopPdfProofread = useCallback(() => {
     proofreadAbortRef.current?.abort()
   }, [])
+
   const closeProofreadDock = useCallback(() => {
     setProofreadUi({ phase: 'idle', done: 0, total: 0 })
     // Closing ends the session: the unresolved rows' on-page overlay rides the
     // suggestion list, so it goes out with it (accepted annotations live on in
     // the markup pipeline); the next open starts a fresh pass
+    setProofreadSuggestions([])
+    setProofreadResolvedCount(0)
+    setProofreadSelectedId(null)
     setProofreadFlashId(null)
     if (proofreadFlashTimerRef.current) clearTimeout(proofreadFlashTimerRef.current)
+  }, [])
+
   // ── Phase two: resolution handlers. Accept lands the annotation through the
   // addMarkup op (undo-backed, validated in the plan), plus a putTextEdit op
   // while the rewrite switch is on — both in one op batch, so one Undo step
@@ -2957,6 +2883,7 @@ export default function App() {
     if (!req) return
     void window.pdfApi.proofreadFeedback(req).catch(() => undefined)
   }
+
   const resolveProofreadSuggestion = (s: PdfProofreadSuggestion, accept: boolean) => {
     setProofreadSuggestions((prev) => prev.filter((x) => x.id !== s.id))
     setProofreadResolvedCount((n) => n + 1)
@@ -2968,7 +2895,10 @@ export default function App() {
       const edit = proofreadEditTexts ? suggestionTextEdit(s) : null
       if (edit) ops.push({ op: 'putTextEdit', input: edit })
       if (ops.length > 0) applyEditOps(ops)
+    }
     sendProofreadFeedback(s, accept ? 'adopt' : 'reject')
+  }
+
   /** Row clicked: jump to its page and flash the annotation there */
   const flashProofreadSpot = (s: PdfProofreadSuggestion) => {
     if (s.quads.length === 0) return
@@ -2981,10 +2911,14 @@ export default function App() {
       } else {
         void aiApi.gotoPage(s.page)
       }
+    }
     setProofreadFlashId(s.id)
+    if (proofreadFlashTimerRef.current) clearTimeout(proofreadFlashTimerRef.current)
     proofreadFlashTimerRef.current = setTimeout(() => setProofreadFlashId(null), 1600)
     // t is deliberately not a dep per project rule; aiApi/gotoPage ride the
     // closure like the other AI entries do
+  }
+
   // Auto-OCR for scanned pages (issue #119): once the base index shows pages with
   // no extractable text, recognize them sequentially in the background, starting
   // at the current page. Boxes are stored in PDF space, so later zooms/rotations
@@ -8447,18 +8381,7 @@ export default function App() {
             target.tagName === 'TEXTAREA' ||
             target.tagName === 'SELECT' ||
             target.isContentEditable))
-
-        !!target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      // F7: the AI proofread pass, same key as Word's
-      if (e.key === 'F7' && !inEditable) {
-        e.preventDefault()
-        void startPdfProofread()
-        return
-      }      // ⌘ on the Mac, Ctrl elsewhere: ⌃F in a form field stays the Mac's forward-character key
+      // ⌘ on the Mac, Ctrl elsewhere: ⌃F in a form field stays the Mac's forward-character key
       if (!shouldHandleDocumentUndo(e.target, e.key, isCommandKey(e))) return
       if (isCommandKey(e)) {
         const k = e.key.toLowerCase()
@@ -9081,532 +9004,7 @@ export default function App() {
   return (
     <div className="app" inert={redactionCopyInFlight} aria-busy={redactionCopyInFlight}>
       <PdfRibbon h={ribbonHost} />
-
-      <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
-        <div className="ribbon-tabs" onDoubleClick={collapse.onTabsDoubleClick}>
-          <button
-            className="qa-btn"
-            data-tip={`${t('save')} (${platformShortcuts('⌘S')})`}
-            aria-label={t('save')}
-            disabled={!dirty || saveState === 'saving'}
-            onClick={() => void save()}
-          >
-            <IconSave />
-          </button>
-            data-tip={`${t('undo')} (${platformShortcuts('⌘Z')})`}
-            aria-label={`${t('undo')} (${platformShortcuts('⌘Z')})`}
-            disabled={undoStack.length === 0 && written.undo === 0}
-            onClick={undo}
-            <IconUndo />
-            data-tip={`${t('redo')} (${platformShortcuts('⇧⌘Z')})`}
-            aria-label={`${t('redo')} (${platformShortcuts('⇧⌘Z')})`}
-            disabled={redoStack.length === 0 && written.redo === 0}
-            onClick={redo}
-            <IconRedo />
-          <span className="qa-sep" />
-          {RIBBON_TABS.map(({ id, labelKey }) => (
-            <button
-              key={id}
-              className={`ribbon-tab ${collapse.tabClass(ribbonTab === id)}`}
-              data-tip={collapse.tabTip(ribbonTab === id)}
-              onClick={() => {
-                collapse.onTabPress(ribbonTab === id)
-                setRibbonTab(id)
-              }}
-            >
-              {t(labelKey)}
-            </button>
-          ))}
-          {!readOnly && (
-              className={`ribbon-tab ribbon-tab-context ${collapse.tabClass(ribbonTab === 'fillForm')}`}
-              data-tip={collapse.tabTip(ribbonTab === 'fillForm')}
-                collapse.onTabPress(ribbonTab === 'fillForm')
-                setRibbonTab('fillForm')
-              {t('ribbonTabFillForm')}
-          )}
-              className={`ribbon-tab ribbon-tab-context ${collapse.tabClass(ribbonTab === 'formDesign')}`}
-              data-tip={collapse.tabTip(ribbonTab === 'formDesign')}
-                collapse.onTabPress(ribbonTab === 'formDesign')
-                setRibbonTab('formDesign')
-              {t('ribbonTabFormDesign')}
-          <span className="ribbon-tabs-spacer" />
-          {readOnly && <span className="tb-readonly">{t('roEncrypted')}</span>}
-          {/* The file on disk is only touched by an explicit save until then. */}
-          {saveState === 'saving' ? (
-            <span className="tb-save-pending">{t('saving')}</span>
-          ) : (
-            dirty &&
-            saveState !== 'error' && <span className="tb-save-pending">{t('unsaved')}</span>
-          {saveState === 'error' && (
-            <span className="tb-save-error" data-tip={saveError}>
-              {t('saveFailed')}
-            </span>
-          {saveState === 'saved' && <span className="tb-save-ok">{t('savedOk')}</span>}
-          {formHasXfa && (
-            <span className="tb-form-warning" data-tip={t('formXfaWarning')}>
-              XFA
-        </div>
-        <div className="ribbon-body" data-ribbon-body="">
-          {ribbonTab === 'home' && (
-            <>
-              {/* ---- OneDesk AI (first slot: entry + one-click AI actions, docs parity) ---- */}
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className={`rb-big ai-entry${aiCollapsed ? '' : ' active'}`}
-                    data-tip={t('aiOpenAssistant')}
-                    onClick={() => setAiCollapsed((v) => !v)}
-                  >
-                    <span className="rb-big-icon">
-                      <OneDeskMark size={26} />
-                    </span>
-                    <span>OneDesk AI</span>
-                  </button>
-                    className="rb-big ai-entry"
-                    data-tip={t('aiSummarizeBtn')}
-                    onClick={() =>
-                      runAiPreset(
-                        t(aiSelection ? 'aiQuickSummarySelPrompt' : 'aiQuickSummaryPrompt'),
-                      )
-                    }
-                      <span className="ai-feature-icon" aria-hidden="true">
-                        <IconAiSummarize />
-                      </span>
-                    <span>{t('aiSummarizeBtn')}</span>
-                    data-tip={t('aiKeyPointsBtn')}
-                        t(aiSelection ? 'aiQuickKeyPointsSelPrompt' : 'aiQuickKeyPointsPrompt'),
-                        <IconAiKeyPoints />
-                    <span>{t('aiKeyPointsBtn')}</span>
-                    data-tip={t('pdfProofreadBtnTip')}
-                    disabled={proofreadUi.phase === 'running'}
-                    onClick={() => void startPdfProofread()}
-                        <IconAiProofread />
-                    <span>{t('pdfProofreadBtn')}</span>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              {markupGroup}
-              {/* Edit entries lead; Search moved after page/zoom (⌘F is the common path) */}
-                  {editTextBtn}
-                  {insertTextBtn}
-                  <div className="rb-drop-wrap" ref={convertWrapRef}>
-                    <button
-                      className={`rb-big${convertOpen ? ' active' : ''}`}
-                      data-tip={t('convertPdfTip')}
-                      disabled={convertBusy || exporting !== null}
-                      onClick={() => setConvertOpen((v) => !v)}
-                    >
-                      <span className="rb-big-icon">
-                        <IconConvertPdf />
-                        <RbCaret />
-                      <span>{exporting ? t('exporting') : t('convertPdf')}</span>
-                    </button>
-                    {convertOpen && (
-                      <div className="rb-drop rb-menu">
-                        <button onClick={() => void convertTo('docx')}>{t('convertToWord')}</button>
-                        <button onClick={() => void convertTo('xlsx')}>
-                          {t('convertToExcel')}
-                        </button>
-                        <button onClick={() => void convertTo('pptx')}>{t('convertToPpt')}</button>
-                        <button onClick={() => void convertTo('md')}>
-                          {t('convertToMarkdown')}
-                        <button onClick={() => void convertTo('html')}>{t('convertToHtml')}</button>
-                        <div className="rb-menu-sep" />
-                        <button
-                          title={t('exportImagesAll')}
-                          onClick={() => {
-                            setConvertOpen(false)
-                            void exportImages(true)
-                          }}
-                        >
-                          {t('exportImages')}
-                          title={t('exportImagesAllJpg')}
-                            void exportImages(true, 'jpg')
-                          {t('exportImagesJpg')}
-                      </div>
-                    )}
-                  </div>
-              {pageZoomGroup}
-                  {searchBtn}
-                    className="rb-big"
-                    data-tip={`${t('print')} (${platformShortcuts('⌘P')})`}
-                    disabled={print.printing}
-                    onClick={print.openPrintDlg}
-                      <IconPrint />
-                    <span>{print.printing ? t('printPreparing') : t('print')}</span>
-                    data-tip={t('propsTitle')}
-                    onClick={() => setPropsDlg(true)}
-                      <IconProps />
-                    <span>{t('props')}</span>
-            </>
-          {ribbonTab === 'annotate' && (
-                    data-tip={t('aiReviewSummaryBtn')}
-                    onClick={() => runAiPreset(t('aiReviewSummaryPrompt'))}
-                    <span>{t('aiReviewSummaryBtn')}</span>
-                    disabled={readOnly}
-                    data-tip={t('aiProcessNotesBtn')}
-                    onClick={() => runAiPreset(t('aiProcessNotesPrompt'))}
-                        <OneDeskMark size={20} />
-                    <span>{t('aiProcessNotesBtn')}</span>
-                  {DRAW_TOOLS.map(({ tool, icon: DrawIcon, key }) => (
-                      key={tool}
-                      className={`rb-big${drawTool === tool ? ' active' : ''}`}
-                      disabled={readOnly}
-                      data-tip={t(key)}
-                      onClick={() => {
-                        setEditTextMode(false)
-                        setTextDraft(null)
-                        setPendingTextInsert(null)
-                        setImagePick(null)
-                        setEditImageMode(false)
-                        if (tool === 'measure' && drawTool === 'measure') {
-                          // a second click disarms the tool like every other
-                          // one and asks the next measure line to re-open the
-                          // scale dialog, so a wrong first entry is never
-                          // stuck for the session
-                          measureRecalibrateRef.current = true
-                          keepMeasureRecalibrateRef.current = true
-                        }
-                        setDrawTool((v) => (v === tool ? null : tool))
-                      }}
-                        <DrawIcon />
-                      <span>{t(key)}</span>
-                  ))}
-                    className={`rb-big${drawTool === 'redact' ? ' active' : ''}`}
-                    data-tip={t('redactHint')}
-                    onClick={() => {
-                      setEditTextMode(false)
-                      setTextDraft(null)
-                      setEditImageMode(false)
-                      setDrawTool((tool) => (tool === 'redact' ? null : 'redact'))
-                    }}
-                      <IconRect />
-                    <span>{t('redact')}</span>
-                  <div className="rb-drop-wrap" ref={redactFindWrapRef}>
-                      className={`rb-big${redactFindOpen ? ' active' : ''}`}
-                      disabled={readOnly || redactionCopyInFlight}
-                      data-tip={t('redactFindHint')}
-                      onClick={() => setRedactFindOpen((v) => !v)}
-                        <IconSearch />
-                      <span>{t('redactFind')}</span>
-                    {redactFindOpen && (
-                        {REDACT_PATTERNS.map((p) => (
-                          <button key={p} onClick={() => runRedactFind([p])}>
-                            {t(REDACT_PATTERN_LABELS[p])}
-                          </button>
-                        ))}
-                        <button onClick={() => runRedactFind(REDACT_PATTERNS)}>
-                          {t('redactFindAll')}
-                  {redactions.length > 0 && (
-                    <>
-                      <button
-                        className="rb-big"
-                        data-tip={t('redactClear')}
-                        onClick={() => setRedactions([])}
-                      >
-                        {t('redactClear')}
-                      </button>
-                        data-tip={t('redactApply')}
-                        onClick={requestRedactionSaveAs}
-                        {t('redactApply')}
-                    </>
-                  )}
-                    className={`rb-big${pendingSign ? ' active' : ''}`}
-                    data-tip={t('signTitle')}
-                      if (pendingSign) setPendingSign(null)
-                      else openSignatureDialog(null)
-                      <IconSign />
-                    <span>{t('sign')}</span>
-                    disabled={readOnly || status !== 'ready'}
-                    data-tip={t('certSignHint')}
-                    onClick={openCertSignDialog}
-                      <IconCertSign />
-                    <span>{t('certSign')}</span>
-                    disabled={!protectionEditable || status !== 'ready'}
-                    data-tip={t('protectHint')}
-                    onClick={() => setProtectionDlg(true)}
-                      <IconProtect />
-                    <span>{t('protect')}</span>
-                  {digitalSignatures.length > 0 && (
-                      className="rb-big"
-                      data-tip={t('sigPanelHint')}
-                      onClick={() => setSignaturesDlg(true)}
-                        <IconSignatures />
-                      <span>{t('sigPanel')}</span>
-                  <div ref={drawColorWrapRef} className="rb-drop-wrap">
-                      className={`rb-big${colorOpen ? ' active' : ''}`}
-                      data-tip={t('drawColor')}
-                      onClick={() => setColorOpen((v) => !v)}
-                        <span className="rb-big-icon-colored">
-                          <IconDrawColor />
-                          <span
-                            className="rb-color-bar"
-                            style={{ background: cssRgb(drawColor) }}
-                          />
-                        </span>
-                      <span>{t('drawColor')}</span>
-                    {colorOpen && (
-                      <ColorPickerPopover
-                        className="rb-drop"
-                        value={rgbToHex(drawColor)}
-                        onPick={(hex) => setDrawColor(hexToRgb(hex))}
-                        onClose={() => setColorOpen(false)}
-                      />
-                  <div ref={drawWidthWrapRef} className="rb-drop-wrap">
-                      className={`rb-big${widthOpen ? ' active' : ''}`}
-                      data-tip={t('drawWidth')}
-                      onClick={() => setWidthOpen((v) => !v)}
-                        <IconLineWidth />
-                      <span>{t('drawWidth')}</span>
-                    {widthOpen && (
-                      <div className="rb-drop rb-menu" role="menu">
-                        {STROKE_WIDTHS.map((w) => (
-                          <button
-                            key={w}
-                            role="menuitemradio"
-                            aria-checked={drawWidth === w}
-                            className={`rb-width-item${drawWidth === w ? ' active' : ''}`}
-                            onClick={() => {
-                              setDrawWidth(w)
-                              setWidthOpen(false)
-                            }}
-                          >
-                            <span className="rb-width-line" style={{ height: w }} />
-                            <span>{w} pt</span>
-          {ribbonTab === 'edit' && (
-                    className={`rb-big${imagePick && !pendingStaticFill ? ' active' : ''}`}
-                    data-tip={t('insertImageHint')}
-                    onClick={() => (imagePick ? setImagePick(null) : pickInsertImage())}
-                      <IconInsertImage />
-                    <span>{t('insertImage')}</span>
-                    className={`rb-big${editImageMode ? ' active' : ''}`}
-                    data-tip={t('editImageHint')}
-                      setDrawTool(null)
-                      setPendingSign(null)
-                      setImagePick(null)
-                      setPendingTextInsert(null)
-                      setEditImageMode((v) => !v)
-                      <IconEditImage />
-                    <span>{t('editImage')}</span>
-                    className={`rb-big${drawTool === 'link' ? ' active' : ''}`}
-                    data-tip={t('editLinkHint')}
-                      setDrawTool((tool) => (tool === 'link' ? null : 'link'))
-                      <IconLink />
-                    <span>{t('editLink')}</span>
-                    data-tip={t('stampTitle')}
-                    onClick={() => setStampDlg(true)}
-                      <IconWatermark />
-                    <span>{t('watermark')}</span>
-          {ribbonTab === 'fillForm' && (
-                    data-tip={t('aiFillFormBtn')}
-                    onClick={() => runAiPreset(t('aiFillFormPrompt'))}
-                      <IconFormAiFill />
-                    <span>{t('aiFillFormBtn')}</span>
-                    className={`rb-big${pendingStaticFill === 'text' ? ' active' : ''}`}
-                    data-tip={t('formAddTextHint')}
-                      setStaticTextEditTarget(null)
-                      setStaticTextPurpose('form')
-                      setStaticText('')
-                      setStaticTextDialog(true)
-                      <IconFormText />
-                    <span>{t('formAddText')}</span>
-                    className={`rb-big${pendingStaticFill === 'check' ? ' active' : ''}`}
-                    data-tip={t('formAddCheckHint')}
-                    onClick={() => startStaticFormMark('check')}
-                      <IconFormCheck />
-                    <span>{t('formAddCheck')}</span>
-                    className={`rb-big${pendingStaticFill === 'cross' ? ' active' : ''}`}
-                    data-tip={t('formAddCrossHint')}
-                    onClick={() => startStaticFormMark('cross')}
-                      <IconFormCross />
-                    <span>{t('formAddCross')}</span>
-              {hasFillableForm && (
-                <>
-                  <div className="ribbon-group">
-                    <div className="ribbon-group-items">
-                        data-tip={t('formPreviousField')}
-                        onClick={() => stepFormWidget(-1)}
-                        <span className="rb-big-icon">
-                          <IconPreviousField />
-                        <span>{t('formPreviousField')}</span>
-                        data-tip={t('formNextField')}
-                        onClick={() => stepFormWidget(1)}
-                          <IconNextField />
-                        <span>{t('formNextField')}</span>
-                      <span className="form-ribbon-progress">
-                        {t('formFieldProgress', {
-                          current: activeFormIndex >= 0 ? activeFormIndex + 1 : 0,
-                          total: formWidgets.length,
-                        })}
-                    </div>
-                  <div className="ribbon-sep" />
-                </>
-              )}
-                      openSignatureDialog(
-                        activeFormWidget?.kind === 'signature' &&
-                          !formWidgetSigned(activeFormWidget)
-                          ? activeFormWidget
-                          : firstSignatureWidget,
-                  <button className="rb-big" onClick={completeForm}>
-                      <IconCompleteForm />
-                    <span>{t('formComplete')}</span>
-          {ribbonTab === 'formDesign' && (
-                  {(
-                    [
-                      ['text', IconFieldText, 'formDesignText', 'formDesignTextHint'],
-                      ['date', IconFieldDate, 'formDesignDate', 'formDesignDateHint'],
-                      [
-                        'checkbox',
-                        IconFieldCheckbox,
-                        'formDesignCheckbox',
-                        'formDesignCheckboxHint',
-                      ],
-                      ['radio', IconFieldRadio, 'formDesignRadio', 'formDesignRadioHint'],
-                      ['choice', IconFieldChoice, 'formDesignChoice', 'formDesignChoiceHint'],
-                        'signature',
-                        IconFieldSignature,
-                        'formDesignSignature',
-                        'formDesignSignatureHint',
-                    ] as const
-                  ).map(([kind, FieldIcon, labelKey, hintKey]) => (
-                      key={kind}
-                      className={`rb-big${formDesignTool === kind ? ' active' : ''}`}
-                      data-tip={t(hintKey)}
-                      aria-pressed={formDesignTool === kind}
-                      onClick={() => startFormDesignTool(kind)}
-                        <FieldIcon />
-                      <span>{t(labelKey)}</span>
-                    className={`rb-big${formDesignKeepTool ? ' active' : ''}`}
-                    data-tip={t('formDesignKeepToolHint')}
-                    aria-pressed={formDesignKeepTool}
-                    onClick={() => setFormDesignKeepTool((v) => !v)}
-                      <IconFieldKeep />
-                    <span>{t('formDesignKeepTool')}</span>
-                    className={`rb-big${formDesignPreview ? ' active' : ''}`}
-                    data-tip={t('formDesignPreviewHint')}
-                    aria-pressed={formDesignPreview}
-                      setFormDesignTool(null)
-                      setSelectedFormFieldId(null)
-                      setFreshFormFieldId(null)
-                      setFormDesignPreview((v) => !v)
-                      <IconFieldPreview />
-                    <span>{t('formDesignPreview')}</span>
-                    disabled={readOnly || detectingFields || !doc}
-                    data-tip={t('formDesignDetectHint')}
-                    onClick={() => void detectFields()}
-                      <IconFieldDetect />
-                    <span>
-                      {detectingFields ? t('formDesignDetecting') : t('formDesignDetect')}
-                  <div className="rb-drop-wrap" ref={arrangeWrapRef}>
-                      className={`rb-big${arrangeOpen ? ' active' : ''}`}
-                      disabled={selectedFormFieldIds.length < 2}
-                      data-tip={t('formDesignArrangeHint')}
-                      onClick={() => setArrangeOpen((v) => !v)}
-                        <IconFieldArrange />
-                      <span>{t('formDesignArrange')}</span>
-                    {arrangeOpen && (
-                        {arrangeItems.map(([how, label, min]) => (
-                            key={how}
-                            disabled={selectedFormFieldIds.length < min}
-                              setArrangeOpen(false)
-                              arrangeSelected(how)
-                            {label}
-                    disabled={selectedFormFieldIds.length === 0}
-                    data-tip={t('formDesignDelete')}
-                    onClick={deleteSelectedFormFields}
-                      <IconTrash />
-                    <span>{t('formDesignDelete')}</span>
-                  <span className="form-ribbon-progress">
-                    {formDesignPreview
-                      ? t('formDesignPreviewOn')
-                      : formDesignTool
-                        ? t('formDesignPlaceHint')
-                        : formFields.length + formWidgetEdits.size > 0
-                          ? t('formDesignPending', {
-                              count: formFields.length + formWidgetEdits.size,
-                            })
-                          : t('formDesignEmptyHint')}
-                  </span>
-          {ribbonTab === 'page' && (
-                    disabled={curOrigIdx < 0 || readOnly}
-                    onClick={() => rotatePage(curOrigIdx, -90)}
-                      <IconRotateL />
-                    <span>{t('rotateLeft')}</span>
-                    onClick={() => rotatePage(curOrigIdx, 90)}
-                      <IconRotateR />
-                    <span>{t('rotateRight')}</span>
-                    disabled={pageCount === 0 || readOnly}
-                    onClick={() => rotateAllPages(90)}
-                      <IconRotateAll />
-                    <span>{t('rotateAllPages')}</span>
-                    disabled={curOrigIdx < 0 || pageCount <= 1 || readOnly}
-                    onClick={() => deletePage(curOrigIdx)}
-                      <IconDeletePage />
-                    <span>{t('deletePage')}</span>
-                    onClick={openExtractDlg}
-                      <IconExtract />
-                    <span>{t('extractPage')}</span>
-                    onClick={() => void insertPdf(curOrigIdx)}
-                      <IconInsertPdf />
-                    <span>{t('insertPdf')}</span>
-                    disabled={status !== 'ready' || readOnly}
-                    data-tip={t('reduceHint')}
-                    onClick={() => void reduceFileSize()}
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                        <path d="M15.5 4.5 A 8.5 8.5 0 1 0 19.5 11" />
-                        <path d="M15.5 2.5 L15.5 7.5 L10.5 7.5" />
-                      </svg>
-                    <span>{t('reduce')}</span>
-                    onClick={() => insertBlankPage(curOrigIdx)}
-                      <IconInsertBlank />
-                    <span>{t('insertBlankPage')}</span>
-                    disabled={readOnly || pageCount === 0}
-                    data-tip={t('batesHint')}
-                    onClick={() => setBatesDlg(true)}
-                      <IconBates />
-                    <span>{t('bates')}</span>
-                    onClick={openReplaceDlg}
-                      <IconReplacePages />
-                    <span>{t('replacePages')}</span>
-                    onClick={() => void openPageCrop(curOrigIdx)}
-                      <IconCropPages />
-                    <span>{t('cropPages')}</span>
-                    onClick={() => setPageSizeDlg(true)}
-                      <IconPageSize />
-                    <span>{t('pageSize')}</span>
-                    disabled={pageCount <= 1 || readOnly}
-                    onClick={reversePages}
-                      <IconReverse />
-                    <span>{t('reversePages')}</span>
-                    onClick={openSplitDlg}
-                      <IconSplitPdf />
-                    <span>{t('splitPdf')}</span>
-                  <button className="rb-big" disabled={readOnly} onClick={() => void mergePdf()}>
-                      <IconMergePdf />
-                    <span>{t('mergePdf')}</span>
-                    onClick={openMergePagesDlg}
-                      <IconMergePages />
-                    <span>{t('mergePages')}</span>
-                    onClick={() => setSplitPagesDlg(true)}
-                      <IconSplitPages />
-                    <span>{t('splitPages')}</span>
-          {ribbonTab === 'view' && (
-              {viewNavGroup}
-                    disabled={status !== 'ready' || ocrRunning}
-                    data-tip={t('ocrRecognizeTip')}
-                    onClick={() => startOcrPass(null, 0, Number.POSITIVE_INFINITY)}
-                      <IconEye />
-                    <span>{t('ocrRecognize')}</span>
-      </div>      <input
+      <input
         ref={imageFileRef}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
@@ -9623,22 +9021,7 @@ export default function App() {
         {/* collapsed, the panel leaves no rail behind (as in Docs): the ribbon's
             OneDesk AI button reopens it */}
         <div className={`ai-dock${aiCollapsed ? ' collapsed ai-dock-off' : ''}`}>
-
-        <div
-          className={`ai-dock${aiCollapsed ? ' collapsed' : ''}${
-            !aiSidebarEnabled && aiCollapsed ? ' ai-dock-off' : ''
-          }`}
-        >
-          {aiCollapsed && aiSidebarEnabled && (
-            <button
-              className="ai-rail"
-              data-tip={t('aiOpenAssistant')}
-              aria-label={t('aiOpenAssistant')}
-              onClick={() => setAiCollapsed(false)}
-            >
-              <OneDeskMark size={22} />
-            </button>
-          )}          <AiPanel
+          <AiPanel
             api={aiApi}
             filePath={filePath}
             preset={aiPreset}
@@ -9647,22 +9030,6 @@ export default function App() {
             onClearSelection={() => setAiSelection(null)}
           />
         </div>
-        <ProofreadDock
-          ui={proofreadUi}
-          suggestions={proofreadSuggestions}
-          resolvedCount={proofreadResolvedCount}
-          selectedId={proofreadSelectedId}
-          editTexts={proofreadEditTexts}
-          onPick={(s) => {
-            flashProofreadSpot(s)
-          }}
-          onAccept={(s) => resolveProofreadSuggestion(s, true)}
-          onReject={(s) => resolveProofreadSuggestion(s, false)}
-          onSelect={setProofreadSelectedId}
-          onToggleEditTexts={setProofreadEditTexts}
-          onStop={stopPdfProofread}
-          onClose={closeProofreadDock}
-        />
         <div className="app-content">
           {digitalSignatures.length > 0 && (
             <div className={`pdf-sig-banner ${overallSignatureStatus(digitalSignatures)}`}>
@@ -9713,6 +9080,19 @@ export default function App() {
                     onClick={() => setSidebar(null)}
                   >
                     <IconClose size={16} />
+                  </button>
+                  <button
+                    className="rb-big ai-entry"
+                    data-tip={t('pdfProofreadBtnTip')}
+                    disabled={proofreadUi.phase === 'running'}
+                    onClick={() => void startPdfProofread()}
+                  >
+                    <span className="rb-big-icon">
+                      <span className="ai-feature-icon" aria-hidden="true">
+                        <IconAiProofread />
+                      </span>
+                    </span>
+                    <span>{t('pdfProofreadBtn')}</span>
                   </button>
                 </div>
                 <OutlinePanel

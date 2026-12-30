@@ -12,10 +12,7 @@ export const en = {
   aiOneDeskLoginOk: 'Signed in to OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterSummarize: 'Summarize the key points of this document',
-  aiStarterPolishAll: 'Polish the whole document for a more professional tone',
-  aiStarterContinue: 'Continue writing from where the document leaves off',
-  aiStarterFillTemplate: 'Find and fill in the placeholders in this document',  aiOpenAssistant: 'Open AI assistant',
+  aiOpenAssistant: 'Open AI assistant',
   aiSummarizeBtn: 'AI Summarize',
   aiSummarizePrompt: 'Summarize the main content and key points of this document',
   aiPolishBtn: 'AI Polish',
@@ -153,7 +150,8 @@ export const en = {
   aiRevTypeNumeral: 'Numerals',
   aiRevTypeQuantityUnit: 'Units',
   aiRevTypeSerialNo: 'Numbering',
-  aiRevTypeOther: 'Other',  aiTurnLimit:
+  aiRevTypeOther: 'Other',
+  aiTurnLimit:
     'This task paused before every step was finished. Completed edits are preserved; select Continue to finish the remaining work.',
   aiStopped: '(Stopped)',
   aiNoReply: 'The AI returned no content.',

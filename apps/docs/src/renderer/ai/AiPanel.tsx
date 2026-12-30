@@ -82,10 +82,12 @@ import {
 } from './edit-queue'
 import { setInactiveSelectionShown } from '../editor/inactive-selection'
 import type { RevisionRange } from '../editor/revisions'
+import type { Node as ProseNode } from '@tiptap/pm/model'
 import type { ReviewEntry } from '../editor/revision-filters'
 import { groupReviewEntries, type ReviewGroup } from '../editor/review-groups'
 
-import type { ProofreadErrorTypeKey } from '../editor/proofread'import { KIND_LABEL } from '../components/ReviewingPane'
+import type { ProofreadErrorTypeKey } from '../editor/proofread'
+import { KIND_LABEL } from '../components/ReviewingPane'
 import { STORY_LABEL } from '../editor/story-revisions'
 import { DOCS_CONTINUE_INSTRUCTION } from './continuation'
 import { waitForFullContent } from '../phased-content'
@@ -114,8 +116,6 @@ import {
   type AiScopeQuoteData,
 } from '@onedesk/ui'
 import { IconNewChat, IconSidebarCollapse, IconTrackChangesPill } from '../components/icons'
-
-import { IconNewChat, IconSidebarCollapse } from '../components/icons'
 const jsonByDoc = new WeakMap<object, RedactableNode>()
 
 /** The document as JSON, once per document: the scope chip asks on every
@@ -355,6 +355,42 @@ interface AiPanelProps {
 
 const EMPTY_REVIEW: ReviewEntry[] = []
 const EMPTY_GROUPS: ReviewGroup[] = []
+const EMPTY_NUMS: number[] = []
+
+/** 1-based paragraph number (every textblock in document order, table cells included) per entry */
+function paragraphNumbers(doc: ProseNode, entries: ReviewEntry[]): number[] {
+  const starts: number[] = []
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) starts.push(pos)
+    return !node.isTextblock
+  })
+  return entries.map((e) => {
+    let lo = 0
+    let hi = starts.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (starts[mid] <= e.rev.from) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  })
+}
+
+/** dot colour of a list row: insertions green, deletions red, the rest neutral */
+const REVISION_TONE: Partial<Record<RevisionRange['kind'], 'ins' | 'del' | 'fmt'>> = {
+  ins: 'ins',
+  moveTo: 'ins',
+  rowIns: 'ins',
+  cellIns: 'ins',
+  blockIns: 'ins',
+  paraMarkIns: 'ins',
+  del: 'del',
+  moveFrom: 'del',
+  rowDel: 'del',
+  cellDel: 'del',
+  blockDel: 'del',
+  paraMarkDel: 'del',
+}
 
 /** what a listed change is called; a revision listed on its own keeps the reviewing pane's name for it */
 const GROUP_KIND_LABEL: Record<Exclude<ReviewGroup['kind'], 'single'>, StringKey> = {
@@ -473,6 +509,12 @@ export function AiPanel({
   // the list shows changes, not recorded revisions: a rewrite's deleted and
   // inserted text are one row (see review-groups)
   const reviewGroups = useMemo(
+    () =>
+      editor && reviewEntries.length
+        ? groupReviewEntries(editor.state.doc, reviewEntries)
+        : EMPTY_GROUPS,
+    [editor, reviewEntries],
+  )
 
   // the pass streams from App; while it runs the composer waits
   const proofreadPhase = proofread?.phase ?? 'idle'
@@ -485,11 +527,10 @@ export function AiPanel({
   useEffect(() => {
     if (proofreadPhase === 'review' || proofreadPending) setRevisionListOpen(true)
   }, [proofreadPhase, proofreadPending])
-  const revisionParas = useMemo(    () =>
-      editor && reviewEntries.length
-        ? groupReviewEntries(editor.state.doc, reviewEntries)
-        : EMPTY_GROUPS,
-    [editor, reviewEntries],
+  const revisionParas = useMemo(
+    () =>
+      revisionListOpen && editor ? paragraphNumbers(editor.state.doc, reviewEntries) : EMPTY_NUMS,
+    [revisionListOpen, editor, reviewEntries],
   )
   // while a reply is still editing the document nothing can be resolved:
   // accepting a deletion removes its paragraphs, and the reply's next edit
@@ -569,6 +610,7 @@ export function AiPanel({
         ) : (
           e.excerpt && (
             <div className={`ai-revision-row-text${tone === 'del' ? ' del' : ''}`}>{e.excerpt}</div>
+          )
         )}
         <div className="ai-revision-row-actions">
           <button
@@ -582,11 +624,23 @@ export function AiPanel({
           >
             {t('appRevReject')}
           </button>
+          <button
+            type="button"
             className="ai-revision-accept"
+            disabled={trackChangesLocked}
+            onClick={(ev) => {
+              ev.stopPropagation()
               onRevisionRange?.('accept', e.rev, e.pair)
+            }}
+          >
             {t('appRevAccept')}
+          </button>
+        </div>
       </div>
-    )  const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
+    )
+  }
+
+    const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
   const [attachNotice, setAttachNotice] = useState<string | null>(null)
   /** data-URL previews for image attachments, keyed by path (OneDesk composer thumbnails) */
@@ -1651,8 +1705,7 @@ export function AiPanel({
         onClick={onExpand}
       >
         <OneDeskMark size={22} />
-
-        <span className="ai-rail-text">{t('appExpandAiPanel')}</span>      </button>
+      </button>
     )
   }
 
@@ -2043,91 +2096,41 @@ export function AiPanel({
           >
             <button
               type="button"
-              className={`ai-revision-count${revisionListShown ? ' open' : ''}`}
-              disabled={reviewGroups.length === 0}
-              aria-expanded={revisionListShown}
-              onClick={() => setRevisionListOpen((v) => !v)}
-            >
-              {/* the rows below are what is counted; with no list to show, the document's own count */}
-              {t('aiRevisionCount', { count: reviewGroups.length || revisionCount })}
-              {reviewGroups.length > 0 && <span className="ai-revision-chevron" aria-hidden />}
-
               className={`ai-revision-count${revisionListOpen ? ' open' : ''}`}
               disabled={mergedRows.length === 0}
               aria-expanded={revisionListOpen && mergedRows.length > 0}
+              onClick={() => setRevisionListOpen((v) => !v)}
+            >
               {t('aiRevisionCount', {
                 count: (proofreadSuggestions?.length ?? 0) > 0 ? mergedRows.length : revisionCount,
               })}
-              {mergedRows.length > 0 && <span className="ai-revision-chevron" aria-hidden />}            </button>
+              {mergedRows.length > 0 && <span className="ai-revision-chevron" aria-hidden />}
+            </button>
             <button
               type="button"
               className="ai-queue-discard"
-              disabled={reviewLocked}
-              onClick={() => onRevisions?.('reject')}
-
               disabled={trackChangesLocked || (!proofreadPending && revisionCount === 0)}
-              onClick={() => proofreadAllOrRevisions('reject')}            >
+              onClick={() => proofreadAllOrRevisions('reject')}
+            >
               {t('aiRevisionRejectAll')}
             </button>
             <button
               type="button"
               className="ai-queue-send"
-              disabled={reviewLocked}
-              onClick={() => onRevisions?.('accept')}
+              disabled={trackChangesLocked || (!proofreadPending && revisionCount === 0)}
+              onClick={() => proofreadAllOrRevisions('accept')}
             >
               {t('aiRevisionAcceptAll')}
             </button>
-            {revisionListShown && (
-              <div className="ai-revision-list">
-                {reviewGroups.map((g) => {
-                  const first = g.entries[0]!.rev
-                  const revs = g.entries.map((e) => e.rev)
-                  const active = g.entries.some((e) => e.index === activeReviewIndex)
-                  // going to a change selects all of it in the document, so where it
-                  // is and how much it covers show there, not only where it starts
-                  const span = first.story
-                    ? first
-                    : {
-                        ...first,
-                        from: Math.min(...revs.map((r) => r.from)),
-                        to: Math.max(...revs.map((r) => r.to)),
-                      }
-                  return (
-                    <div
-                      key={first.story?.id ?? `${first.from}-${first.kind}-${first.author}`}
-                      className={`ai-revision-row${active ? ' active' : ''}`}
-                      onClick={() => onRevisionSelect?.(span)}
-                    >
-                      {/* what the change is, then its text; a rewrite shows the text
-                          that goes over the text that comes; a change outside the
-                          body says where */}
-                      <span className="ai-revision-row-kind">
-                        {t(g.kind === 'single' ? KIND_LABEL[first.kind] : GROUP_KIND_LABEL[g.kind])}
-                      </span>
-                      <span className="ai-revision-row-main">
-                        {g.kind === 'replace' ? (
-                          <span className="ai-revision-row-pair">
-                            <del className="ai-revision-row-text">{g.text}</del>
-                            <ins className="ai-revision-row-text">{g.newText}</ins>
-                          </span>
-                        ) : (
-                          g.text && <span className="ai-revision-row-text">{g.text}</span>
-                        )}
-                        {first.story && (
-                          <span className="ai-revision-row-where">
-                            {t(STORY_LABEL[first.story.kind])}
-                          </span>
-                        )}
-                      </span>
-
-              disabled={trackChangesLocked || (!proofreadPending && revisionCount === 0)}
-              onClick={() => proofreadAllOrRevisions('accept')}
             {revisionListOpen && mergedRows.length > 0 && (
+              <div className="ai-revision-list">
                 {mergedRows.map((row) =>
                   row.kind === 's' ? (
+                    <div
                       key={`s-${row.s.id}`}
                       className={`ai-revision-row${row.s.decision ? ` ai-revision-row-${row.s.decision}` : ''}`}
                       onClick={() => onProofreadFocus?.(row.s)}
+                    >
                       <div className="ai-revision-row-head">
                         <span
                           className={`ai-revision-dot ${row.s.original ? 'fmt' : 'ins'}`}
@@ -2141,30 +2144,27 @@ export function AiPanel({
                         <ProofreadDiffRows oldText={row.s.original} newText={row.s.correction} />
                       ) : (
                         <div className="ai-revision-row-text ins">{row.s.correction}</div>
-                      )}                      <div className="ai-revision-row-actions">
+                      )}
+                      <div className="ai-revision-row-actions">
                         <button
                           type="button"
                           className="ai-revision-reject"
-                          disabled={reviewLocked}
+                          disabled={trackChangesLocked || row.s.decision === 'rejected'}
                           onClick={(ev) => {
                             ev.stopPropagation()
-                            onRevisionRanges?.('reject', revs)
-
-                          disabled={trackChangesLocked || row.s.decision === 'rejected'}
-                            onProofreadSuggest?.('reject', row.s)                          }}
+                            onProofreadSuggest?.('reject', row.s)
+                          }}
                         >
                           {t('appRevReject')}
                         </button>
                         <button
                           type="button"
                           className="ai-revision-accept"
-                          disabled={reviewLocked}
+                          disabled={trackChangesLocked || row.s.decision === 'accepted'}
                           onClick={(ev) => {
                             ev.stopPropagation()
-                            onRevisionRanges?.('accept', revs)
-
-                          disabled={trackChangesLocked || row.s.decision === 'accepted'}
-                            onProofreadSuggest?.('accept', row.s)                          }}
+                            onProofreadSuggest?.('accept', row.s)
+                          }}
                         >
                           {t('appRevAccept')}
                         </button>

@@ -81,73 +81,44 @@ export function fitRibbon(body: HTMLElement): void {
   if (fitted.get(body) === state) return
   fitted.set(body, state)
   const captions = (stack: HTMLElement) => stack.querySelectorAll<HTMLElement>('.rb-small-label')
-  for (const stack of stacks) {
-    stack.classList.remove(TIGHT)
-    stack.classList.toggle(WIDE, !compact && !!stack.dataset.wide)
-    if (compact) for (const caption of captions(stack)) caption.style.maxWidth = ''
-  }
-  for (const group of groups) group.removeAttribute(FIT_ATTR)
-  body.classList.remove(BAND_TIGHT, BAND_SNUG)
-  if (compact) return
-  wrapBigCaptions(body, WIDE_CAPTION)
-  // spacing before captions: tight metrics often make room for every caption
-  if (body.scrollWidth > body.clientWidth) body.classList.add(BAND_TIGHT)
-  const fits = () => body.scrollWidth <= body.clientWidth
-  for (const { el, to } of fitSteps(stacks)) {
-    if (fits()) return
-    el.classList.remove(WIDE)
-    if (to === 'icons') el.classList.add(TIGHT)
-    for (const caption of captions(el)) caption.style.maxWidth = ''
-  }
-  if (fits()) return
-  body.classList.add(BAND_SNUG)
-  // Word keeps Styles in the open longest
-  const last = (group: HTMLElement) => Number(group.matches('.ribbon-group-styles'))
-  for (const group of groups.reverse().sort((a, b) => last(a) - last(b))) {
-    if (fits()) return
-    if (!canTake(group, 'fold')) continue
-    const width = group.offsetWidth
-    group.setAttribute(FIT_ATTR, 'fold')
-    if (group.offsetWidth >= width) group.removeAttribute(FIT_ATTR)
-
   try {
     for (const stack of stacks) {
       stack.classList.remove(TIGHT)
       stack.classList.toggle(WIDE, !compact && !!stack.dataset.wide)
       if (compact) for (const caption of captions(stack)) caption.style.maxWidth = ''
     }
-    for (const el of ranked) el.classList.remove(BIG_TIGHT, GONE, GROUP_MENU, GROUP_TIGHT)
-    for (const group of groups) group.classList.remove(GROUP_TIGHT)
+    for (const group of groups) group.removeAttribute(FIT_ATTR)
+    body.classList.remove(BAND_TIGHT, BAND_SNUG)
     if (compact) return
     wrapBigCaptions(body, WIDE_CAPTION)
-    for (const { el, to } of fitSteps(rungs)) {
-      if (body.scrollWidth <= body.clientWidth) return
-      // what a group's menu holds keeps its captions
-      if (to !== 'menu' && el.closest(`.${GROUP_MENU}`)) continue
-      if (to === 'icons') {
-        el.classList.add(TIGHT)
-        el.classList.remove(WIDE)
-        for (const caption of captions(el)) caption.style.maxWidth = ''
-      } else if (to === 'icon') el.classList.add(BIG_TIGHT)
-      else if (to === 'gone') el.classList.add(GONE)
-      else if (to === 'tight') el.classList.add(GROUP_TIGHT)
-      else if (to === 'menu') {
-        el.classList.add(GROUP_MENU)
-        for (const inner of el.querySelectorAll(`.${TIGHT}, .${BIG_TIGHT}`))
-          inner.classList.remove(TIGHT, BIG_TIGHT)
-      } else {
-      }
-    // nothing left on the ladder: the big buttons still showing give up their captions, from the right
-    for (const group of groups.reverse()) {
-      if (group.classList.contains(GROUP_MENU)) continue
-      group.classList.add(GROUP_TIGHT)
+    // spacing before captions: tight metrics often make room for every caption
+    if (body.scrollWidth > body.clientWidth) body.classList.add(BAND_TIGHT)
+    const fits = () => body.scrollWidth <= body.clientWidth
+    for (const { el, to } of fitSteps(stacks)) {
+      if (fits()) return
+      el.classList.remove(WIDE)
+      if (to === 'icons') el.classList.add(TIGHT)
+      for (const caption of captions(el)) caption.style.maxWidth = ''
+    }
+    if (fits()) return
+    body.classList.add(BAND_SNUG)
+    // Word keeps Styles in the open longest
+    const last = (group: HTMLElement) => Number(group.matches('.ribbon-group-styles'))
+    for (const group of groups.reverse().sort((a, b) => last(a) - last(b))) {
+      if (fits()) return
+      if (!canTake(group, 'fold')) continue
+      const width = group.offsetWidth
+      group.setAttribute(FIT_ATTR, 'fold')
+      if (group.offsetWidth >= width) group.removeAttribute(FIT_ATTR)
+    }
   } finally {
     // the big captions wrap by the layout the steps just chose: a wide stack
     // keeps its neighbour's caption on one line (nowrap in styles.css), and
     // stepping down hands it back its two lines. A step only moves classes,
     // never renders, so re-measure here — a resize alone would otherwise
     // leave the width chosen for the previous layout clipping the caption.
-    wrapBigCaptions(body)  }
+    wrapBigCaptions(body)
+  }
 }
 
 /**

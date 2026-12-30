@@ -253,8 +253,7 @@ describe('onedesk mcp install', () => {
     ).toEqual(['copilot', 'gemini', 'opencode'])
     expect(rows.filter((a: any) => a.status === 'not_detected').length).toBe(6)
     expect(readJson(join(m.home, '.copilot', 'mcp-config.json')).mcpServers.onedesk).toEqual({
-
-    expect(rows.filter((a: any) => a.status === 'not_detected').length).toBe(5)      type: 'local',
+      type: 'local',
       command: LAUNCHER,
       args: ['mcp'],
       tools: ['*'],

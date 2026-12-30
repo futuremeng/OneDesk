@@ -890,6 +890,66 @@ export function IconCommentNext(props: IconProps) {
   )
 }
 
+export function IconSparkle(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path
+        d="M 8 3.03 C 8 5.78 10.22 8 12.97 8 C 10.22 8 8 10.22 8 12.97 C 8 10.22 5.78 8 3.03 8 C 5.78 8 8 5.78 8 3.03 Z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </Svg>
+  )
+}
+
+export function IconHighlighterPen(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 5.68 9.4 10.6 4.47 a 1.21 1.21 0 0 1 1.77 0 l -0.84 -0.84 0.84 0.84 a 1.21 1.21 0 0 1 0 1.77 L 7.44 11.16 l -2.42 0.65 0.65 -2.42 Z" />
+      <path d="M 3.35 13.58 h 9.3" strokeWidth="1" opacity="0.5" />
+    </Svg>
+  )
+}
+
+export function IconPencilInk(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4.2 11.8 3 13l1.2-3.3L10.5 3.4a1.3 1.3 0 0 1 1.9 0l.2.2a1.3 1.3 0 0 1 0 1.9L6.3 11.8H4.2Z" />
+      <path d="M4.2 9.7h2.1v2.1" />
+      <path d="M9.4 4.5 11.5 6.6" />
+      <path d="M3.2 14.2h3" strokeDasharray="0.8 1" />
+    </Svg>
+  )
+}
+export function IconCrop(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 5.33 3.17 v 7.5 h 7.5" />
+      <path d="M 3.17 5.33 h 7.5 v 7.5" />
+    </Svg>
+  )
+}
+
+export function IconRemoveBg(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3.02" y="3.85" width="9.96" height="8.3" rx="0.66" strokeDasharray="2.2 1.6" />
+      <circle cx="8" cy="6.92" r="1.41" />
+      <path d="M 5.43 12.15 c 0.33 -1.91 1.41 -2.9 2.57 -2.9 s 2.24 1 2.57 2.91" />
+    </Svg>
+  )
+}
+
+export function IconReplacePicture(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="2.87" y="6.03" width="7.11" height="6.32" rx="0.63" />
+      <circle cx="4.92" cy="8" r="0.71" />
+      <path d="M 3.26 11.79 l 2.13 -2.13 1.5 1.5 1.11 -1.11 1.42 1.42" />
+      <path d="M 9.19 3.73 h 3.63 m 0 0 -1.34 -1.26 m 1.34 1.26 -1.34 1.26" />
+    </Svg>
+  )
+}
 export function IconComments(props: IconProps) {
   return (
     <Svg {...props}>

@@ -46,7 +46,7 @@ import {
 } from '../../../../apps/sheets/src/main/xlsx-sidecar-client'
 import { planExternalLinkBreak } from '@onedesk/xlsx-gateway/gateway/xlsx-external-links'
 
-import { XlsxSidecarClient } from '../../../../apps/sheets/src/main/xlsx-sidecar-client'import { CliError, EXIT } from '../result'
+import { CliError, EXIT } from '../result'
 import { sheetNotFoundHints } from '../suggest'
 import { xlsxSidecarPath } from '../resources'
 

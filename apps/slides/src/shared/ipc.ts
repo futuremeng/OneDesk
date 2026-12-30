@@ -38,7 +38,7 @@ import type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  OneDeskAccountStatus,
 } from '@onedesk/ai-provider'
 
 import type {
@@ -90,7 +90,7 @@ export type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  OneDeskAccountStatus,
 } from '@onedesk/ai-provider'
 export { AI_PROVIDERS } from '@onedesk/ai-provider/browser'
 export type { AgentToolCall, AgentToolDef } from '@onedesk/agent-core'
@@ -3073,7 +3073,7 @@ export interface SlidesApi {
   aiStream: (request: AiStreamRequest) => Promise<void>
   aiStreamCancel: (requestId: string) => Promise<void>
   /** OneDesk account status (onedesk login state); with withEmail also fetches the email (needs a network request, slower) */
-  aiOneDeskStatus: (withEmail?: boolean) => Promise<GenSparkAccountStatus>
+  aiOneDeskStatus: (withEmail?: boolean) => Promise<OneDeskAccountStatus>
   /** Open the browser to log into OneDesk (fire-and-forget; aiOneDeskStatus turns logged-in once done) */
   aiOneDeskLogin: () => Promise<void>
   /** A browser-approved OneDesk login landed (whichever surface started it) */

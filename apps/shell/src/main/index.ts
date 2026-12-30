@@ -75,8 +75,7 @@ import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
 import menuWhiteboardIcon1x from './assets/menu-whiteboard.png?asset'
 import menuWhiteboardIcon2x from './assets/menu-whiteboard@2x.png?asset'
 import { createI18n, htmlLang, isLang, normalizeLang, setUiLang, type Lang } from '@onedesk/i18n'
-
-import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@onedesk/i18n'import {
+import {
   EXCLUDED_FOLDERS_KEY,
   isUnderExcludedFolder,
   normalizeExcludedFolders,
@@ -169,17 +168,12 @@ import {
   generateImageTool,
   onedeskLogout,
   onedeskLoginInfo,
-  loadGenofficeAuth,
-  setGenofficeLoginSuccessListener,
-  setOneDeskProxyUrl,
-  startGenofficeLogin,
-  watchOneDeskApiKey,
-} from '@onedesk/ai-search'
-
   loadOneDeskAuth,
   setOneDeskLoginSuccessListener,
+  setOneDeskProxyUrl,
   startOneDeskLogin,
   watchOneDeskCliApiKey,
+} from '@onedesk/ai-search'
 import {
   buildDocsMenu,
   configureDocsRuntime,
@@ -856,73 +850,6 @@ function currentAiPanelPrefs(): AiPanelPrefs {
     replyStyle: saved.aiPanelReplyStyle,
   })
   return cachedAiPanelPrefs
-}
-
-// ---- anonymous usage analytics (see src/main/analytics.ts) ----
-// Stays a no-op until initAnalytics() runs at startup; keyless builds
-// (source/forks) keep the no-op forever, so every track() call is safe.
-
-let analytics: Analytics = { active: false, track: () => {} }
-
-let cachedAnalyticsEnabled: boolean | null = null
-
-function analyticsEnabled(): boolean {
-  cachedAnalyticsEnabled ??= analyticsEnabledFrom(readAppSettings(APP_SETTINGS_PATH()))
-  return cachedAnalyticsEnabled
-}
-
-function resolveAnalyticsKeys(): AnalyticsKeys | null {
-  // Only packaged extraMetadata is authoritative. Source/dev runs never read
-  // runtime credentials and therefore remain a strict no-op.
-  if (!app.isPackaged) return null
-  try {
-    return extractPackagedAnalyticsKeys(
-      JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')),
-      app.isPackaged,
-    )
-  } catch {
-    return null
-  }
-}
-
-function persistAnalyticsPreference(enabled: boolean): boolean {
-  const previous = cachedAnalyticsEnabled
-  // Change the in-memory gate before touching disk. The synchronous atomic
-  // write prevents another event from being handled in between.
-  cachedAnalyticsEnabled = enabled
-  try {
-    writeAppSettings(APP_SETTINGS_PATH(), { [ANALYTICS_ENABLED_KEY]: enabled })
-    return true
-  } catch (error) {
-    cachedAnalyticsEnabled = previous
-    throw error
-  }
-}
-
-function initAnalytics(): void {
-  try {
-    let clientState: ReturnType<typeof ensureAnalyticsClientState> | null = null
-    const getClientState = () => (clientState ??= ensureAnalyticsClientState(APP_SETTINGS_PATH()))
-    analytics = createAnalytics({
-      keys: resolveAnalyticsKeys(),
-      getClientId: () => getClientState().clientId,
-      isEnabled: analyticsEnabled,
-      shouldTrackFirstLaunch: () => getClientState().firstLaunchPending,
-      onFirstLaunchSent: () => markAnalyticsFirstLaunchSent(APP_SETTINGS_PATH()),
-      // Country-only approximation from OS regional settings. This avoids an
-      // IP lookup while populating GA4's built-in Country dimension.
-      getCountryCode: () => app.getLocaleCountryCode(),
-      // evaluated per event: ui_lang follows live language switches
-      baseParams: () => ({
-        app_version: app.getVersion(),
-        platform: process.platform,
-        os_version: process.getSystemVersion(),
-        ui_lang: currentLang(),
-      }),
-    })
-  } catch {
-    // analytics must never block startup
-  }
 }
 
 function voiceControlEnabled(): boolean {
@@ -5259,15 +5186,7 @@ function openDocumentPath(
   background = false,
   deferReveal = false,
 ): boolean {
-  const opened = routeDocumentPath(filePath, placement, background, deferReveal)
-  if (opened) {
-    recordStarPromptDocOpen()
-    // extension only — never the file name or path
-    analytics.track('file_open', { ext: extname(filePath).slice(1).toLowerCase() })
-  }
-
-function openDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
-  const opened = routeDocumentPath(filePath, placement)  return opened
+  return routeDocumentPath(filePath, placement, background, deferReveal)
 }
 
 /**
@@ -8459,8 +8378,6 @@ app.whenReady().then(async () => {
       process.env,
     ),
   )
-  analytics.track('app_launch')
-  if (voiceControlEnabled()) analytics.track('voice_control_on')
   startSheetsCaptureServer()
   // Register the docs renderer bridge listeners before the MCP server can take
   // a visible-editing request.
@@ -8621,9 +8538,7 @@ app.whenReady().then(async () => {
       })[kind](),
     enabled: voiceControlEnabled,
     setEnabled: (on) => {
-      const turnedOn = on && !voiceControlEnabled()
       writeAppSetting(APP_SETTINGS_PATH(), 'voiceControlEnabled', on)
-      if (turnedOn) analytics.track('voice_control_on')
     },
   })
   // deferred to ready: labels need currentLang(), which reads app.getLocale()

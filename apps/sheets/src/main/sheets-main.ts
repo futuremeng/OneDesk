@@ -5794,8 +5794,7 @@ async function prepareWorkbookForOpen(
       ? join(app.getPath('temp'), 'onedesk-imports')
       : await getSessionSnapshotDirectory()
   const directory = join(importRoot, randomUUID())
-
-  const directory = join(app.getPath('temp'), 'onedesk-imports', randomUUID())  await mkdir(directory, { recursive: true })
+  await mkdir(directory, { recursive: true })
   const openPath = join(directory, `${stem}.xlsx`)
   let emptyCsv = false
   try {
@@ -6049,7 +6048,8 @@ export function startSheetsStandalone(): void {
     installRendererProtocol({ sheets: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.ONEDESK_LANG ?? app.getLocale()))
 
-    app.setAccessibilitySupportEnabled(true)    installApplicationMenu()
+    app.setAccessibilitySupportEnabled(true)
+    installApplicationMenu()
     startCaptureServer()
     return createSheetsWindow()
   })

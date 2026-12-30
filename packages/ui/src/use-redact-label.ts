@@ -7,7 +7,6 @@ import {
 } from '@onedesk/agent-core/redact-core'
 import { useImeEnterGuard } from './ime-enter'
 
-import { MAX_LABEL_LENGTH, placeholderSource, sanitizeLabel } from '@onedesk/agent-core/redact-core'
 /**
  * The label field of a "hide from the model" dialog.
  *

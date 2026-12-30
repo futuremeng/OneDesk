@@ -11,9 +11,8 @@ import {
   aiReplyStyleSuffix,
   ReplyStylePicker,
 } from '@onedesk/ui'
-import React, { useEffect, useRef, useState } from 'react'
-
-import React, { useEffect, useRef, useState, useCallback } from 'react'import {
+import React, { useEffect, useRef, useState, useCallback } from 'react'
+import {
   AgentLoop,
   composeSkills,
   withAttachedSkills,
@@ -56,8 +55,7 @@ import {
 } from '@onedesk/pipelines/slides/prompts'
 import { parseDeckStyle } from '@onedesk/pipelines/slides/deck-style'
 import { generatePage, pagePromptVariant, pageRequestsWithCap } from './page-generate'
-
-import { generatePage, pagePromptVariant } from './page-generate'import { createPageDraftBoard, createPageDraftFeed, type PageDraft } from './page-draft'
+import { createPageDraftBoard, createPageDraftFeed, type PageDraft } from './page-draft'
 import {
   buildFontMenu,
   withNamedFamilies,

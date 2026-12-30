@@ -1068,8 +1068,8 @@ import { StylesPane, type StylesPaneHandle } from './components/StylesPane'
 import { StyleOrganizerDialog } from './components/StyleOrganizerDialog'
 import { unstyleDocument } from './editor/style-delete'
 
-import { StylesPane } from './components/StylesPane'
-import { CollateView } from './components/CollateView'import { useStoredFlag } from './stored-flag'
+import { CollateView } from './components/CollateView'
+import { useStoredFlag } from './stored-flag'
 import { Ruler, rulerDims } from './components/Ruler'
 import { RulerBar, RULER_BAR_UNIT } from './components/RulerBar'
 import { VerticalRuler, VRULER_BAR_WIDTH } from './components/VerticalRuler'
@@ -6589,9 +6589,7 @@ export function App() {
     const liveFactor = () =>
       canvasZoomOf(scroller.querySelector<HTMLElement>('.doc-zoom'), zoomLiveRef.current / 100)
     let factor = liveFactor()
-
-    // view zoom before the viewport-dependent reads (locate).
-    let factor = zoom / 100    const mTopPx = canvasTop
+    const mTopPx = canvasTop
     // shared paper = the widest section's page; narrower pages are centered on it
     const paperWPx = paperWidthPx(sections, sections[0]?.settings ?? section)
     const pageLeftOf = (set: SectionSettings) => pageLeftPx(set, paperWPx)
@@ -9457,11 +9455,6 @@ export function App() {
       setCollateRedline(null)
       setCollateView(true)
       return
-    localStorage.setItem(AI_REWRITE_ACK_KEY, '1')
-    setShowAi(true)
-    setAiPreset({ text: t('ribbonEditorPrompt'), nonce: Date.now(), autoRun: true })
-  }, [setShowAi])
-
     }
     try {
       // collate in place: diff the snapshot against the live doc right here — no
@@ -9494,6 +9487,7 @@ export function App() {
       setCollateView(true)
     } catch (err) {
       ctx.setStatus(t('appCompareFailed', { error: String(err) }))
+    }
     // t is deliberately not a dep (not referentially stable per project rule)
   }, [])
   const runProofreadPassFrom = useCallback(
@@ -11673,8 +11667,7 @@ export function App() {
           return { percent: Math.round(next), changed: Math.abs(next - zoom) > 0.5 }
         },
       })
-
-      handleDocsControl(req, editor, doc !== null)  })
+  })
 
   useEffect(() => (editor ? installSelectionBar(editor) : undefined), [editor])
 
@@ -13776,11 +13769,10 @@ export function App() {
         documentListPresets={documentLists}
         recentListPresets={recentLists}
         showAi={aiShown}
-
-        showAi={showAi}
         aiProofBusy={proofreadUi.phase === 'running'}
         proofreadPro={proofreadPro}
-        collateReady={collateReady}        section={sections[activeSection]?.settings ?? section}
+        collateReady={collateReady}
+        section={sections[activeSection]?.settings ?? section}
         tableGridlines={tableGridlines}
         activeSection={sections.length > 1 ? activeSection : null}
         mirrorMargins={mirrorMargins}
@@ -13898,12 +13890,9 @@ export function App() {
               revisionTypeKeys={aiRevisionTypeKeys}
               activeReviewIndex={activeAllReviewIndex}
               onRevisionSelect={(rev) => showRevision(rev, true)}
-              onRevisionRanges={(action, revs) => {
-                if (!isProtected && !trackChangesForced) handleRevisionRanges(action, revs)
-
-              onRevisionSelect={showRevision}
               onRevisionRange={(action, rev, pair) => {
-                if (!isProtected && !trackChangesForced) handleRevisionRange(action, rev, pair)              }}
+                if (!isProtected && !trackChangesForced) handleRevisionRange(action, rev, pair)
+              }}
             />
           </div>
         )}

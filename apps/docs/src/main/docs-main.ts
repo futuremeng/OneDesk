@@ -110,8 +110,7 @@ import {
   sniffDocContent,
   unpackMhtml,
 } from '../../../../packages/doc2docx/src'
-
-import { convertLegacyDocToDocx } from '../../../../packages/doc2docx/src'import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
+import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
 import { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
 import { convertOdtToDocx } from '../../../../packages/odf2ooxml/src'
 import { convertHwpToDocx } from '../../../../packages/hwp2docx/src'
@@ -9155,42 +9154,7 @@ export function registerDocsIpc(): void {
     }
     // the BOM outranks a stale <meta charset> left in the decoded markup
     return htmlToDocxBytes(`\ufeff${html}`, { naturalTableWidth: true })
-
-    const workDir = await mkdtemp(join(tmpdir(), 'onedesk-altchunk-'))
-    let driver: ElectronBrowserDriver | null = null
-    try {
-      const htmlPath = join(workDir, 'chunk.html')
-      // the BOM outranks a stale <meta charset> left in the decoded markup
-      await writeFile(htmlPath, `\ufeff${html}`, 'utf8')
-      driver = await ElectronBrowserDriver.create(ALT_CHUNK_VIEWPORT)
-      // The markup is an unsanitised AI artifact: a script that never yields
-      // would otherwise keep executeJavaScript pending forever, and the
-      // finally below would never run (the hidden window and workDir leak for
-      // good). Race a watchdog and destroy the window on timeout, matching
-      // the slides export guard.
-      const conversion = convertHtmlToDocx({ url: pathToFileURL(htmlPath).href }, driver, {
-        naturalTableWidth: true,
-      }).then(({ docx }) => docx)
-      let watchdog: ReturnType<typeof setTimeout> | undefined
-      const docx = await Promise.race([
-        conversion,
-        new Promise<null>((resolve) => {
-          watchdog = setTimeout(() => {
-            if (driver && !driver.isWindowDestroyed()) driver.destroyNow()
-            driver = null
-            console.warn('[docs] altChunk conversion timed out; window destroyed')
-            resolve(null)
-          }, ALT_CHUNK_TIMEOUT_MS)
-        }),
-      ]).finally(() => clearTimeout(watchdog))
-      return docx
-    } catch (err) {
-      console.warn('[docs] altChunk conversion failed:', err)
-      return null
-    } finally {
-      await driver?.close()
-      await rm(workDir, { recursive: true, force: true }).catch(() => {})
-    }  })
+  })
 
   // Review > Protect > Encrypt with Password: set/clear the open password.
   // Takes effect on the next save (docs:save / save-as / save-new all consult the store).
@@ -11434,10 +11398,8 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
     dropDocWriter(webContentsId)
     // release any close-guard waiter still keyed on the gone webContents
     closeState.answer(webContentsId, { dirty: false, autoSave: false })
-
-    closeCheckWaiters.get(webContentsId)?.({ dirty: false, autoSave: false })
-    closeCheckWaiters.delete(webContentsId)
-    docsDirtyByWc.delete(webContentsId)    closeSaveWaiters.get(webContentsId)?.(false)
+    docsDirtyByWc.delete(webContentsId)
+    closeSaveWaiters.get(webContentsId)?.(false)
     closeSaveWaiters.delete(webContentsId)
     if (mainWindow === win) {
       mainWindow = BrowserWindow.getAllWindows().find((w) => w !== win) ?? null

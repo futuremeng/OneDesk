@@ -4,7 +4,7 @@ import type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  OneDeskAccountStatus,
 } from '@onedesk/ai-provider'
 import type { ExportImageMime } from './export-image-mime'
 
@@ -573,7 +573,7 @@ export interface MarkdownApi {
   /** the body of one installed skill, by name — the main process resolves the path */
   skillText(name: string): Promise<string>
   /** OneDesk login state (shell-registered ai:onedesk-status) — gates generate_image with the cloud-tools toggle */
-  aiOneDeskStatus(): Promise<GenSparkAccountStatus>
+  aiOneDeskStatus(): Promise<OneDeskAccountStatus>
   aiStream(request: AiStreamRequest): Promise<void>
   aiStreamCancel(requestId: string): Promise<void>
   onAiStream(handler: (chunk: AiStreamChunk) => void): () => void

@@ -26,9 +26,8 @@ import { PreviewFrame, type PreviewFrameHandle } from './preview/PreviewFrame'
 import { instrumentForPreview } from './preview/instrument'
 import type { ComputedSnapshot, ElementRect, FromInspector } from './preview/inspector-protocol'
 import inspectorSource from './preview/inspector.js?raw'
-import { AiPanel, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'
-
-import { AiPanel, OneDeskMark, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'import { AiAskPopover, type AnchorRect, type AskMode } from './components/AiAskPopover'
+import { AiPanel, OneDeskMark, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'
+import { AiAskPopover, type AnchorRect, type AskMode } from './components/AiAskPopover'
 import {
   EDIT_QUEUE_MAX,
   buildSelectionInstruction,
@@ -54,8 +53,7 @@ import {
   type ViewReply,
   type ViewRequest,
 } from '@onedesk/ui/view-control'
-
-import { CropDialog, CutoutDialog, type ImageDialogLabels } from '@onedesk/ui'import { FloatToolbar } from './components/FloatToolbar'
+import { FloatToolbar } from './components/FloatToolbar'
 import { Fl } from './components/icons'
 import { RedactDialog } from './components/RedactDialog'
 import { isModalOpen, keepInputInModal, modalHoldsShortcut } from './modal-open'
@@ -163,7 +161,7 @@ export default function App() {
   const [historyState, setHistoryState] = useState({ undo: false, redo: false })
   const [aiOpen, setAiOpen] = useState(() => aiPanelInitiallyOpen('htmlapp.showAi'))
   // the sidebar switch still closes the panel when it turns off; collapsed, it leaves no rail either way
-  useAiSidebarEnabled(setAiOpen)
+  const aiSidebarEnabled = useAiSidebarEnabled(setAiOpen)
   const [aiPreset, setAiPreset] = useState<AiPreset | null>(null)
   const [editQueue, setEditQueue] = useState<EditQueueItem[]>([])
   const [askMode, setAskMode] = useState<AskMode | null>(null)
@@ -1932,8 +1930,6 @@ export default function App() {
       <div className="app-main">
         {/* collapsed, the panel leaves no rail (as in Docs): the ribbon's
             OneDesk AI button brings it back */}
-        <div className={`ai-dock${aiOpen ? '' : ' collapsed ai-dock-off'}`}>
-
         <div
           className={`ai-dock${aiOpen ? '' : ' collapsed'}${
             !aiSidebarEnabled && !aiOpen ? ' ai-dock-off' : ''

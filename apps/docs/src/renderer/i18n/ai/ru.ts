@@ -12,10 +12,7 @@ export const ru = {
   aiOneDeskLoginOk: 'Выполнен вход в OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterSummarize: 'Кратко изложи ключевые пункты этого документа',
-  aiStarterPolishAll: 'Отшлифуй весь документ, сделав тон более профессиональным',
-  aiStarterContinue: 'Продолжи текст с того места, где он обрывается',
-  aiStarterFillTemplate: 'Найди и заполни местозаполнители в документе',  aiOpenAssistant: 'Открыть ИИ-помощника',
+  aiOpenAssistant: 'Открыть ИИ-помощника',
   aiSummarizeBtn: 'ИИ-резюме',
   aiSummarizePrompt: 'Кратко изложите основное содержание и ключевые моменты этого документа',
   aiPolishBtn: 'ИИ-редактура',
@@ -154,7 +151,8 @@ export const ru = {
   aiRevTypeNumeral: 'Числа',
   aiRevTypeQuantityUnit: 'Единицы измерения',
   aiRevTypeSerialNo: 'Нумерация',
-  aiRevTypeOther: 'Прочее',  aiTurnLimit:
+  aiRevTypeOther: 'Прочее',
+  aiTurnLimit:
     '(Достигнут лимит вызовов инструментов для этого запроса; ответ выше основан на уже выполненных шагах и может быть неполным.)',
   aiStopped: '(Остановлено)',
   aiNoReply: 'ИИ не вернул содержимое.',

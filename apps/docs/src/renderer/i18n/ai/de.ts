@@ -12,10 +12,7 @@ export const de = {
   aiOneDeskLoginOk: 'Bei OneDesk angemeldet',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterSummarize: 'Fasse die Kernpunkte dieses Dokuments zusammen',
-  aiStarterPolishAll: 'Das ganze Dokument für einen professionelleren Ton überarbeiten',
-  aiStarterContinue: 'Dort weiterschreiben, wo das Dokument aufhört',
-  aiStarterFillTemplate: 'Platzhalter im Dokument finden und ausfüllen',  aiOpenAssistant: 'KI-Assistenten öffnen',
+  aiOpenAssistant: 'KI-Assistenten öffnen',
   aiSummarizeBtn: 'KI-Zusammenfassung',
   aiSummarizePrompt: 'Fasse den Hauptinhalt und die Kernpunkte dieses Dokuments zusammen',
   aiPolishBtn: 'KI-Feinschliff',
@@ -157,7 +154,8 @@ export const de = {
   aiRevTypeNumeral: 'Zahlen',
   aiRevTypeQuantityUnit: 'Einheiten',
   aiRevTypeSerialNo: 'Nummerierung',
-  aiRevTypeOther: 'Sonstiges',  aiTurnLimit:
+  aiRevTypeOther: 'Sonstiges',
+  aiTurnLimit:
     '(Limit für Toolaufrufe in dieser Anfrage erreicht; die obige Antwort basiert auf den bisher abgeschlossenen Schritten und ist möglicherweise unvollständig.)',
   aiStopped: '(Gestoppt)',
   aiNoReply: 'Die KI hat keinen Inhalt zurückgegeben.',

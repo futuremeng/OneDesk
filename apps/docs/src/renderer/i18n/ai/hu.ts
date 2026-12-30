@@ -9,17 +9,10 @@ export const hu = {
   aiStarterPolishAll: 'Tedd professzionálisabbá a hangnemet',
   aiStarterContinue: 'Folytasd az írást a végétől',
   aiStarterFillTemplate: 'Töltsd ki a helyőrzőket',
-  aiOneDeskLoginBtn: 'Bejelentkezés a Gensparkba',
-  aiOneDeskLoginOk: 'Bejelentkezve a Gensparkba',
-  aiPanelTitle: 'OneDesk',
-
-  aiStarterSummarize: 'Foglald össze a dokumentum legfontosabb pontjait',
-  aiStarterPolishAll:
-    'Csiszold át a teljes dokumentumot, hogy professzionálisabb hangvételű legyen',
-  aiStarterContinue: 'Folytasd az írást ott, ahol a dokumentum abbahagyta',
-  aiStarterFillTemplate: 'Keresd meg és töltsd ki a dokumentum helyőrzőit',
   aiOneDeskLoginBtn: 'Bejelentkezés a OneDeskba',
-  aiOneDeskLoginOk: 'Bejelentkezve a OneDeskba',  aiOpenAssistant: 'AI-asszisztens megnyitása',
+  aiOneDeskLoginOk: 'Bejelentkezve a OneDeskba',
+  aiPanelTitle: 'OneDesk',
+  aiOpenAssistant: 'AI-asszisztens megnyitása',
   aiSummarizeBtn: 'AI-összefoglalás',
   aiSummarizePrompt: 'Foglald össze a dokumentum fő tartalmát és legfontosabb pontjait',
   aiPolishBtn: 'AI-csiszolás',
@@ -160,7 +153,8 @@ export const hu = {
   aiRevTypeNumeral: 'Számok',
   aiRevTypeQuantityUnit: 'Mértékegységek',
   aiRevTypeSerialNo: 'Sorszámozás',
-  aiRevTypeOther: 'Egyéb',  aiTurnLimit:
+  aiRevTypeOther: 'Egyéb',
+  aiTurnLimit:
     'A feladat szünetelt, mielőtt minden lépés befejeződött volna. A befejezett módosítások megmaradtak; a hátralévő munka befejezéséhez válaszd a Folytatás lehetőséget.',
   aiStopped: '(Leállítva)',
   aiNoReply: 'Az AI nem adott vissza tartalmat.',

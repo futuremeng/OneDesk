@@ -12,10 +12,7 @@ export const nl = {
   aiOneDeskLoginOk: 'Aangemeld bij OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterSummarize: 'Vat de kernpunten van dit document samen',
-  aiStarterPolishAll: 'Werk het hele document bij naar een professionelere toon',
-  aiStarterContinue: 'Schrijf verder waar het document ophoudt',
-  aiStarterFillTemplate: 'Zoek en vul de tijdelijke aanduidingen in het document in',  aiOpenAssistant: 'AI-assistent openen',
+  aiOpenAssistant: 'AI-assistent openen',
   aiSummarizeBtn: 'AI-samenvatting',
   aiSummarizePrompt: 'Vat de hoofdinhoud en kernpunten van dit document samen',
   aiPolishBtn: 'AI-polijsten',
@@ -155,7 +152,8 @@ export const nl = {
   aiRevTypeNumeral: 'Getallen',
   aiRevTypeQuantityUnit: 'Eenheden',
   aiRevTypeSerialNo: 'Nummering',
-  aiRevTypeOther: 'Overig',  aiTurnLimit:
+  aiRevTypeOther: 'Overig',
+  aiTurnLimit:
     '(Limiet voor toolaanroepen voor dit verzoek bereikt; het antwoord hierboven is gebaseerd op de tot nu toe voltooide stappen en is mogelijk onvolledig.)',
   aiStopped: '(Gestopt)',
   aiNoReply: 'De AI heeft geen inhoud teruggegeven.',

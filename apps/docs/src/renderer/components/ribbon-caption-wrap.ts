@@ -53,20 +53,6 @@ export function wrapBigCaptions(root: HTMLElement, captions = BIG_CAPTION): void
     let next = ''
     if (words.length >= 2 && !keepsOneLine(text)) {
       if (!laidOut) continue
-      const font = getComputedStyle(caption).font
-      const key = `${font}|${words.join(' ')}`
-      let width = widths.get(key)
-      if (width === undefined) {
-        pen ??= document.createElement('canvas').getContext('2d')
-        if (!pen) return
-        pen.font = font
-        const measure = (text: string) => pen!.measureText(text).width
-        const wrap = captionWrapWidth(words.map(measure), measure(' '), ONE_LINE_CAP)
-        width = wrap === null ? 0 : Math.ceil(wrap) + 1
-        widths.set(key, width)
-      }
-      if (width > 0) next = `${width}px`
-
       const style = getComputedStyle(caption)
       if (style.whiteSpace === 'nowrap') {
         // this layout keeps the caption on one line by design — a wide stack
@@ -83,11 +69,14 @@ export function wrapBigCaptions(root: HTMLElement, captions = BIG_CAPTION): void
           if (!pen) return
           pen.font = font
           const measure = (text: string) => pen!.measureText(text).width
-          width = Math.ceil(twoLineWidth(words.map(measure), measure(' '))) + 1
+          const wrap = captionWrapWidth(words.map(measure), measure(' '), ONE_LINE_CAP)
+          width = wrap === null ? 0 : Math.ceil(wrap) + 1
           widths.set(key, width)
         }
-        next = `${width}px`    }
-    // this runs on every render: write only a change, so a settled ribbon is not laid out again
+        if (width > 0) next = `${width}px`
+      }
+    }
+    // this runs on every render    // this runs on every render: write only a change, so a settled ribbon is not laid out again
     if (caption.style.maxWidth !== next) caption.style.maxWidth = next
   }
 }

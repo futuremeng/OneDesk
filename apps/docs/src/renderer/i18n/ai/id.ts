@@ -12,10 +12,7 @@ export const id = {
   aiOneDeskLoginOk: 'Berhasil masuk ke OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterSummarize: 'Rangkum poin-poin utama dokumen ini',
-  aiStarterPolishAll: 'Perhalus seluruh dokumen agar nadanya lebih profesional',
-  aiStarterContinue: 'Lanjutkan menulis dari bagian akhir dokumen',
-  aiStarterFillTemplate: 'Temukan dan isi placeholder di dokumen ini',  aiOpenAssistant: 'Buka asisten AI',
+  aiOpenAssistant: 'Buka asisten AI',
   aiSummarizeBtn: 'Ringkasan AI',
   aiSummarizePrompt: 'Ringkas isi utama dan poin-poin penting dokumen ini',
   aiPolishBtn: 'Poles AI',
@@ -154,7 +151,8 @@ export const id = {
   aiRevTypeNumeral: 'Angka',
   aiRevTypeQuantityUnit: 'Satuan',
   aiRevTypeSerialNo: 'Penomoran',
-  aiRevTypeOther: 'Lainnya',  aiTurnLimit:
+  aiRevTypeOther: 'Lainnya',
+  aiTurnLimit:
     '(Batas putaran pemanggilan alat untuk permintaan ini tercapai; jawaban di atas berdasarkan langkah yang telah selesai dan mungkin tidak lengkap.)',
   aiStopped: '(Dihentikan)',
   aiNoReply: 'AI tidak mengembalikan konten.',

@@ -12,9 +12,7 @@ export const vi = {
   aiOneDeskLoginOk: 'Đã đăng nhập OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterPolishAll: 'Trau chuốt toàn bộ tài liệu để có giọng văn chuyên nghiệp hơn',
-  aiStarterContinue: 'Viết tiếp từ nội dung hiện tại của tài liệu',
-  aiStarterFillTemplate: 'Tìm và điền vào các vị trí giữ chỗ trong tài liệu này',  aiOpenAssistant: 'Mở trợ lý AI',
+  aiOpenAssistant: 'Mở trợ lý AI',
   aiSummarizeBtn: 'AI Tóm tắt',
   aiSummarizePrompt: 'Tóm tắt nội dung chính và các ý quan trọng của tài liệu này',
   aiPolishBtn: 'AI Trau chuốt',
@@ -152,7 +150,8 @@ export const vi = {
   aiRevTypeNumeral: 'Số',
   aiRevTypeQuantityUnit: 'Đơn vị',
   aiRevTypeSerialNo: 'Số thứ tự',
-  aiRevTypeOther: 'Khác',  aiTurnLimit:
+  aiRevTypeOther: 'Khác',
+  aiTurnLimit:
     'Tác vụ này đã tạm dừng trước khi hoàn tất tất cả các bước. Các chỉnh sửa đã hoàn thành được giữ nguyên; chọn Tiếp tục để hoàn thành công việc còn lại.',
   aiStopped: '(Đã dừng)',
   aiNoReply: 'AI không trả về nội dung nào.',

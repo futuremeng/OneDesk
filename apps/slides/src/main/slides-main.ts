@@ -87,8 +87,7 @@ import { animSchemeColors, parProgram, presetProgram } from '@onedesk/pptx-engin
 import { animBuildOf, animTextStyles, animTextVariants } from './anim-text'
 import type { SlideAnimation } from '@onedesk/pptx-engine'
 import { animRefs, diagramPartOf } from './anim-targets'
-
-import { animRefs } from './anim-targets'import {
+import {
   buildPagePptx,
   draftPageSpecJson,
   withPicturePlaces,

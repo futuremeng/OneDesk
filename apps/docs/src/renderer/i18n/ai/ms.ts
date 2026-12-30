@@ -12,10 +12,7 @@ export const ms = {
   aiOneDeskLoginOk: 'Berjaya log masuk ke OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterSummarize: 'Ringkaskan perkara utama dokumen ini',
-  aiStarterPolishAll: 'Perhalusi keseluruhan dokumen dengan nada lebih profesional',
-  aiStarterContinue: 'Teruskan menulis dari bahagian akhir dokumen',
-  aiStarterFillTemplate: 'Cari dan isi ruang letak dalam dokumen ini',  aiOpenAssistant: 'Buka pembantu AI',
+  aiOpenAssistant: 'Buka pembantu AI',
   aiSummarizeBtn: 'Ringkasan AI',
   aiSummarizePrompt: 'Ringkaskan kandungan utama dan perkara penting dokumen ini',
   aiPolishBtn: 'Gilap AI',
@@ -154,7 +151,8 @@ export const ms = {
   aiRevTypeNumeral: 'Nombor',
   aiRevTypeQuantityUnit: 'Unit',
   aiRevTypeSerialNo: 'Penomboran',
-  aiRevTypeOther: 'Lain-lain',  aiTurnLimit:
+  aiRevTypeOther: 'Lain-lain',
+  aiTurnLimit:
     '(Had pusingan panggilan alat untuk permintaan ini telah dicapai; jawapan di atas berdasarkan langkah yang telah selesai dan mungkin tidak lengkap.)',
   aiStopped: '(Dihentikan)',
   aiNoReply: 'AI tidak memulangkan sebarang kandungan.',

@@ -12,10 +12,7 @@ export const es = {
   aiOneDeskLoginOk: 'Sesión iniciada en OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterSummarize: 'Resume los puntos clave de este documento',
-  aiStarterPolishAll: 'Pulir todo el documento para un tono más profesional',
-  aiStarterContinue: 'Continúa escribiendo desde donde termina el documento',
-  aiStarterFillTemplate: 'Encuentra y completa los marcadores de posición del documento',  aiOpenAssistant: 'Abrir el asistente de IA',
+  aiOpenAssistant: 'Abrir el asistente de IA',
   aiSummarizeBtn: 'Resumen IA',
   aiSummarizePrompt: 'Resume el contenido principal y los puntos clave de este documento',
   aiPolishBtn: 'Pulido IA',
@@ -155,7 +152,8 @@ export const es = {
   aiRevTypeNumeral: 'Números',
   aiRevTypeQuantityUnit: 'Unidades',
   aiRevTypeSerialNo: 'Numeración',
-  aiRevTypeOther: 'Otros',  aiTurnLimit:
+  aiRevTypeOther: 'Otros',
+  aiTurnLimit:
     '(Se alcanzó el límite de llamadas a herramientas de esta solicitud; la respuesta anterior refleja los pasos completados hasta ahora y puede estar incompleta.)',
   aiStopped: '(Detenido)',
   aiNoReply: 'La IA no devolvió contenido.',

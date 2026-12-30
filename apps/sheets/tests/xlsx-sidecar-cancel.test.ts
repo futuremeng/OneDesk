@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 class FakeSidecarProcess extends EventEmitter {
   // Observe the order of writes directly. A single PassThrough.read() can
   // return just the first of several writes in the same tick on Node 26.
-  readonly stdin = Object.assign(new EventEmitter(), { write: vi.fn<(line: string) => void>() })
+  readonly stdin = new PassThrough()
   readonly stdout = new PassThrough()
   readonly stderr = new PassThrough()
   readonly killed = false
@@ -14,12 +14,6 @@ class FakeSidecarProcess extends EventEmitter {
 }
 
 function writtenRequests(fake: FakeSidecarProcess): Record<string, unknown>[] {
-  const requests = fake.stdin.write.mock.calls.map(
-    ([line]) => JSON.parse(line) as Record<string, unknown>,
-  )
-  fake.stdin.write.mockClear()
-  return requests
-
   // Node >= 26 returns one chunk per read(); drain the buffer on every version
   let raw = ''
   for (let chunk = fake.stdin.read(); chunk; chunk = fake.stdin.read())
@@ -28,7 +22,8 @@ function writtenRequests(fake: FakeSidecarProcess): Record<string, unknown>[] {
   return raw
     .split('\n')
     .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as Record<string, unknown>)}
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+}
 
 const spawnMock = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ spawn: spawnMock }))

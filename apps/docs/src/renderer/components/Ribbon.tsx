@@ -165,7 +165,6 @@ import {
 } from './ribbon-tabs'
 import { ZoteroTab } from './ribbon-zotero-tab'
 import type { CommentsMode } from './comments-mode'
-import { IconCaret, IconComments } from './icons'
 import { FL_STACK, FluentIcon } from './fluent-icon'
 import { WordIcon, type WordIconName } from './word-icons'
 import { cellAlignGlyph } from './word-icons-table'
@@ -256,7 +255,9 @@ import {
   IconStylesPane,
   IconSelectAll,
   IconComments,
-} from './icons'interface RibbonProps {
+} from './icons'
+
+interface RibbonProps {
   /** App keyboard shortcuts reuse ribbon closures through here (font-size stepping keeps its coalescing) */
   actionsRef?: React.MutableRefObject<{
     stepFontSize?: (dir: 1 | -1) => void

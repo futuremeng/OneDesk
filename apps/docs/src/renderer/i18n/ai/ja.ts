@@ -12,7 +12,7 @@ export const ja = {
   aiOneDeskLoginOk: 'OneDesk にサインインしました',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterFillTemplate: '文書内のプレースホルダーを見つけて埋めて',  aiOpenAssistant: 'AI アシスタントを開く',
+  aiOpenAssistant: 'AI アシスタントを開く',
   aiSummarizeBtn: 'AI 要約',
   aiSummarizePrompt: 'この文書の主な内容と要点を要約してください',
   aiPolishBtn: 'AI 推敲',
@@ -149,7 +149,8 @@ export const ja = {
   aiRevTypeNumeral: '数字の用法',
   aiRevTypeQuantityUnit: '量と単位',
   aiRevTypeSerialNo: '番号',
-  aiRevTypeOther: 'その他',  aiTurnLimit:
+  aiRevTypeOther: 'その他',
+  aiTurnLimit:
     '（1 回のリクエストのツール呼び出し上限に達したため、ここまでに完了した内容に基づく回答です。不完全な場合があります。）',
   aiStopped: '(停止しました)',
   aiNoReply: 'AI から回答がありませんでした。',

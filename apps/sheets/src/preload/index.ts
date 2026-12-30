@@ -6,7 +6,7 @@ import type {
   AiChatResponse,
   AiSettings,
   AiStreamChunk,
-  GenSparkAccountStatus,
+  OneDeskAccountStatus,
 } from '@onedesk/ai-provider'
 import type { ProjectApi } from '@onedesk/project-store'
 import { ENCRYPTED_OPEN_FAILURES } from '../shared/encrypted-open'
@@ -799,7 +799,7 @@ const desktopApi: DesktopApi = {
     if (!isRecord(result) || typeof result.loggedIn !== 'boolean') {
       throw new Error('Invalid OneDesk account status response.')
     }
-    return result as unknown as GenSparkAccountStatus
+    return result as unknown as OneDeskAccountStatus
   },
   async aiOneDeskLogin() {
     await ipcRenderer.invoke(IPC_CHANNELS.aiOneDeskLogin)

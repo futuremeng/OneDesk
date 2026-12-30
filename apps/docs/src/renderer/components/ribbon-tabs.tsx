@@ -55,7 +55,6 @@ import type { RevisionFilter, RevisionScope } from '../editor/revision-filters'
 import type { ActionCommandId } from '../../shared/commands'
 import { RbCommand, useCommandGreyed, useRunCommand } from './ribbon-command'
 import { TRANSLATE_LANGS, ribbonLangKey } from './translate-langs'
-import { IconCaret } from './icons'
 import { WordIcon } from './word-icons'
 
 import {
@@ -1065,7 +1064,6 @@ export function ReviewTab({
                 </svg>
               </span>
             </span>
-            <span>{t('ribbonAiProofread')}</span>
           </RbCommand>
           <button
             className="rb-big"

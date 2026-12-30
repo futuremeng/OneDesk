@@ -43,8 +43,7 @@ import {
   installDialogDrag,
   installScreenTips,
 } from '@onedesk/ui'
-
-import { applyAiPanelPrefs, installScreenTips } from '@onedesk/ui'import { connectMeasurementUnit } from './measurement-unit'
+import { connectMeasurementUnit } from './measurement-unit'
 
 installCanvasKerning()
 

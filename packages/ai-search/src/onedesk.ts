@@ -227,7 +227,7 @@ export function onedeskChildEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.P
     ONEDESK_NO_AUTO_UPDATE: '1',
   }
 
-  const env: NodeJS.ProcessEnv = { ...base, ELECTRON_RUN_AS_NODE: '1' }  const proxy = [
+  const proxy = [
     onedeskProxyUrl(),
     base.HTTPS_PROXY,
     base.https_proxy,

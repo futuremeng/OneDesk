@@ -12,9 +12,7 @@ export const tr = {
   aiOneDeskLoginOk: 'OneDesk’a giriş yapıldı',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterPolishAll: 'Belgenin tamamını daha profesyonel bir üslupla düzelt',
-  aiStarterContinue: 'Belgenin kaldığı yerden yazmaya devam et',
-  aiStarterFillTemplate: 'Bu belgedeki yer tutucuları bul ve doldur',  aiOpenAssistant: 'Yapay zekâ asistanını aç',
+  aiOpenAssistant: 'Yapay zekâ asistanını aç',
   aiSummarizeBtn: 'AI Özetle',
   aiSummarizePrompt: 'Bu belgenin ana içeriğini ve önemli noktalarını özetle',
   aiPolishBtn: 'AI Düzelt',
@@ -153,7 +151,8 @@ export const tr = {
   aiRevTypeNumeral: 'Sayılar',
   aiRevTypeQuantityUnit: 'Birimler',
   aiRevTypeSerialNo: 'Numaralandırma',
-  aiRevTypeOther: 'Diğer',  aiTurnLimit:
+  aiRevTypeOther: 'Diğer',
+  aiTurnLimit:
     'Bu görev tüm adımlar tamamlanmadan duraklatıldı. Tamamlanan düzenlemeler korunur; kalan işi bitirmek için Devam et seçeneğini seçin.',
   aiStopped: '(Durduruldu)',
   aiNoReply: 'AI içerik döndürmedi.',

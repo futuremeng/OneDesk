@@ -8,13 +8,12 @@ import {
   NumberSpin,
   aiPanelFontPx,
   clampAiCustomFontSize,
+  useDismissablePopover,
 } from '@onedesk/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@onedesk/ui'
 import { getProviderAdapter, liveModelList, thinkingShapeFor } from '@onedesk/ai-provider/browser'
-
-  useDismissablePopover,
 import type { FileAssociationsState } from '../../shared/home-api'
-import { getProviderAdapter, thinkingShapeFor } from '@onedesk/ai-provider/browser'import type {
+import type {
   DecisionEndpoint,
   DefaultAppStatus,
   FileSearchSettings,
@@ -40,9 +39,9 @@ import {
   upsertCustomEndpoint,
   AI_CUSTOM_PROTOCOLS,
   AI_WATCHDOG_MAX_TIMEOUT_MS,
+  isAiNetworkError,
 } from '@onedesk/ai-provider/browser'
-
-  isAiNetworkError,import type {
+import type {
   AiCustomCompat,
   AiCustomEndpoint,
   AiCustomModelProfile,
@@ -1107,7 +1106,9 @@ function AiModelPane({ t }: { t: TFunc }) {
               placeholder="model-id"
               spellCheck={false}
               onChange={(e) => updateConfig({ model: e.target.value })}
-          )}        </div>
+            />
+          )}
+        </div>
       )}
       {!meta?.needsBaseUrl && thinkingField}
       {isCodex ? (
@@ -3204,32 +3205,6 @@ export function SettingsModal({
                       const next = !stayOnHomeOn
                       setStayOnHomeOn(next)
                       void window.aiOffice.setStayOnHome?.(next).catch(() => {})
-                    }}
-                  />
-                </div>
-                <div className="set-field">
-                  <div className="set-field-text">
-                    <div className="set-field-stack">
-                      <div className="set-field-label">{t('setAnalytics')}</div>
-                      <div className="set-field-desc">{t('setAnalyticsDesc')}</div>
-                    </div>
-                  </div>
-                  <button
-                    className="set-switch"
-                    role="switch"
-                    aria-checked={analyticsOn}
-                    aria-label={t('setAnalytics')}
-                    disabled={analyticsSaving}
-                    onClick={() => {
-                      const next = !analyticsOn
-                      setAnalyticsSaving(true)
-                      void window.aiOffice
-                        .setAnalyticsEnabled(next)
-                        .then((persisted) => {
-                          if (persisted) setAnalyticsOn(next)
-                        })
-                        .catch(() => {})
-                        .finally(() => setAnalyticsSaving(false))
                     }}
                   />
                 </div>

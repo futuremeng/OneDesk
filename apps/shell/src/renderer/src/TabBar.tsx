@@ -1119,11 +1119,10 @@ export function TabBar() {
                     {name}
                   </span>
                 </>
-
-                <TabTitle text={tab.title} />
               )}
               {tab.dirty && (
-                <span className="tab-dirty-dot" title={t('tabUnsaved')} aria-label={t('tabUnsaved')} />              )}
+                <span className="tab-dirty-dot" title={t('tabUnsaved')} aria-label={t('tabUnsaved')} />
+              )}
               {/* a background tab too narrow for its icon, one character and the
                   button keeps the button off: it is closed once current, by
                   middle click, or from its menu */}

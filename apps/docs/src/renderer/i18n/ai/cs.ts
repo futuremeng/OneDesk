@@ -12,9 +12,7 @@ export const cs = {
   aiOneDeskLoginOk: 'Přihlášeno ke OneDesk',
   aiPanelTitle: 'OneDesk',
 
-  aiStarterPolishAll: 'Vylepšit celý dokument pro profesionálnější tón',
-  aiStarterContinue: 'Pokračovat v psaní tam, kde dokument končí',
-  aiStarterFillTemplate: 'Najít a vyplnit zástupné texty v tomto dokumentu',  aiOpenAssistant: 'Otevřít asistenta AI',
+  aiOpenAssistant: 'Otevřít asistenta AI',
   aiSummarizeBtn: 'Shrnutí AI',
   aiSummarizePrompt: 'Shrňte hlavní obsah a klíčové body tohoto dokumentu',
   aiPolishBtn: 'Vylepšení AI',
@@ -153,7 +151,8 @@ export const cs = {
   aiRevTypeNumeral: 'Čísla',
   aiRevTypeQuantityUnit: 'Jednotky',
   aiRevTypeSerialNo: 'Číslování',
-  aiRevTypeOther: 'Ostatní',  aiTurnLimit:
+  aiRevTypeOther: 'Ostatní',
+  aiTurnLimit:
     'Tento úkol byl pozastaven před dokončením všech kroků. Dokončené úpravy jsou zachovány; vyberte Pokračovat pro dokončení zbývající práce.',
   aiStopped: '(Zastaveno)',
   aiNoReply: 'AI nevrátila žádný obsah.',
