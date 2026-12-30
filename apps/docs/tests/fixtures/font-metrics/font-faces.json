@@ -3626,38 +3626,6 @@
       "size-adjust": "64.3%",
       "src": "url('./LiberationSans-Bold.ttf')",
       "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Cordia'",
-      "font-style": "normal",
-      "font-weight": "normal",
-      "src": "url('./OneDeskCordia-Regular.woff2') format('woff2')"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Cordia'",
-      "font-style": "normal",
-      "font-weight": "bold",
-      "src": "url('./OneDeskCordia-Bold.woff2') format('woff2')"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Cordia'",
-      "font-style": "normal",
-      "font-weight": "normal",
-      "size-adjust": "64.9%",
-      "src": "url('./LiberationSans-Regular.ttf')",
-      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Cordia'",
-      "font-style": "normal",
-      "font-weight": "bold",
-      "size-adjust": "64.3%",
-      "src": "url('./LiberationSans-Bold.ttf')",
-      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
     }
   ],
   "OneDesk DM Sans": [
@@ -3677,13 +3645,6 @@
     }
   ],
   "OneDesk Ethiopic": [
-    {
-      "font-family": "'OneDesk Ethiopic'",
-      "font-style": "normal",
-      "font-weight": "normal",
-      "size-adjust": "72%",
-      "src": "local('Kefa-Regular'), local('Kefa Regular'), local('Kefa')"
-    },
     {
       "font-family": "'OneDesk Ethiopic'",
       "font-style": "normal",
@@ -3847,38 +3808,6 @@
       "size-adjust": "65.7%",
       "src": "url('./LiberationSans-Bold.ttf')",
       "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Sarabun'",
-      "font-style": "normal",
-      "font-weight": "normal",
-      "src": "url('./OneDeskSarabun-Regular.woff2') format('woff2')"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Sarabun'",
-      "font-style": "normal",
-      "font-weight": "bold",
-      "src": "url('./OneDeskSarabun-Bold.woff2') format('woff2')"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Sarabun'",
-      "font-style": "normal",
-      "font-weight": "normal",
-      "size-adjust": "64.4%",
-      "src": "url('./LiberationSans-Regular.ttf')",
-      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk Sarabun'",
-      "font-style": "normal",
-      "font-weight": "bold",
-      "size-adjust": "65.7%",
-      "src": "url('./LiberationSans-Bold.ttf')",
-      "unicode-range": "U+0000-0DFF, U+0E80-F6FF, U+F71B-10FFFF"
     }
   ],
   "OneDesk Serif KR": [
@@ -3946,24 +3875,6 @@
     }
   ],
   "OneDesk YaHei Latin": [
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk YaHei Latin'",
-      "font-style": "normal",
-      "font-weight": "normal",
-      "size-adjust": "106%",
-      "src": "local('Helvetica'), local('ArialMT'), url('./LiberationSans-Regular.ttf')",
-      "unicode-range": "U+0020-007E"
-    },
-    {
-      "font-display": "block",
-      "font-family": "'OneDesk YaHei Latin'",
-      "font-style": "normal",
-      "font-weight": "bold",
-      "size-adjust": "108%",
-      "src": "local('Helvetica-Bold'), local('Arial-BoldMT'), url('./LiberationSans-Bold.ttf')",
-      "unicode-range": "U+0020-007E"
-    },
     {
       "font-display": "block",
       "font-family": "'OneDesk YaHei Latin'",

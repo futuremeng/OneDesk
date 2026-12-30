@@ -1215,7 +1215,6 @@ import {
   gotoComment as gotoCommentImpl,
   handleRevision as handleRevisionImpl,
   handleRevisionRange as handleRevisionRangeImpl,
-  handleRevisionRanges as handleRevisionRangesImpl,
   removeInks as removeInksImpl,
   replyToComment as replyToCommentImpl,
   resolveComment as resolveCommentImpl,
@@ -5661,11 +5660,6 @@ export function App() {
       handleRevisionRangeImpl(reviewCtxRef.current, action, first)
       return handleRevisionRangeImpl(reviewCtxRef.current, action, second)
     },
-    [],
-  )
-  const handleRevisionRanges = useCallback(
-    (action: 'accept' | 'reject', targets: RevisionRange[]) =>
-      handleRevisionRangesImpl(reviewCtxRef.current, action, targets),
     [],
   )
   // Word: navigating onto a change hidden by the current view shows All

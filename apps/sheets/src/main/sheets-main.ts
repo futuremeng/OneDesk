@@ -6047,7 +6047,6 @@ export function startSheetsStandalone(): void {
     installRendererProtocol({ sheets: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.ONEDESK_LANG ?? app.getLocale()))
 
-    app.setAccessibilitySupportEnabled(true)
     installApplicationMenu()
     startCaptureServer()
     return createSheetsWindow()
