@@ -109,8 +109,10 @@ function isHttpStackTimeout(error: unknown): boolean {
 }
 
 export async function aiFetch(url: string, rawInit: RequestInit): Promise<Response> {
-  const init = await nativeAdmission.prepare(url, withOneDeskApp(url, withUserAgent(rawInit)), (u, i) =>
-    fetch(u, i),
+  const init = await nativeAdmission.prepare(
+    url,
+    withOneDeskApp(url, withUserAgent(rawInit)),
+    (u, i) => fetch(u, i),
   )
   const signal = init.signal as AbortSignal | null | undefined
   const budgetMs = watchdogBudgetMs(signal)

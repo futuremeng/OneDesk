@@ -457,11 +457,7 @@ async function attachFrom(paths: unknown, pasted: unknown): Promise<VoiceFileRej
     const { data, type, name } = (entry ?? {}) as Record<string, unknown>
     const path =
       data instanceof ArrayBuffer && typeof type === 'string'
-        ? await savePasted(
-            join(app.getPath('temp'), 'onedesk-pasted'),
-            new Uint8Array(data),
-            type,
-          )
+        ? await savePasted(join(app.getPath('temp'), 'onedesk-pasted'), new Uint8Array(data), type)
         : null
     if (path) saved.push(path)
     else rejected.push({ name: typeof name === 'string' ? name : '', reason: 'type' })
@@ -4430,7 +4426,8 @@ function dropWarm(): void {
 /** `ready` is a connection already open and unused, kept instead of dialing again. */
 function warmUp(ready: CloudAsrStream | null = null): void {
   const online =
-    chosenVoiceModels(voiceModels(), Boolean(onedeskApiKey())).asr === 'onedesk' && cloudAsrAvailable()
+    chosenVoiceModels(voiceModels(), Boolean(onedeskApiKey())).asr === 'onedesk' &&
+    cloudAsrAvailable()
   if (!online) return void ready?.cancel()
   dropWarm()
   const stream = ready?.usable() ? ready : openLive()
@@ -4462,7 +4459,8 @@ function onUtteranceStart(pcm: ArrayBuffer): void {
   utteranceBegan = Date.now()
   dropUtterance()
   const online =
-    chosenVoiceModels(voiceModels(), Boolean(onedeskApiKey())).asr === 'onedesk' && cloudAsrAvailable()
+    chosenVoiceModels(voiceModels(), Boolean(onedeskApiKey())).asr === 'onedesk' &&
+    cloudAsrAvailable()
   live = online ? takeLive() : null
   live?.push(pcm)
 }
@@ -4698,7 +4696,9 @@ async function speak(text: string, send: (part: VoiceSpeechPart) => void): Promi
   const failed = (error: unknown): void =>
     trace(`speech failed: ${error instanceof Error ? error.message : String(error)}`, Date.now())
   const pieces =
-    chosenVoiceModels(settings, Boolean(onedeskApiKey())).tts === 'custom' ? spokenPieces(text) : [text]
+    chosenVoiceModels(settings, Boolean(onedeskApiKey())).tts === 'custom'
+      ? spokenPieces(text)
+      : [text]
   const later = pieces.slice(1).map(async (piece) => {
     const parts: VoiceSpeechPart[] = []
     await speakWith(settings, piece, (part) => parts.push(part))

@@ -25,8 +25,7 @@ interface Facade {
 
 function cellA1(sheets: Page, value?: string): Promise<unknown> {
   return sheets.evaluate((text) => {
-    const debug = (window as unknown as { __onedeskDebug?: { univerAPI: Facade } })
-      .__onedeskDebug
+    const debug = (window as unknown as { __onedeskDebug?: { univerAPI: Facade } }).__onedeskDebug
     const range = debug?.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getRange('A1')
     if (text !== undefined) range?.setValue(text)
     return range?.getValue() ?? null

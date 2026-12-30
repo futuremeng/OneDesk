@@ -121,12 +121,12 @@ ont été envoyées à la fenêtre vocale par un script.
   rédigée, puis **"Change the shop name to Blue Door Coffee."** et
   **"Make the buttons green."** continuent de la modifier.
 
-|                    | Commande vocale de OneDesk                                                        | OpenAI Skydive                  |
-| ------------------ | ----------------------------------------------------------------------------------- | ------------------------------- |
-| Fonctionne sur     | macOS, Windows, Linux                                                               | macOS (Windows en préparation)  |
-| Code source        | Ouvert, Apache-2.0                                                                  | Fermé                           |
+|                    | Commande vocale de OneDesk                                                         | OpenAI Skydive                  |
+| ------------------ | ---------------------------------------------------------------------------------- | ------------------------------- |
+| Fonctionne sur     | macOS, Windows, Linux                                                              | macOS (Windows en préparation)  |
+| Code source        | Ouvert, Apache-2.0                                                                 | Fermé                           |
 | Accès              | Application gratuite ; connectez-vous avec OneDesk ou utilisez vos propres modèles | ChatGPT Pro et Business Premium |
-| Sur quoi elle agit | Le document ouvert dans OneDesk, et d'autres applications sur macOS et Windows    | Les applications de votre Mac   |
+| Sur quoi elle agit | Le document ouvert dans OneDesk, et d'autres applications sur macOS et Windows     | Les applications de votre Mac   |
 
 **Expérimental, et désactivé par défaut.** Activez-la dans
 **Settings › General › Experimental › Voice control** ; un bouton de

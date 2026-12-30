@@ -94,9 +94,7 @@ async function select(page: Page, sheetName: string, a1: string, scrollRow = 0):
 
 async function view(page: Page): Promise<{ sheet: string; range: string; scrollRow: number }> {
   return page.evaluate(() => {
-    const workbook = (
-      window as unknown as DebugWindow
-    ).__onedeskDebug.univerAPI.getActiveWorkbook()
+    const workbook = (window as unknown as DebugWindow).__onedeskDebug.univerAPI.getActiveWorkbook()
     const sheet = workbook.getActiveSheet()
     return {
       sheet: sheet.getSheetName(),
@@ -108,9 +106,7 @@ async function view(page: Page): Promise<{ sheet: string; range: string; scrollR
 
 async function activeCell(page: Page): Promise<string> {
   return page.evaluate(() => {
-    const workbook = (
-      window as unknown as DebugWindow
-    ).__onedeskDebug.univerAPI.getActiveWorkbook()
+    const workbook = (window as unknown as DebugWindow).__onedeskDebug.univerAPI.getActiveWorkbook()
     const cell = workbook.getActiveSheet().getSelection()?.getCurrentCell()
     return cell ? `${String.fromCharCode(65 + cell.actualColumn)}${cell.actualRow + 1}` : 'none'
   })

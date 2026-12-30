@@ -91,8 +91,7 @@ async function savedAfter(step: (page: Page) => Promise<void>, edit: string): Pr
 
 const withSheet = (page: Page, action: 'select A1' | 'insert a row'): Promise<void> =>
   page.evaluate((action) => {
-    const debug = (window as unknown as { __onedeskDebug: { univerAPI: Facade } })
-      .__onedeskDebug
+    const debug = (window as unknown as { __onedeskDebug: { univerAPI: Facade } }).__onedeskDebug
     const sheet = debug.univerAPI.getActiveWorkbook()!.getActiveSheet()
     if (action === 'select A1') sheet.getRange('A1').activate()
     else sheet.insertRowsBefore(1, 1)

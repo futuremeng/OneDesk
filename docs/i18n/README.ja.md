@@ -67,10 +67,10 @@ OneDesk は、macOS・Windows・Linux で動作する、Microsoft Office に代�
 - **"Make a landing page for a small neighborhood coffee shop."** ページが作成され、続く **"Change the shop name to Blue Door Coffee."** と **"Make the buttons green."** でさらに編集されます。
 
 |              | OneDesk 音声コントロール                                                    | OpenAI Skydive                  |
-| ------------ | ----------------------------------------------------------------------------- | ------------------------------- |
-| 対応 OS      | macOS、Windows、Linux                                                         | macOS（Windows は開発中）       |
-| ソースコード | オープン、Apache-2.0                                                          | クローズド                      |
-| 利用条件     | 無料アプリ。OneDesk でサインインするか、自分のモデルを使用                   | ChatGPT Pro と Business Premium |
+| ------------ | --------------------------------------------------------------------------- | ------------------------------- |
+| 対応 OS      | macOS、Windows、Linux                                                       | macOS（Windows は開発中）       |
+| ソースコード | オープン、Apache-2.0                                                        | クローズド                      |
+| 利用条件     | 無料アプリ。OneDesk でサインインするか、自分のモデルを使用                  | ChatGPT Pro と Business Premium |
 | 操作対象     | OneDesk で開いているドキュメントと、macOS・Windows 上の他のアプリケーション | Mac 上のアプリケーション        |
 
 **実験的機能で、既定ではオフです。** **Settings › General › Experimental › Voice control** でオンにすると、タブバーにマイクボタンが表示されます。話しかけるか、同じコマンドを音声ウィンドウに入力します。OneDesk にサインインしている場合、音声とコマンドは OneDesk に送信され、そこで認識・実行されます。サインインしていない場合は、**Settings › General › Voice control models** で自分のモデルを設定してください。各コマンドをどう実行するかはモデルが判断するため、同じ文でも毎回同じ手順になるとは限りません — 意図と違う操作になったら「undo that」と言ってください。他のアプリケーションの操作には、システムのアクセシビリティと画面収録の権限が必要で、macOS と Windows で利用できます。

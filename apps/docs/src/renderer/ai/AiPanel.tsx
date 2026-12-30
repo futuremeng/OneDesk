@@ -351,7 +351,8 @@ interface AiPanelProps {
   onProofreadSuggest?: (action: 'accept' | 'reject', s: ProofreadSuggestion) => void
   onProofreadSuggestAll?: (action: 'accept' | 'reject') => void
   /** click a row: focus the document and select the quoted original */
-  onProofreadFocus?: (s: ProofreadSuggestion) => void}
+  onProofreadFocus?: (s: ProofreadSuggestion) => void
+}
 
 const EMPTY_REVIEW: ReviewEntry[] = []
 const EMPTY_GROUPS: ReviewGroup[] = []
@@ -459,7 +460,8 @@ export function AiPanel({
   proofreadSuggestions,
   onProofreadSuggest,
   onProofreadSuggestAll,
-  onProofreadFocus,}: AiPanelProps) {
+  onProofreadFocus,
+}: AiPanelProps) {
   const { t, lang } = useI18n()
   // Panel chrome follows the UI language; message text follows its own content (dir=auto below)
   const isRtl = lang === 'ar' || lang === 'he'
@@ -640,7 +642,7 @@ export function AiPanel({
     )
   }
 
-    const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
+  const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
   const [attachNotice, setAttachNotice] = useState<string | null>(null)
   /** data-URL previews for image attachments, keyed by path (OneDesk composer thumbnails) */

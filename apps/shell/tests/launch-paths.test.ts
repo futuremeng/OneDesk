@@ -78,12 +78,12 @@ describe('collectLaunchPaths', () => {
     const report = resolve('/tmp/my report #1.docx')
     const legacy = resolve('/tmp/old.rtf')
     const exists = (path: string) => path === report || path === legacy
-    expect(
-      collectLaunchPaths(['onedesk', pathToFileURL(report).href], undefined, exists),
-    ).toEqual([report])
-    expect(
-      collectLaunchPaths(['onedesk', pathToFileURL(legacy).href], undefined, exists),
-    ).toEqual([legacy])
+    expect(collectLaunchPaths(['onedesk', pathToFileURL(report).href], undefined, exists)).toEqual([
+      report,
+    ])
+    expect(collectLaunchPaths(['onedesk', pathToFileURL(legacy).href], undefined, exists)).toEqual([
+      legacy,
+    ])
   })
 
   it('skips a malformed file:// URL without losing the other files', () => {

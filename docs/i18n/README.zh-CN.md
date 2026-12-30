@@ -92,10 +92,10 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
 - **"Make a landing page for a small neighborhood coffee shop."** 先写出一个页面，接着 **"Change the shop name to Blue Door Coffee."** 和 **"Make the buttons green."** 继续修改它。
 
 |          | OneDesk 语音控制                                         | OpenAI Skydive                  |
-| -------- | ---------------------------------------------------------- | ------------------------------- |
-| 运行平台 | macOS、Windows、Linux                                      | macOS（Windows 版开发中）       |
-| 源代码   | 开源，Apache-2.0                                           | 闭源                            |
-| 使用方式 | 应用免费；登录 OneDesk 或自带模型                         | ChatGPT Pro 和 Business Premium |
+| -------- | -------------------------------------------------------- | ------------------------------- |
+| 运行平台 | macOS、Windows、Linux                                    | macOS（Windows 版开发中）       |
+| 源代码   | 开源，Apache-2.0                                         | 闭源                            |
+| 使用方式 | 应用免费；登录 OneDesk 或自带模型                        | ChatGPT Pro 和 Business Premium |
 | 操作对象 | OneDesk 中打开的文档，以及 macOS 和 Windows 上的其他应用 | 你 Mac 上的应用                 |
 
 **实验性功能，默认关闭。** 在 **Settings › General › Experimental › Voice control** 中开启后，标签栏上会出现一个麦克风按钮。可以直接说，也可以把同样的指令输入语音窗口。登录 OneDesk 时，你的语音和指令会发送到 OneDesk 进行识别和执行；否则请在 **Settings › General › Voice control models** 中填入你自己的模型。每条指令怎么执行由模型决定，所以同一句话不一定每次都走同一条路——某一步不是你想要的，就说 "undo that"。操作其他应用需要系统的辅助功能和屏幕录制权限，在 macOS 和 Windows 上可用。

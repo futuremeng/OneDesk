@@ -16,10 +16,7 @@ export default defineConfig({
         '../pptx-engine/src/background-promote.ts',
       ),
       '@onedesk/pptx-engine/chart-subkind': resolve(here, '../pptx-engine/src/chart-subkind.ts'),
-      '@onedesk/pptx-engine/chart-workbook': resolve(
-        here,
-        '../pptx-engine/src/chart-workbook.ts',
-      ),
+      '@onedesk/pptx-engine/chart-workbook': resolve(here, '../pptx-engine/src/chart-workbook.ts'),
       '@onedesk/pptx-engine/chart-part': resolve(here, '../pptx-engine/src/chart-part.ts'),
       '@onedesk/pptx-engine/chartex-build': resolve(here, '../pptx-engine/src/chartex-build.ts'),
       '@onedesk/pptx-engine': resolve(here, '../pptx-engine/src/index.ts'),

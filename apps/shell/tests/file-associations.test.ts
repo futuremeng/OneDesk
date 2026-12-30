@@ -80,21 +80,6 @@ describe('packaged file associations', () => {
     }
   })
 
-  // electron-builder appends win.fileAssociations to the shared list, so a filtered copy there
-  // excludes nothing; the installer script gives these defaults back instead
-  it('hands plain text, JSON, legacy .doc/.dot/.ppt and Visio back to the system on Windows', () => {
-    expect(config.win.fileAssociations).toBeUndefined()
-    const nsh = readFileSync(resolve(import.meta.dirname, '../build/installer.nsh'), 'utf8')
-    const released = [...nsh.matchAll(/!insertmacro OneDeskOpenWithOnly "(\w+)" "([^"]+)" "/g)]
-    expect(released.map((m) => m[1]).sort()).toEqual(
-      ['doc', 'dot', 'json', 'ppt', 'txt', 'vsdm', 'vsdx'].sort(),
-    )
-    for (const [, ext, progId] of released) {
-      const association = config.fileAssociations.find(
-        (entry: { ext: string }) => entry.ext === ext,
-      )
-      expect(association?.name, `.${ext} class name in the installer script`).toBe(progId)
-
   it('keeps plain text, JSON and legacy .doc/.dot/.ppt off the Windows default list', () => {
     // the list moved from the installer to the runtime module — same rule
     const winExts = windowsAssocEntries().map((entry) => entry.ext)
@@ -102,12 +87,12 @@ describe('packaged file associations', () => {
       expect(winExts, `.${ext} must not become a Windows default opener`).not.toContain(ext)
     }
     for (const ext of ['docx', 'xlsx', 'pptx', 'pdf', 'md', 'html']) {
-      expect(winExts, `.${ext} missing from the Windows associations`).toContain(ext)    }
-    const register = nsh.match(/!macro OneDeskRegisterDefaultApp[\s\S]*?!macroend/)?.[0] ?? ''
-    expect(register.indexOf('OneDeskOpenWithOnlyTypes')).toBeGreaterThan(-1)
-    expect(register.indexOf('OneDeskOpenWithOnlyTypes')).toBeLessThan(
-      register.indexOf('onedeskClassLoop:'),
-    )
+      expect(winExts, `.${ext} missing from the Windows associations`).toContain(ext)
+    }
+    // Visio drawings are import-only viewers: they hand the default back too
+    for (const ext of ['vsdx', 'vsdm']) {
+      expect(winExts, `.${ext} must not become a Windows default opener`).not.toContain(ext)
+    }
   })
 
   it('ships an icon file for every icon name the runtime references', () => {
@@ -119,7 +104,6 @@ describe('packaged file associations', () => {
     }
   })
 })
-
 
 const EXE = 'C:\\Users\\me\\AppData\\Local\\Programs\\OneDesk\\OneDesk.exe'
 const RESOURCES = 'C:\\Users\\me\\AppData\\Local\\Programs\\OneDesk\\resources'
@@ -136,9 +120,7 @@ function tempUserData(): string {
   return mkdtempSync(join(tmpdir(), 'onedesk-assoc-'))
 }
 
-function fakeDeps(
-  over: Partial<FakeDeps['deps']> = {},
-): FakeDeps {
+function fakeDeps(over: Partial<FakeDeps['deps']> = {}): FakeDeps {
   const calls: { cmd: string; args: string[] }[] = []
   let askResponse = 0
   const askLog: number[] = []
@@ -179,8 +161,9 @@ describe('the registered list', () => {
   it('drops the open-with-only extensions the installer never registered', () => {
     const exts = windowsAssocEntries().map((e) => e.ext)
     for (const only of ['txt', 'json', 'doc', 'dot', 'ppt']) expect(exts).not.toContain(only)
-    for (const kept of ['docx', 'xlsx', 'pptx', 'pdf', 'html', 'whiteboard']) expect(exts).toContain(kept)
-    expect(exts.length).toBe(21)
+    for (const kept of ['docx', 'xlsx', 'pptx', 'pdf', 'html', 'whiteboard'])
+      expect(exts).toContain(kept)
+    expect(exts.length).toBe(22)
   })
 
   it('keeps the installer ProgID scheme "<name>.<ext>"', () => {
@@ -200,9 +183,7 @@ describe('buildRegImportScript', () => {
     expect(script.startsWith('Windows Registry Editor Version 5.00')).toBe(true)
     expect(script).toContain('[HKEY_CURRENT_USER\\Software\\Classes\\.docx]')
     expect(script).toContain('@="Word Document.docx"')
-    expect(script).toContain(
-      '[HKEY_CURRENT_USER\\Software\\Classes\\.docx\\OpenWithProgids]',
-    )
+    expect(script).toContain('[HKEY_CURRENT_USER\\Software\\Classes\\.docx\\OpenWithProgids]')
     expect(script).toContain('"Word Document.docx"=hex(0):')
     expect(script).toContain('[HKEY_CURRENT_USER\\Software\\Classes\\Word Document.docx]')
     expect(script).toContain('@="Word Document"')
@@ -212,7 +193,9 @@ describe('buildRegImportScript', () => {
     expect(script).toContain(`@="${join(resources, 'docx.ico').replace(/\\/g, '\\\\')},0"`)
     expect(script).toContain('[HKEY_CURRENT_USER\\Software\\Classes\\Word Document.docx\\shell]')
     expect(script).toContain('@="open"')
-    expect(script).toContain('[HKEY_CURRENT_USER\\Software\\Classes\\Word Document.docx\\shell\\open]')
+    expect(script).toContain(
+      '[HKEY_CURRENT_USER\\Software\\Classes\\Word Document.docx\\shell\\open]',
+    )
     expect(script).toContain('@="Open with OneDesk"')
     expect(script).toContain(
       '[HKEY_CURRENT_USER\\Software\\Classes\\Word Document.docx\\shell\\open\\command]',
@@ -228,9 +211,7 @@ describe('buildRegImportScript', () => {
       exePath: 'C:\\Program Files\\OneDesk\\OneDesk.exe',
       resourcesPath: resources,
     })
-    expect(script).toContain(
-      `@="\\"C:\\\\Program Files\\\\OneDesk\\\\OneDesk.exe\\" \\"%1\\""`,
-    )
+    expect(script).toContain(`@="\\"C:\\\\Program Files\\\\OneDesk\\\\OneDesk.exe\\" \\"%1\\""`)
   })
 
   it('covers every registered extension', () => {
@@ -321,9 +302,7 @@ describe('the service', () => {
     const repaired = createFileAssociationsService({ ...fake.deps, run: brokenRun })
     await repaired.promptOnce()
     expect(fake.askLog).toHaveLength(1) // no second dialog
-    expect(
-      fake.calls.some((c) => c.cmd === 'reg' && c.args[0] === 'import'),
-    ).toBe(true) // and the .reg is back
+    expect(fake.calls.some((c) => c.cmd === 'reg' && c.args[0] === 'import')).toBe(true) // and the .reg is back
   })
 
   it('the settings switch registers and tears down, updating the choice file', async () => {

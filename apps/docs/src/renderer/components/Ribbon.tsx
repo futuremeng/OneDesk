@@ -178,7 +178,6 @@ const WORD_GALLERY_SCALE = (pt: number) =>
 
 const NO_STYLES: ReadonlyMap<string, StyleInfo> = new Map()
 
-
 import {
   IconAlignCenter,
   IconAlignJustify,

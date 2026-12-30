@@ -30,10 +30,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { columnIndex, columnLabel } from '@onedesk/xlsx-gateway/domain/cell-address'
 import { escapeXmlText } from '@onedesk/xlsx-gateway/gateway/xlsx-defined-names'
-import {
-  applyStructuralOps,
-  type StructuralOp,
-} from '@onedesk/xlsx-gateway/gateway/xlsx-structure'
+import { applyStructuralOps, type StructuralOp } from '@onedesk/xlsx-gateway/gateway/xlsx-structure'
 
 import { CF_MUTATIONS, DV_MUTATIONS } from '../src/renderer/app-constants'
 import { lineChange, moveWholeFormula } from '../src/renderer/rule-formula-moves'

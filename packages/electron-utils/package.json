@@ -11,8 +11,8 @@
     "./config-mirror": "./src/config-mirror.ts",
     "./copy-file": "./src/copy-file.ts",
     "./default-save-dir": "./src/default-save-dir.ts",
-
-    "./dev-identity": "./src/dev-identity.ts",    "./disk-watch": "./src/disk-watch.ts",
+    "./dev-identity": "./src/dev-identity.ts",
+    "./disk-watch": "./src/disk-watch.ts",
     "./drop-open": "./src/drop-open.ts",
     "./excluded-folders": "./src/excluded-folders.ts",
     "./font-catalog": "./src/font-catalog.ts",

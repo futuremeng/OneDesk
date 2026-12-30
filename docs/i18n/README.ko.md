@@ -103,10 +103,10 @@ PowerPoint 97–2003 `.ppt` 파일과 한컴 문서(`.hwp`, `.hwpx`)도 마찬�
 - **"Make a landing page for a small neighborhood coffee shop."** 페이지가 작성되고, 이어서 **"Change the shop name to Blue Door Coffee."** 그리고 **"Make the buttons green."** 명령으로 계속 편집합니다.
 
 |           | OneDesk 음성 제어                                                    | OpenAI Skydive                  |
-| --------- | ---------------------------------------------------------------------- | ------------------------------- |
-| 실행 환경 | macOS, Windows, Linux                                                  | macOS(Windows 준비 중)          |
-| 소스      | 공개, Apache-2.0                                                       | 비공개                          |
-| 이용 방법 | 무료 앱. OneDesk로 로그인하거나 직접 모델을 연결                      | ChatGPT Pro 및 Business Premium |
+| --------- | -------------------------------------------------------------------- | ------------------------------- |
+| 실행 환경 | macOS, Windows, Linux                                                | macOS(Windows 준비 중)          |
+| 소스      | 공개, Apache-2.0                                                     | 비공개                          |
+| 이용 방법 | 무료 앱. OneDesk로 로그인하거나 직접 모델을 연결                     | ChatGPT Pro 및 Business Premium |
 | 작업 대상 | OneDesk에 열려 있는 문서, 그리고 macOS와 Windows의 다른 애플리케이션 | Mac의 애플리케이션              |
 
 **실험적 기능이며 기본적으로 꺼져 있습니다.** **Settings › General › Experimental › Voice control**에서 켜면 탭 표시줄에 마이크 버튼이 나타납니다. 말하거나, 같은 명령을 음성 창에 입력하세요. OneDesk에 로그인한 상태에서는 음성과 명령이 OneDesk로 전송되어 인식되고 수행됩니다. 그렇지 않다면 **Settings › General › Voice control models**에서 직접 모델을 지정하세요. 각 명령을 어떻게 수행할지는 모델이 정하므로 같은 문장이라도 항상 같은 경로로 처리되지는 않습니다 — 원하던 단계가 아니면 "undo that"이라고 말하세요. 다른 애플리케이션을 조작하려면 시스템의 손쉬운 사용 및 화면 기록 권한이 필요하며, macOS와 Windows에서 사용할 수 있습니다.

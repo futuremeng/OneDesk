@@ -119,10 +119,10 @@ foram aceleradas e os comandos foram enviados à janela de voz por um script.
   buttons green."** continuam a editá-la.
 
 |             | Controle por voz do OneDesk                                              | OpenAI Skydive                     |
-| ----------- | -------------------------------------------------------------------------- | ---------------------------------- |
-| Roda em     | macOS, Windows, Linux                                                      | macOS (Windows em desenvolvimento) |
-| Código      | Aberto, Apache-2.0                                                         | Fechado                            |
-| Acesso      | App gratuito; entre com o OneDesk ou use seus próprios modelos            | ChatGPT Pro e Business Premium     |
+| ----------- | ------------------------------------------------------------------------ | ---------------------------------- |
+| Roda em     | macOS, Windows, Linux                                                    | macOS (Windows em desenvolvimento) |
+| Código      | Aberto, Apache-2.0                                                       | Fechado                            |
+| Acesso      | App gratuito; entre com o OneDesk ou use seus próprios modelos           | ChatGPT Pro e Business Premium     |
 | No que atua | O documento aberto no OneDesk e outros aplicativos no macOS e no Windows | Os aplicativos do seu Mac          |
 
 **Experimental e desativado por padrão.** Ative em **Settings › General ›

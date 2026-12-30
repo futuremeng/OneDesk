@@ -190,18 +190,36 @@
       "mimeType": "text/html"
     },
     {
+      "ext": "board",
+      "name": "AI WHITEBOARD Document",
+      "role": "Editor",
+      "icon": "whiteboard",
+      "mimeType": "application/x-onedesk-whiteboard",
+      "note": "the current whiteboard format; .whiteboard is what it was saved as before"
+    },
+    {
       "ext": "whiteboard",
       "name": "AI WHITEBOARD Document",
       "role": "Editor",
       "icon": "whiteboard",
       "mimeType": "application/x-onedesk-whiteboard"
+    },
+    {
+      "ext": "vsdx",
+      "name": "Visio Drawing",
+      "role": "Viewer",
+      "icon": "whiteboard",
+      "mimeType": "application/vnd.ms-visio.drawing",
+      "note": "import-only: opens as an unsaved whiteboard, OneDesk never writes Visio files"
+    },
+    {
+      "ext": "vsdm",
+      "name": "Visio Macro-Enabled Drawing",
+      "role": "Viewer",
+      "icon": "whiteboard",
+      "mimeType": "application/vnd.ms-visio.drawing.macroEnabled.12",
+      "note": "import-only, same as .vsdx"
     }
   ],
-  "winOpenWithOnly": [
-    "txt",
-    "json",
-    "doc",
-    "dot",
-    "ppt"
-  ]
+  "winOpenWithOnly": ["txt", "json", "doc", "dot", "ppt", "vsdx", "vsdm"]
 }

@@ -57,10 +57,7 @@ import { installFloatDomScrollbarClip } from './float-dom-scrollbar-clip'
 // Excel's scrollbar rail; patched at import, before the first sheet renders
 import './scrollbar-track'
 import { installCanvasResize } from './canvas-resize'
-import {
-  pollUntilReady,
-  runHeadlessRendererExport,
-} from '@onedesk/electron-utils/headless-export'
+import { pollUntilReady, runHeadlessRendererExport } from '@onedesk/electron-utils/headless-export'
 import {
   commitActiveCellEditor,
   installJournalSuppressionUndoFilter,

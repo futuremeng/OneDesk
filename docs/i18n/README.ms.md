@@ -124,10 +124,10 @@ suara oleh satu skrip.
   dan **"Make the buttons green."** terus menyuntingnya.
 
 |                          | Kawalan suara OneDesk                                                       | OpenAI Skydive                    |
-| ------------------------ | ----------------------------------------------------------------------------- | --------------------------------- |
-| Berjalan pada            | macOS, Windows, Linux                                                         | macOS (Windows sedang diusahakan) |
-| Kod sumber               | Terbuka, Apache-2.0                                                           | Tertutup                          |
-| Akses                    | Aplikasi percuma; log masuk dengan OneDesk atau gunakan model anda sendiri   | ChatGPT Pro dan Business Premium  |
+| ------------------------ | --------------------------------------------------------------------------- | --------------------------------- |
+| Berjalan pada            | macOS, Windows, Linux                                                       | macOS (Windows sedang diusahakan) |
+| Kod sumber               | Terbuka, Apache-2.0                                                         | Tertutup                          |
+| Akses                    | Aplikasi percuma; log masuk dengan OneDesk atau gunakan model anda sendiri  | ChatGPT Pro dan Business Premium  |
 | Apa yang dikendalikannya | Dokumen yang dibuka dalam OneDesk, dan aplikasi lain pada macOS dan Windows | Aplikasi pada Mac anda            |
 
 **Eksperimen, dan dimatikan secara lalai.** Hidupkannya di bawah **Settings ›

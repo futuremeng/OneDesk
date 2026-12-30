@@ -64,8 +64,7 @@ export const he = {
   fastMain:
     'משתמש במודל שנבחר תחת מודל AI (כעת: {model}). עליו לתמוך בקריאות לכלים ובקלט תמונות; מודל איטי יותר מאט כל פקודה.',
   fastMainNone: 'עדיין לא הוגדר מודל תחת מודל AI.',
-  fastMainSignIn:
-    'המודל שנבחר תחת מודל AI הוא של OneDesk. התחברו ל-OneDesk, או בחרו שם מודל אחר.',
+  fastMainSignIn: 'המודל שנבחר תחת מודל AI הוא של OneDesk. התחברו ל-OneDesk, או בחרו שם מודל אחר.',
   asrUrlHint: 'חייב לספק את /audio/transcriptions',
   ttsUrlHint: 'חייב לספק את /audio/speech',
   fastUrlHint: 'חייב לספק את /chat/completions עם קריאות לכלים וקלט תמונות',

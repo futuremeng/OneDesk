@@ -2,11 +2,7 @@
 /// (@onedesk/ui ribbon-group-fit), in this ribbon's own order per tab. The
 /// groups used most hold out longest.
 
-import {
-  fitOrder,
-  installRibbonGroupFit,
-  type RibbonFitOrder,
-} from '@onedesk/ui/ribbon-group-fit'
+import { fitOrder, installRibbonGroupFit, type RibbonFitOrder } from '@onedesk/ui/ribbon-group-fit'
 
 export const SPACING = ['ribbon-tight', 'ribbon-snug'] as const
 

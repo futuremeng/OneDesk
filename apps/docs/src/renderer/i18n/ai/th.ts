@@ -148,7 +148,8 @@ export const th = {
   aiRevTypeNumeral: 'ตัวเลข',
   aiRevTypeQuantityUnit: 'หน่วย',
   aiRevTypeSerialNo: 'เลขลำดับ',
-  aiRevTypeOther: 'อื่นๆ',  aiTurnLimit:
+  aiRevTypeOther: 'อื่นๆ',
+  aiTurnLimit:
     '(ถึงขีดจำกัดรอบการเรียกเครื่องมือของคำขอนี้แล้ว คำตอบด้านบนอิงจากขั้นตอนที่เสร็จสิ้นแล้ว อาจไม่สมบูรณ์)',
   aiStopped: '(หยุดแล้ว)',
   aiNoReply: 'AI ไม่ได้ส่งเนื้อหากลับมา',

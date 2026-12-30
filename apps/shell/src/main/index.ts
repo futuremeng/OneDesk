@@ -527,11 +527,12 @@ if (!app.isPackaged) {
   if (process.env.ONEDESK_USER_DATA) {
     app.setPath('userData', process.env.ONEDESK_USER_DATA)
 
-  // in dev the internal name would read "@onedesk/shell" from this package.json;
-  // menu labels and appLabel must match the packaged product name. The OS-level
-  // badge (Dock tooltip, app menu) is the bundle name, renamed by
-  // tools/fix-electron-dev-name.mjs in the predev hook.
-  app.setName('OneDesk')  } else {
+    // in dev the internal name would read "@onedesk/shell" from this package.json;
+    // menu labels and appLabel must match the packaged product name. The OS-level
+    // badge (Dock tooltip, app menu) is the bundle name, renamed by
+    // tools/fix-electron-dev-name.mjs in the predev hook.
+    app.setName('OneDesk')
+  } else {
     // The dev profile used to live in "OneDesk Dev"; the space breaks
     // unquoted shell expansions, rsync targets and .desktop Exec= lines, and
     // XDG config entries are single tokens (onedesk#1817). "OneDesk-Dev" keeps the

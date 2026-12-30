@@ -3049,28 +3049,37 @@ body.vib .slide-list {
   border-bottom: 1px solid var(--border-strong);
 }
 
-
-.modal input,
-.modal select {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  height: 34px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 0 10px;
-  font-size: 13px;
-  outline: none;
-  background: var(--surface);
+.provider-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
 }
-.modal input:focus,
-.modal select:focus {
+
+.provider-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 12.5px;
+  cursor: pointer;
+  color: inherit;
+}
+
+.provider-tab:hover {
   border-color: var(--accent);
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 18px;
+}
+
 /* OneDesk DS modal footer buttons: secondary = bg-subtle, primary = black (#232425) */
 .modal-actions button {
   display: inline-flex;
@@ -3082,34 +3091,58 @@ body.vib .slide-list {
   border-radius: 12px;
   background: var(--color-bg-page);
   color: var(--color-text-primary);
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: all var(--transition-fast);
+}
+
 .modal-actions button:hover:not(:disabled) {
   background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
 .modal-actions button:active:not(:disabled) {
   filter: brightness(0.88);
   transform: scale(0.98);
+}
+
 .modal-actions button:focus-visible {
+  outline: none;
   box-shadow: 0 0 0 3px var(--slides-focus-ring);
+}
+
 .modal-actions button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
 .modal-actions button.primary,
 .modal-actions .btn-primary {
   border-color: var(--color-btn-primary);
   background: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
+}
+
 .modal-actions button.primary:hover:not(:disabled),
 .modal-actions .btn-primary:hover:not(:disabled) {
   border-color: var(--color-btn-primary-hover);
   background: var(--color-btn-primary-hover);
+  color: var(--color-btn-primary-text);
+}
+
 .modal-actions .dlg-danger {
   background: none;
   color: var(--color-error);
+}
+
 .modal-actions .dlg-danger:hover:not(:disabled) {
   filter: none;
-  background: var(--slides-error-bg);.provider-tabs {
+  background: var(--slides-error-bg);
+  color: var(--color-error);
+}
+
+.provider-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -5376,6 +5409,133 @@ button.anim-row-twisty.open {
   flex: 1;
 }
 
+/* Notes pane (bottom, PowerPoint style) */
+.notes-pane {
+  flex-shrink: 0;
+  height: 118px;
+  /* stage gray, not card white: the bar reads as part of the work area;
+   * the divider needs --border-strong to stay visible on that gray */
+  background: var(--slides-canvas-bg);
+  border-top: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  padding: 0 14px 10px;
+}
+
+.notes-resize-handle {
+  height: 6px;
+  flex-shrink: 0;
+  cursor: ns-resize;
+  background: transparent;
+  margin: 0 -14px 4px;
+}
+
+.notes-pane textarea {
+  flex: 1;
+  border: none;
+  outline: none;
+  resize: none;
+  font:
+    13px/1.5 'Segoe UI',
+    var(--ui-cjk),
+    sans-serif;
+  color: var(--text);
+  background: transparent;
+}
+
+.notes-pane .notes-rich {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  outline: none;
+  font:
+    13px/1.5 'Segoe UI',
+    var(--ui-cjk),
+    sans-serif;
+  color: var(--text);
+}
+
+.notes-rich {
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+}
+
+.notes-rich:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-tertiary);
+}
+
+.notes-page-text.notes-rich {
+  overflow: hidden;
+}
+
+/* 6px so the active swatch's outline (2px + 1px offset) keeps clear air */
+.ink-swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.ink-swatch {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--slides-swatch-ring-strong);
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ink-swatch.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ink-widths {
+  display: flex;
+  gap: 3px;
+}
+
+.ink-width {
+  width: 24px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ink-width:hover {
+  background: var(--hover);
+}
+
+.ink-width.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ink-width-dot {
+  border-radius: 50%;
+  display: inline-block;
+}
+
+/* ── View tab: view modes / ruler / grid / guides / notes / comments ─── */
+
+/* Canvas column: stage + bottom notes pane */
+.stage-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.stage-col .stage-wrap {
+  flex: 1;
+}
 
 /* AI quick actions anchored right above the slide card (mirrors the Home-tab
    OneDesk AI group); absolute so it doesn't distort the zoom-box extent.
@@ -5398,13 +5558,20 @@ button.anim-row-twisty.open {
   margin-bottom: 6px;
   white-space: nowrap;
 }
+
 .stage-ai-group {
+  display: inline-flex;
+  align-items: center;
   padding: 3px 5px;
   background: var(--surface);
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   box-shadow: var(--slides-shadow-toolbar);
+}
+
 .stage-ai-btn {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
   height: 24px;
   padding: 0 8px;
@@ -5413,31 +5580,50 @@ button.anim-row-twisty.open {
   background: transparent;
   color: var(--slides-stagebar-ink);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.1s;
+}
+
 .stage-ai-btn:hover {
   background: var(--hover);
+}
+
 .stage-ai-btn:active {
   background: var(--pressed);
   transform: translateY(0.5px) scale(0.98);
+}
+
 .stage-ai-btn.active {
+  background: var(--hover);
+}
+
 .stage-ai-divider {
   flex-shrink: 0;
   width: 1px;
   height: 16px;
   margin: 0 6px;
   background: var(--border);
+}
+
 .stage-ai-btn svg {
+  flex-shrink: 0;
   /* AI feature glyphs match the ribbon's blue */
   color: var(--color-brand-secondary);
+}
+
 /* the brand mark uses currentColor and keeps the button's ink, not the blue */
-.stage-ai-btn svg.onedesk-mark {/* Notes pane (bottom, PowerPoint style) */
+.stage-ai-btn svg.onedesk-mark {
+  color: var(--slides-stagebar-ink);
+}
+
+/* Notes pane (bottom, PowerPoint style) */
 .notes-pane {
   flex-shrink: 0;
   height: 118px;
   /* stage gray, not card white: the bar reads as part of the work area;
    * the divider needs --border-strong to stay visible on that gray */
-  background: var(--slides-canvas-bg);
+  background: var(--canvas);
   border-top: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
@@ -8920,7 +9106,7 @@ body.show-curtain::after {
   color: var(--toolbar-label);
 }
 
-/* The OneDesk mark is a solid brand badge, not a line glyph: in the grey
+/* The Genspark mark is a solid brand badge, not a line glyph: in the grey
    glyph ink it read as a disabled control. It keeps full-strength text ink. */
 .ribbon-body .rb-big.ai-entry .rb-big-icon > svg {
   color: var(--text);
@@ -9025,9 +9211,9 @@ body.show-curtain::after {
   stroke-width: 1.45;
 }
 
-/* the OneDesk mark is a solid square: at the line glyphs' size it outweighs
+/* the Genspark mark is a solid square: at the line glyphs' size it outweighs
    their ~14px of ink, so it is drawn a size down (box width unchanged) */
-.ribbon-body .rb-big-icon > svg.onedesk-mark {
+.ribbon-body .rb-big-icon > svg.genspark-mark {
   width: 18px;
   height: 18px;
   margin: 0 4px;
@@ -9262,7 +9448,7 @@ body.show-curtain::after {
 
 /* ---- no scrollbar under the band ----
  * An overflowing band is reached through the edge arrows
- * (@onedesk/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
+ * (@genoffice/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
  * the scrollbar kept reserved goes back into the bottom padding, so the
  * content box, and with it every row line, stays where it was. */
 .ribbon-body::-webkit-scrollbar {

@@ -2782,7 +2782,6 @@ div.tiptap-mathematics-render {
   min-width: 0;
 }
 
-
 /* Image host configuration dialog (onedesk#388). Colors come from the shared
  * tokens (theming rules in CLAUDE.md); the two raw values live on
  * custom-property definitions, the only place raw colors are allowed. */
@@ -2796,12 +2795,14 @@ div.tiptap-mathematics-render {
   justify-content: center;
   background: var(--image-host-dim);
 }
+
 .image-host-dialog {
   box-sizing: border-box;
   width: 440px;
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 64px);
   overflow-y: auto;
+  display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 16px;
@@ -2809,44 +2810,91 @@ div.tiptap-mathematics-render {
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   box-shadow: 0 12px 40px var(--md-shadow-color);
+}
+
 .image-host-title {
   margin: 0;
   font-size: 15px;
   color: var(--text);
+}
+
 .image-host-sub {
+  margin: 0;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
 .image-host-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
 .image-host-label {
   flex: 0 0 128px;
+  color: var(--text-secondary);
+}
+
 .image-host-input {
   flex: 1;
+  box-sizing: border-box;
   height: 26px;
   min-width: 0;
   padding: 0 6px;
+  border: 1px solid var(--border-strong);
   border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
+}
+
 .image-host-input:focus-visible {
   border-color: var(--accent);
   outline: none;
+}
+
 .image-host-error {
+  font-size: 12px;
   color: var(--danger);
+}
+
 .image-host-actions {
+  display: flex;
   justify-content: flex-end;
+  gap: 8px;
   margin-top: 4px;
+}
+
 .image-host-btn {
+  height: 26px;
   padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
   background: none;
+  color: var(--text);
+  font: inherit;
   cursor: pointer;
+}
+
 .image-host-btn:hover {
   background: var(--hover);
+}
+
 .image-host-btn-primary {
   --image-host-on-accent: #fff;
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--image-host-on-accent);
+}
+
 .image-host-btn:disabled {
   opacity: 0.6;
-  cursor: default;/* ---- withheld spans: text kept in the document, hidden from the model ----
+  cursor: default;
+}
+
+/* ---- withheld spans: text kept in the document, hidden from the model ----
    An underline rather than a fill, because every other decoration in this
    editor is either a fill (search hits) or a style (bold, highlight) and the
    reader has to be able to tell at a glance that this one means "the model
@@ -3146,7 +3194,7 @@ div.tiptap-mathematics-render {
 /* ================= Word-shaped chrome (the Docs ribbon's spec) =================
  * The ribbon, quick-access row and status bar take the rules Docs set when
  * it took Word for Mac's ribbon, shared by every editor in
- * @onedesk/ui (ribbon-metrics.ts, RIBBON-SPEC.md, tokens.css): one flat
+ * @genoffice/ui (ribbon-metrics.ts, RIBBON-SPEC.md, tokens.css): one flat
  * near-white band from title bar through ribbon to status bar, an 80px band
  * (45px compact), 32px glyphs on 32px plates over two 13px caption lines,
  * 24 x 22 plates round 18-20px glyphs on the format rows (22px rows 9px apart),
@@ -3378,7 +3426,7 @@ div.tiptap-mathematics-render {
   margin-left: 4px;
 }
 
-/* ---- OneDesk AI: one split, glyph and ⌄ side by side ----
+/* ---- Genspark AI: one split, glyph and ⌄ side by side ----
  * Its caption is wider than its glyph, so the caption centres under both;
  * the glyph button stays one target (display: contents keeps its glyph and
  * caption inside it for clicks and :hover). */
@@ -3433,7 +3481,7 @@ div.tiptap-mathematics-render {
   cursor: pointer;
 }
 
-/* The OneDesk mark is a solid brand badge, not a line glyph: full-strength
+/* The Genspark mark is a solid brand badge, not a line glyph: full-strength
    text ink, 24px inside the 32px plate */
 .ribbon-body .rb-ai-split .rb-big-icon > svg {
   width: 24px;
@@ -3658,7 +3706,7 @@ div.tiptap-mathematics-render {
 }
 
 /* ---- no scrollbar under the band: edge arrows instead ----
- * (@onedesk/ui ribbon-edge-scroll). The collapse chevron owns the band's
+ * (@genoffice/ui ribbon-edge-scroll). The collapse chevron owns the band's
  * bottom corner on the side the band ends, so the arrow's plate stands just
  * inside it instead of under it. */
 .ribbon > .ribbon-edge-end:dir(ltr),
@@ -3678,7 +3726,7 @@ div.tiptap-mathematics-render {
 
 /* ---- a band short of room (components/ribbon-fit.ts) ----
  * Spacing gives first, one class on the band per step; then the groups take
- * the shared Office steps (@onedesk/ui ribbon-group.css). Only horizontal
+ * the shared Office steps (@genoffice/ui ribbon-group.css). Only horizontal
  * values change here, so the band keeps its height and every row line. */
 
 /* step 1, tight: the band's inset, the big buttons' side padding, the gaps in
@@ -3932,7 +3980,7 @@ div.tiptap-mathematics-render {
   border-bottom-color: var(--toolbar-hairline);
 }
 
-/* ---- the OneDesk entry holds still across editors ----
+/* ---- the Genspark entry holds still across editors ----
  * It leads the band in every editor, so switching tabs must not move it: a
  * tight band keeps the entry's own inset, and compact density draws the mark
  * at 20px on the same spot everywhere. Change these numbers in all six. */

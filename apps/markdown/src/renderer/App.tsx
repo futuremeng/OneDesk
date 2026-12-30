@@ -14,10 +14,7 @@ import {
   IS_MAC_PLATFORM,
   isCommandKey,
 } from '@onedesk/ui'
-import {
-  pollUntilReady,
-  runHeadlessRendererExport,
-} from '@onedesk/electron-utils/headless-export'
+import { pollUntilReady, runHeadlessRendererExport } from '@onedesk/electron-utils/headless-export'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { FindPanel, type FindFocusRequest, type FindPanelStrings } from '@onedesk/ui'
 import { viewError, viewFlow, type ViewRequest } from '@onedesk/ui/view-control'

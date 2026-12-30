@@ -88,11 +88,7 @@ import {
 } from '@onedesk/electron-utils'
 import { isOpenableLinkSource } from '@onedesk/electron-utils/program-files'
 import { notifyTabDirtyChanged } from '@onedesk/electron-utils/tab-dirty'
-import {
-  configureMetricsCache,
-  familyAliases,
-  familyVerticalMetrics,
-} from '@onedesk/font-metrics'
+import { configureMetricsCache, familyAliases, familyVerticalMetrics } from '@onedesk/font-metrics'
 import { createI18n, getUiLang, normalizeLang, setUiLang } from '@onedesk/i18n'
 import { ProjectStore } from '@onedesk/project-store'
 import type {
@@ -8568,7 +8564,10 @@ export function registerAiIpc(): void {
   // proofread pass makes, at its cheapest setting.
   ipcMain.handle(
     'ai:proofread-test',
-    async (_event, request: { baseUrl?: string; token?: string }): Promise<ProofreadDetectResult> => {
+    async (
+      _event,
+      request: { baseUrl?: string; token?: string },
+    ): Promise<ProofreadDetectResult> => {
       const baseUrl = sanitizeBaseUrl(request?.baseUrl)
       if (!baseUrl) return { ok: false, status: 0, error: 'invalid proofread service URL' }
       const token = String(request?.token ?? '')
@@ -8601,7 +8600,8 @@ export function registerAiIpc(): void {
         }
         return { ok: true, status: res.status }
       } catch (e) {
-        if (controller.signal.aborted) return { ok: false, status: 0, error: 'connection test timed out' }
+        if (controller.signal.aborted)
+          return { ok: false, status: 0, error: 'connection test timed out' }
         return { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) }
       } finally {
         clearTimeout(timer)

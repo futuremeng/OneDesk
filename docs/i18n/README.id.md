@@ -123,10 +123,10 @@ sebuah skrip.
   **"Make the buttons green."** terus mengeditnya.
 
 |                   | Kontrol suara OneDesk                                                   | OpenAI Skydive                    |
-| ----------------- | ------------------------------------------------------------------------- | --------------------------------- |
-| Berjalan di       | macOS, Windows, Linux                                                     | macOS (Windows sedang dikerjakan) |
-| Kode sumber       | Terbuka, Apache-2.0                                                       | Tertutup                          |
-| Akses             | Aplikasi gratis; masuk dengan OneDesk atau gunakan model Anda sendiri    | ChatGPT Pro dan Business Premium  |
+| ----------------- | ----------------------------------------------------------------------- | --------------------------------- |
+| Berjalan di       | macOS, Windows, Linux                                                   | macOS (Windows sedang dikerjakan) |
+| Kode sumber       | Terbuka, Apache-2.0                                                     | Tertutup                          |
+| Akses             | Aplikasi gratis; masuk dengan OneDesk atau gunakan model Anda sendiri   | ChatGPT Pro dan Business Premium  |
 | Yang dioperasikan | Dokumen yang terbuka di OneDesk, dan aplikasi lain di macOS dan Windows | Aplikasi di Mac Anda              |
 
 **Eksperimental, dan nonaktif secara default.** Nyalakan di **Settings ›

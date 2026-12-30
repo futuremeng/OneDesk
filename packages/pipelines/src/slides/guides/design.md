@@ -4,13 +4,13 @@ The same workflow the OneDesk app runs when it generates a presentation, written
 
 Files of one deck, in a folder of their own (`deck/`):
 
-| Stage     | File                                                         | Check                                                                                                                |
-| --------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| 1 style   | `deck/style.json`                                            | read it back before every page                                                                                       |
+| Stage     | File                                                         | Check                                                                                                              |
+| --------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| 1 style   | `deck/style.json`                                            | read it back before every page                                                                                     |
 | 2 outline | `deck/outline.json`                                          | `onedesk slides check deck/outline.json --json`                                                                    |
 | 3 pages   | `deck/pages/01.json`, `02.json`, … one file per outline page | `onedesk slides check deck/pages/NN.json --json` after writing each (also against the outline entry and the style) |
 | 4 build   | `deck/deck.pptx`                                             | `onedesk create --type pptx --spec deck/pages --outline deck/outline.json --out deck/deck.pptx --json`             |
-| 5 QC      | `deck/shots/*.png`                                           | `onedesk slides render`, `onedesk slides audit`, `onedesk slides replace`                                      |
+| 5 QC      | `deck/shots/*.png`                                           | `onedesk slides render`, `onedesk slides audit`, `onedesk slides replace`                                          |
 
 Never put more than one page in a file, and never write a page before its outline entry exists: the build refuses to run until every outline page has its file, and a page written in one focused step with the style and its brief in front of you is what keeps a 20-page deck consistent. Keep the three files together: `slides check`, `create --spec` and `slides replace` look for `outline.json` and `style.json` beside the page files and one folder up, resolve the style's names on every page, check every page against its outline entry (file `NN.json` is entry `pages[N-1]`) and against the style's colors, and say so in `detail.notes` when either file is missing. (A deck that has a `style.md` from an earlier version is still checked against the colors that file names.)
 

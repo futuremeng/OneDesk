@@ -1084,7 +1084,7 @@ function AiModelPane({ t }: { t: TFunc }) {
             }}
           />
 
-            <label className="set-field-label">{t('setAiModelId')}</label>
+          <label className="set-field-label">{t('setAiModelId')}</label>
           {meta.models.length > 0 ? (
             <Dropdown
               className="set-dd"
