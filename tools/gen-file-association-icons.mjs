@@ -38,7 +38,6 @@ const TYPES = {
   whiteboard: 'file-whiteboard.svg',
   txt: 'file-txt.svg',
   json: 'file-json.svg',
-  whiteboard: 'file-whiteboard.svg',
 }
 
 // macOS icons carry the standard app-icon grid margin (824/1024 content, same

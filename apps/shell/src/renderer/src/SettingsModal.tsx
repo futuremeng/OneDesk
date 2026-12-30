@@ -1061,41 +1061,14 @@ function AiModelPane({ t }: { t: TFunc }) {
           shared providers keep the model first */}
       {meta && !meta.needsBaseUrl && (
         <div className="set-field">
-          <div className="set-field-text">
-            <label className="set-field-label">{t('setAiThinking')}</label>
-          </div>
-          <Dropdown
-            className="set-dd"
-            typeToPick
-            value={thinkingValue}
-            ariaLabel={t('setAiThinking')}
-            options={[
-              { value: '', label: t('setAiThinkingDefault') },
-              ...thinkingLevels.map((level) => ({
-                value: level as string,
-                label: level === 'none' ? t('setAiSwitchOff') : level,
-              })),
-            ]}
-            onPick={(level) => {
-              const thinking = { ...(config.thinking ?? {}) }
-              if (level === '') delete thinking[config.model]
-              else thinking[config.model] = level
-              updateConfig({ thinking: Object.keys(thinking).length > 0 ? thinking : undefined })
-            }}
-          />
-
           <label className="set-field-label">{t('setAiModelId')}</label>
           {meta.models.length > 0 ? (
-            <Dropdown
-              className="set-dd"
+            <ModelCombobox
               value={config.model || meta.defaultModel}
+              options={meta.models}
               ariaLabel={t('setAiModelId')}
-              options={meta.models.map((m) => ({
-                value: m,
-                label: m,
-              }))}
-              onPick={(m) => updateConfig({ model: m })}
-              searchPlaceholder={meta.models.length > 12 ? t('setAiModelSearch') : undefined}
+              placeholder="model-id"
+              onChange={(model) => updateConfig({ model })}
             />
           ) : (
             <input

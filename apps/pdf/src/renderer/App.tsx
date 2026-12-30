@@ -9028,6 +9028,22 @@ export default function App() {
             onClearSelection={() => setAiSelection(null)}
           />
         </div>
+        <ProofreadDock
+          ui={proofreadUi}
+          suggestions={proofreadSuggestions}
+          resolvedCount={proofreadResolvedCount}
+          selectedId={proofreadSelectedId}
+          editTexts={proofreadEditTexts}
+          onPick={(s) => {
+            flashProofreadSpot(s)
+          }}
+          onAccept={(s) => resolveProofreadSuggestion(s, true)}
+          onReject={(s) => resolveProofreadSuggestion(s, false)}
+          onSelect={setProofreadSelectedId}
+          onToggleEditTexts={setProofreadEditTexts}
+          onStop={stopPdfProofread}
+          onClose={closeProofreadDock}
+        />
         <div className="app-content">
           {digitalSignatures.length > 0 && (
             <div className={`pdf-sig-banner ${overallSignatureStatus(digitalSignatures)}`}>

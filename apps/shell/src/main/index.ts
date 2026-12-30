@@ -859,10 +859,6 @@ function voiceControlEnabled(): boolean {
 
 // ---- first-run onboarding ----
 // The GenTeam community page opened from the onboarding's second slide.
-// Stable short link served by the onedesk.ai site; it 302s to the tokened
-// invite link, which stays out of this repo and rotates server-side.
-const GENTEAM_URL = 'https://onedesk.ai/join'
-
 // OneDesk credit-usage page opened from the account menu's credits row.
 // Kept main-side so the renderer never supplies the URL.
 const CREDIT_USAGE_URL = 'https://onedesk.jiulu.ltd/credit-usage'

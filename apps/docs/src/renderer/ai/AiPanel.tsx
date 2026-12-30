@@ -84,7 +84,6 @@ import { setInactiveSelectionShown } from '../editor/inactive-selection'
 import type { RevisionRange } from '../editor/revisions'
 import type { Node as ProseNode } from '@tiptap/pm/model'
 import type { ReviewEntry } from '../editor/revision-filters'
-import { groupReviewEntries, type ReviewGroup } from '../editor/review-groups'
 
 import type { ProofreadErrorTypeKey } from '../editor/proofread'
 import { KIND_LABEL } from '../components/ReviewingPane'
@@ -355,7 +354,6 @@ interface AiPanelProps {
 }
 
 const EMPTY_REVIEW: ReviewEntry[] = []
-const EMPTY_GROUPS: ReviewGroup[] = []
 const EMPTY_NUMS: number[] = []
 
 /** 1-based paragraph number (every textblock in document order, table cells included) per entry */
@@ -391,15 +389,6 @@ const REVISION_TONE: Partial<Record<RevisionRange['kind'], 'ins' | 'del' | 'fmt'
   cellDel: 'del',
   blockDel: 'del',
   paraMarkDel: 'del',
-}
-
-/** what a listed change is called; a revision listed on its own keeps the reviewing pane's name for it */
-const GROUP_KIND_LABEL: Record<Exclude<ReviewGroup['kind'], 'single'>, StringKey> = {
-  replace: 'aiRevisionKindReplace',
-  // "added", not the reviewing pane's "insert": a row says what changed, it is not a step to run
-  insert: 'aiRevisionKindInsert',
-  delete: 'appRevKindDel',
-  format: 'appRevKindFormat',
 }
 
 /** a row of the merged list: a proofread suggestion (an enhanced revision row:
@@ -450,7 +439,6 @@ export function AiPanel({
   revisionTypeKeys,
   activeReviewIndex = -1,
   onRevisionSelect,
-  onRevisionRanges,
 
   onRevisionRange,
   proofread,
@@ -508,16 +496,6 @@ export function AiPanel({
   const [historicChat, setHistoricChat] = useState<ChatEntry[]>([])
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const [revisionListOpen, setRevisionListOpen] = useState(false)
-  // the list shows changes, not recorded revisions: a rewrite's deleted and
-  // inserted text are one row (see review-groups)
-  const reviewGroups = useMemo(
-    () =>
-      editor && reviewEntries.length
-        ? groupReviewEntries(editor.state.doc, reviewEntries)
-        : EMPTY_GROUPS,
-    [editor, reviewEntries],
-  )
-
   // the pass streams from App; while it runs the composer waits
   const proofreadPhase = proofread?.phase ?? 'idle'
   const proofreadPhaseRef = useRef(proofreadPhase)
@@ -538,9 +516,6 @@ export function AiPanel({
   // accepting a deletion removes its paragraphs, and the reply's next edit
   // would land on block numbers it read before they went. Looking is free —
   // the list opens and its rows still go to their change
-  const reviewLocked = trackChangesLocked || busy
-  const revisionListShown = revisionListOpen && reviewGroups.length > 0
-
   // one document-order list of the quasi-revisions a pass leaves behind: the
   // suggestions still awaiting (or holding) a decision, interleaved with the
   // pending revision entries. An accepted suggestion shows its landing on its

@@ -68,17 +68,6 @@ export function splitTabTitle(title: string): { head: string; tail: string } {
   }
 }
 
-function TabTitle({ text }: { text: string }) {
-  const { head, tail } = splitTabTitle(text)
-  if (!tail) return <span className="tab-title">{text}</span>
-  return (
-    <span className="tab-title tab-title-split">
-      <span className="tab-title-head">{head}</span>
-      <span className="tab-title-tail">{tail}</span>
-    </span>
-  )
-}
-
 function DocIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 240 240" fill="none" aria-hidden="true">

@@ -584,7 +584,7 @@ describe('the OpenAI picker', () => {
     await answer(0, ['whisper-1', 'gpt-6.3-sol', 'text-embedding-3-large', 'gpt-6.2-sol'])
     expect(await modelOptions()).toEqual(['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-sol'])
     // the shipped default is still the one shown
-    expect(picker('Model')!.textContent).toContain('gpt-6.1-terra')
+    expect(host.querySelector<HTMLInputElement>('#set-ai-model')!.value).toContain('gpt-6.1-terra')
     expect(setAiSettings).not.toHaveBeenCalled()
   })
 
@@ -594,6 +594,6 @@ describe('the OpenAI picker', () => {
     await tick()
     await answer(0, [])
     expect(await modelOptions()).toEqual(['gpt-6.1-terra', 'gpt-6.2-sol'])
-    expect(picker('Model')!.textContent).toContain('gpt-6.1-terra')
+    expect(host.querySelector<HTMLInputElement>('#set-ai-model')!.value).toContain('gpt-6.1-terra')
   })
 })
